@@ -7,7 +7,7 @@
 // ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
 const assert=require('node:assert/strict');
 const {cases,delay}=require('./lib_member_browser.cjs');
-const {HOME,LONG,Reader}=require('./lib_reading_server.cjs');
+const {HOME,LONG,BOXED,boxed,Reader}=require('./lib_reading_server.cjs');
 
 // The page of a signed-in customer whose server reads descriptions.
 async function reads(K,size,options){
@@ -144,7 +144,7 @@ async function longList(K){
  await press(page,'drop 20');await says(page,'أزلناه');await fold.click();
  assert.ok((await lines(page)).includes('غرفة رقم 17 بنافذة على الحوش'),'a line he touched is not folded away');
  // A question his own words answer: back to them, and nothing he did is lost.
- await press(page,'leave 36');await press(page,'complete 3');
+ await press(page,'leave 36');await says(page,'تركت السؤال. يقرؤه المصمم في وصفك ويقرره.');await press(page,'complete 3');
  await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open);
  assert.equal(await page.locator('#cwBrief').inputValue(),LONG);assert.equal(await page.evaluate(()=>document.activeElement.id),'cwBrief');
  assert.match(await K.status(page),/^لم يبدأ التصميم\. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة\.$/);
@@ -232,7 +232,7 @@ async function offline(K){
  await fits(page);await K.shot(page,'393-9-offline');
  server.down=server.held=false;await list(page);
  server.down=true;await press(page,'change 6');await press(page,'less 6');
- await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.startsWith('الاتصال ضعيف'),null,{timeout:8000});
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.startsWith('لم تتحدّث القائمة بعد'),null,{timeout:8000});
  assert.ok((await page.locator('.cw-reading-lines li:has(.cw-reading-box)').innerText()).includes('صحّحته إلى 3'));
  server.down=false;await says(page,'3 غرف نوم في الدور الأول');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors.filter(e=>!/fetch/i.test(e)),[]);
@@ -255,7 +255,7 @@ async function boxes(K){
  const {server,context,page}=await reads(K,PHONE);
  await page.locator('#cwBrief').fill(HOME);await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill('3');
  await ask(page);await list(page);
- assert.match(await page.locator('.cw-reading').innerText(),/^خانات تخالف وصفك$/m);
+ assert.match(await page.locator('.cw-reading').innerText(),/^خانات تخالف وصفك$[^]*إن بدأت الآن نأخذ بما كتبته في الخانات: عدد الأدوار 3\.$/m);
  await fits(page);await K.shot(page,'393-11-boxes');
  const from=context.sent.length;
  await page.locator('#cwConfirmGenerate').click();await K.running(page);
@@ -265,6 +265,22 @@ async function boxes(K){
  assert.deepEqual(design.requirements.map(r=>[r.metric,r.expected,r.source_id]),[['level_count',3,'brief:form']]);
  assert.deepEqual(design.as_written,['تعارض بين الوصف والحقول في عدد الأدوار: الوصف يذكر «دورين» والحقل 3. صحّح أحدهما قبل التصميم.']);
  assert.equal(read.brief,design.brief,'the words read are the words sent');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// The same box, when the reading asks about it: said once, and what happens if he leaves it is said there.
+async function boxAsked(K){
+ const {server,context,page}=await reads(K,PHONE,{books:{[HOME]:null,[BOXED]:boxed}});
+ await page.locator('#cwBrief').fill(HOME);await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill('3');
+ await ask(page);await list(page);
+ const said=await page.locator('.cw-reading').innerText();
+ assert.ok(!said.includes('خانات تخالف وصفك'),said);assert.equal(said.split('عدد الأدوار: 3').length-1,2,'the question and its choice, and no line of its own');
+ assert.match(said,/إن تركته نأخذ بما كتبته في الخانات: عدد الأدوار 3\./);
+ await fits(page);await K.shot(page,'393-13-box-asked');
+ await press(page,'answer 1 n1');await says(page,'سجّلنا جوابك: دورين.');assert.ok(!(await page.locator('.cw-reading').innerText()).includes('إن تركته'));
+ assert.ok((await lines(page)).includes('دوران'));
+ const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const design=context.sent.slice(from).find(x=>x.action==='design');
+ assert.deepEqual([design.brief,design.reading.answers,design.as_written],[BOXED,{1:'n1'},undefined]);
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
 // The list in the dark colours of a phone at night.
@@ -283,5 +299,6 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['offline','no connection: said, tried again, and what he changed is kept',offline],
  ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],
  ['boxes','a box that says otherwise than his words is shown with the list',boxes],
+ ['box-asked','the same box as a question: said once, with what becomes of it if he leaves it',boxAsked],
  ['dark','the list in dark colours',dark],
 ]);

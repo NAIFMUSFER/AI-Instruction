@@ -26,10 +26,13 @@ export const TEXT={
   questionsNote:'يمكنك البدء دون إجابة.',
   leave:'اتركه للمصمم',
   leftNote:'يقرؤه المصمم في وصفك ويقرره.',
-  leftSaid:'تركنا السؤال للمصمم. يقرؤه في وصفك ويقرره.',
+  leftSaid:'تركت السؤال.',
   complete:'أكمل وصفي',
   clashes:'خانات تخالف وصفك',
-  clashesNote:'عدّل وصفك أو الخانة إن أردت. إن بدأت الآن يحسمه المصمم ويكتب لك ما أخذ به في افتراضات التصميم.',
+  clashesNote:'عدّل وصفك أو الخانة إن أردت.',
+  clashesHeld:'إن بدأت الآن نأخذ بما كتبته في الخانات: ',
+  leftHeld:'إن تركته نأخذ بما كتبته في الخانات: ',
+  clashesOpen:'إن بدأت الآن يحسمه المصمم ويكتب لك ما أخذ به في افتراضات التصميم.',
   change:'غيّر',
   less:'أنقص واحدًا',
   more:'زد واحدًا',
@@ -55,7 +58,7 @@ export const TEXT={
   staleWhy:'تكرر اختلاف القراءة عن وصفك الحالي.',
   stale:'تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.',
   redo:'قرأنا وصفك من جديد. أعد ما غيّرته في القائمة إن احتجت.',
-  offline:'الاتصال ضعيف، فلم تتحدّث القائمة بعد. ما غيّرته محفوظ هنا ويُرسل مع التصميم.',
+  offline:'لم تتحدّث القائمة بعد، ونعيد المحاولة تلقائيًا. ما غيّرته محفوظ هنا ويُرسل مع التصميم.',
   notTaken:'لم نستطع أخذ هذا التغيير، فأعدنا البند كما كان. اكتب تصحيحك في وصفك إن أردت.',
   tooMany:'وصلت إلى 60 تغييرًا، وهو أقصى ما تتسع له القائمة. اكتب بقية التصحيح في وصفك.',
 };
@@ -129,7 +132,8 @@ export function listView(mem){
   const asked=[...now.first,...now.raised,...raised.filter(q=>!still.has(q.n)&&Object.hasOwn(answers,q.n))]
     .map(q=>({...(still.get(q.n)||q),answer:answers[q.n]??null,left:left.has(q.n)}));
   const opened=now.raised.find(q=>!Object.hasOwn(answers,q.n)&&!left.has(q.n));
-  const onTop=new Set(asked.map(q=>q.n)),dropped=n=>changes[n]?.drop===true;
+  // «أيهما تريد؟» is of two lines, and holds both.
+  const onTop=new Set(asked.flatMap(q=>[q.n,...q.choices.map(c=>Number(/^n(\d+)$/.exec(c.code)?.[1]??NaN))])),dropped=n=>changes[n]?.drop===true;
   const groups=facts.map(g=>({title:g.title,kind:kindOf(g),lines:g.lines.map((l,i)=>({...l,key:Number.isInteger(l.n)?String(l.n):g.title+':'+i}))}));
   const shown=new Set(groups.flatMap(g=>g.lines.map(l=>l.key)));
   base.facts.forEach((g,at)=>g.lines.forEach((l,i)=>{
@@ -151,6 +155,16 @@ export function listView(mem){
 }
 // A box of his that a question already quotes is asked there, and not said a second time.
 export const openClashes=(clashes,questions)=>clashes.filter(c=>!c.lines.some(l=>questions.some(q=>q.text.includes(l))));
+// What becomes of a question he does not answer: his box holds where it is about one, else the designer decides.
+export function leftNote(q,clashes){
+  const box=q.answer?null:clashes.find(c=>c.held&&c.lines.some(l=>q.text.includes(l)));
+  return box?TEXT.leftHeld+box.held+'.':q.left?TEXT.leftNote:'';
+}
+// What a start does with them: the boxes of step 1 are held as he typed them, the designer settles the rest.
+export const boxesNote=boxes=>{
+  const held=boxes.map(c=>c.held).filter(Boolean).join('، ');
+  return [TEXT.clashesNote,held?TEXT.clashesHeld+held+'.':'',boxes.some(c=>!c.held)?TEXT.clashesOpen:''].filter(Boolean).join(' ');
+};
 // A long list opens with the lines that change the building most; the rest wait under one button
 // that says how many. A line he touched is never folded away.
 const SHOWN=10,FIRST={type:1,site:2,building:2,rooms:3,refused:2,ask:1,mentioned:1};
@@ -166,7 +180,7 @@ export function foldList(groups,all=false,keep=()=>false){
 }
 
 // ── the reading: asked, followed, answered ──────────────────────────────────
-export const POLL_MS=2000,LOST_MS=60000,LONG_MS=5*60000,QUIET_MS=350,AGAIN_MS=5000,MOST=60;
+export const POLL_MS=2000,LOST_MS=60000,LONG_MS=5*60000,QUIET_MS=350,AGAIN_MS=5000,MANY=12,MOST=60;
 // One job runs in a project at a time, so a reading may meet another one still running.
 const RUNNING=new Set(['GENERATION_IN_PROGRESS','DESIGNER_IN_PROGRESS']);
 const ENDED=new Set(['FAILED','INTERRUPTED','CANCELLED']);
@@ -184,7 +198,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
   let mem=kept.get(project);
   // Other words are another reading; one still running for the old ones is waited for first.
   if(!mem||mem.text!==text){mem=fresh(text,type,{run:mem?.run||null});kept.set(project,mem);}
-  let phase='',why='',note='',refused=null,over=false,turn=0,began=0,lost=false,timer=null,wake=null,quiet=null;
+  let phase='',why='',note='',refused=null,over=false,turn=0,began=0,lost=false,tries=0,timer=null,wake=null,quiet=null;
   const at=(next,event='phase')=>{phase=next;if(!over)show(event);};
   const rest=ms=>new Promise(go=>{wake=go;timer=later(go,ms);});
   const touched=()=>Object.keys(mem.answers).length+Object.keys(mem.changes).length>0;
@@ -244,7 +258,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     // The same words with another type: his answers stay, but not the one about the type itself.
     if(mem.type!==type)delete mem.answers['0'];
     const questions=questionsOf(job.questions);
-    Object.assign(mem,{type,job:job.id,base:{facts,questions},facts,questions,asked:job.reused!==true&&job.provider_calls!==0,accepted:{answers:{},changes:{}}});
+    Object.assign(mem,{type,job:job.id,base:{facts,questions},facts,questions,reused:job.reused===true,asked:job.reused!==true&&job.provider_calls!==0,accepted:{answers:{},changes:{}}});
     note=mem.had?TEXT.redo:'';mem.had=false;
     at('list');
     if(touched())sync();
@@ -255,27 +269,30 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     if(!touched()){Object.assign(mem,{raised:[],facts:mem.base.facts,questions:mem.base.questions,accepted:{answers:{},changes:{}},late:false});at('list','taken');return;}
     let facts=null,questions=[];
     try{
-      const told=await api({action:'answer_reading',reading:command()});
+      // The reading may be an older one of the same words, kept with another type.
+      const told=await api({action:'answer_reading',reading:command(),...(type||mem.reused?{building_type:type}:{})});
       facts=groupsOf(told?.facts);questions=questionsOf(told?.questions);
       if(!facts)throw new Error('no list');
     }catch(e){
       if(mine!==mem.turn)return;
       if(e?.code==='READING_STALE'){if(!over){outOfDate(e.message);await start();}return;}
       if(closes(e))return refuse(e);
-      if(refusedByServer(e)&&e.status!==429){
+      if(e?.code==='INVALID_PLAN_COMMAND'){
         mem.answers={...mem.accepted.answers};mem.changes=structuredClone(mem.accepted.changes);
         note=TEXT.notTaken;at('list','note');return;
       }
       mem.late=true;at('list','late');
-      if(!over)quiet=later(()=>{if(!over&&mem.late)sync();},AGAIN_MS);
+      if(!over&&++tries<MANY)quiet=later(()=>{if(!over&&mem.late)sync();},AGAIN_MS);
       return;
     }
     if(mine!==mem.turn)return;
+    tries=0;
     Object.assign(mem,{facts,questions,accepted:{answers:{...mem.answers},changes:structuredClone(mem.changes)},late:false});
     mem.raised=[...mem.raised.filter(q=>Object.hasOwn(mem.answers,q.n)&&!questions.some(x=>x.n===q.n)),...askedOf(mem).raised];
     at('list','taken');
   }
   function put(box,n,value,wait){
+    tries=0;
     const key=String(n);note='';
     if(box==='changes'){
       // An answer to a question that an earlier change raised goes with that change: the server would
@@ -421,16 +438,17 @@ export function openReading({clashes=[],note='',...asked}){
     if(event==='taken'&&view.groups.some(g=>g.lines.some(l=>l.asks!==null)))body.querySelector('.cw-reading-raised')?.scrollIntoView({block:'nearest'});
     if(event==='phase')say(fold.total||view.questions.length?readText(fold.total,view.questions.length):TEXT.nothing);
     else if(event==='taken')say(toldOf(view));
-    else if(event==='left')say(TEXT.leftSaid);
+    else if(event==='left')say(TEXT.leftSaid+' '+noteOf(view));
     else if(event==='late')say(TEXT.offline);
     else if(event==='note')say(flow.note);
   }
   let last=null;   // what he pressed last, said once the server has taken it
+  const noteOf=view=>{const q=view.questions.find(x=>x.n===last?.question);return q?leftNote({...q,left:true},clashes):'';};
   function toldOf(view){
     if(!last)return '';
     if(last.question!==undefined){
       const q=view.questions.find(x=>x.n===last.question),c=q?.choices.find(x=>x.code===q.answer);
-      return c?'سجّلنا جوابك: '+c.text+'.':'أزلنا جوابك، والسؤال متروك للمصمم.';
+      return c?'سجّلنا جوابك: '+c.text+'.':'أزلنا جوابك. '+noteOf(view);
     }
     const l=view.groups.flatMap(g=>g.lines).find(x=>x.key===last.line);
     return !l?'':(l.dropped?'أزلناه من القائمة: ':'صار في القائمة: ')+l.text+'.'+(l.asks!==null?' '+TEXT.raised:'');
@@ -446,7 +464,7 @@ export function openReading({clashes=[],note='',...asked}){
     const boxes=openClashes(clashes,view.questions);
     if(boxes.length){
       const to=el('div','',body,'cw-reading-ask');el('h3',TEXT.clashes,to);
-      const ul=el('ul','',to);for(const c of boxes)el('li',c.shown,ul);el('p',TEXT.clashesNote,to,'cw-muted');
+      const ul=el('ul','',to);for(const c of boxes)el('li',c.shown,ul);el('p',boxesNote(boxes),to,'cw-muted');
     }
     for(const g of fold.groups){
       // The type is one word: it is said on one line, without a heading of its own.
@@ -464,7 +482,9 @@ export function openReading({clashes=[],note='',...asked}){
       const one=el('div','',to,'cw-reading-question'),text=el('p','',one);text.id='cwReadingQ'+q.n;
       one.setAttribute('role','group');one.setAttribute('aria-labelledby',text.id);
       const row=el('div','',one,'cw-reading-choices'),now=view=>view.questions.find(x=>x.n===q.n);
-      refresh.push(view=>{text.textContent=now(view).text;});
+      // Two questions may read alike: his own words say which line each is about.
+      const quote=el('small','',one,'cw-muted');row.before(quote);
+      refresh.push(view=>{const x=now(view);text.textContent=x.text;quote.hidden=!isText(x.quote)||x.text.includes(x.quote);quote.textContent=quote.hidden?'':'«'+x.quote+'»';});
       for(const c of q.choices){
         const b=press(c.text,row,'answer '+q.n+' '+c.code,()=>{last={question:q.n};flow.answer(q.n,now(flow.view()).answer===c.code?null:c.code);});
         refresh.push(view=>{const x=now(view);b.textContent=x.choices.find(k=>k.code===c.code)?.text||c.text;b.setAttribute('aria-pressed',String(x.answer===c.code));});
@@ -472,8 +492,8 @@ export function openReading({clashes=[],note='',...asked}){
       // Nothing to press answers it: his own words do.
       if(!q.choices.length)press(TEXT.complete,row,'complete '+q.n,()=>dialog.close('edit'));
       const leave=press(TEXT.leave,row,'leave '+q.n,()=>{last={question:q.n};flow.leave(q.n);},'cw-reading-leave');
-      const left=el('small',TEXT.leftNote,one,'cw-muted');
-      refresh.push(view=>{const on=now(view).left;leave.setAttribute('aria-pressed',String(on));left.hidden=!on;});
+      const left=el('small','',one,'cw-muted');
+      refresh.push(view=>{const x=now(view);leave.setAttribute('aria-pressed',String(x.left));left.textContent=leftNote(x,clashes);left.hidden=!left.textContent;});
     }
   }
   function row(l,ul,lead){

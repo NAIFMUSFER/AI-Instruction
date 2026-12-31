@@ -286,8 +286,22 @@ const cases = [
     const asks = text => L.openClashes(clashes, [{n: 4, text}]).map(c => c.lines.length ? c.lines[0] : '-');
     assert.deepEqual(asks('كتبتَ «ولكل غرفة حمام». هل هذا لكل غرفة؟'), ['عدد الأدوار: 3', 'عرض الموقع (م): 25', '-']);
     assert.deepEqual(asks('كتبتَ «دورين» وكتبتَ «عدد الأدوار: 3». أيهما تريد؟'), ['عرض الموقع (م): 25', '-']);
+    assert.deepEqual(clashes.map(c => c.held), ['عدد الأدوار 3', 'عرض الأرض 25 م', ''], 'what is held of his boxes, as today\'s dialog says it');
+    assert.equal(L.boxesNote(clashes.slice(0, 2)), 'عدّل وصفك أو الخانة إن أردت. إن بدأت الآن نأخذ بما كتبته في الخانات: عدد الأدوار 3، عرض الأرض 25 م.');
+    assert.equal(L.boxesNote(clashes.slice(2)), 'عدّل وصفك أو الخانة إن أردت. إن بدأت الآن يحسمه المصمم ويكتب لك ما أخذ به في افتراضات التصميم.');
     const two = []; buildStatedProgram({brief: 'فيلا من دورين. البيت ثلاثة أدوار على أرض 20 × 30 م', width: '', depth: '', levels: ''}, two);
     assert.equal(two.length, 1); assert.deepEqual(boxClashes(two, []), [], 'his words against themselves are the reading\'s to ask');
+  }],
+  ['Both lines of one question stand in it, and neither is listed again as unsure', () => {
+    const q = {n: 1, why: 'G7', quote: 'دورين', text: 'كتبتَ «دورين» وكتبتَ «عدد الأدوار: 3». أيهما تريد؟', choices: [{code: 'n1', text: 'دورين'}, {code: 'n2', text: 'عدد الأدوار: 3'}]};
+    const facts = [{title: 'الغرف والعناصر', lines: [{n: 3, text: 'صالة'}]}, {title: 'نحتاج تأكيدك', lines: [{n: 1, text: 'دورين'}, {n: 2, text: 'عدد الأدوار: 3'}, {n: 4, text: 'مدخل'}]}];
+    assert.deepEqual(L.listView({base: {facts, questions: [q]}, facts, questions: [q]}).groups.map(g => g.lines.map(l => l.n)), [[3], [4]]);
+    // what happens if he leaves it: his box holds, or the designer decides
+    const clash = {said: '', shown: '', lines: ['عدد الأدوار: 3'], held: 'عدد الأدوار 3'};
+    assert.equal(L.leftNote({...q, left: false, answer: null}, [clash]), 'إن تركته نأخذ بما كتبته في الخانات: عدد الأدوار 3.');
+    assert.equal(L.leftNote({...q, left: false, answer: 'n1'}, [clash]), '');
+    assert.equal(L.leftNote({...q, left: false, answer: null}, []), '');
+    assert.equal(L.leftNote({...q, left: true, answer: null}, []), L.TEXT.leftNote);
   }],
   ['What a line is now is the server\'s word, wherever it stands', () => {
     const facts = [{title: 'الغرف والعناصر', lines: [{n: 1, text: 'بلا مسبح', quote: 'بدون مسبح', change: ['drop', 'state'], state: 'ruled_out'}]}];
@@ -299,6 +313,14 @@ const cases = [
     assert.equal(c.flow.late, true); assert.deepEqual(c.flow.command().changes, {6: {value: 5}}); assert.equal(c.line(6).mark, 'صحّحته إلى 5');
     server.down = false; await c.pass(L.AGAIN_MS + 100);
     assert.equal(c.flow.late, false); assert.equal(c.line(6).text, '5 غرف نوم في الدور الأول');
+  }],
+  ['A busy server does not undo his change: it is sent again, and not for ever', async () => {
+    const server = new Reader(), c = await opened(server);
+    server.busy = 1; c.flow.change(6, {value: 5}); await c.pass(0);
+    assert.deepEqual([c.flow.late, c.flow.note, c.flow.command().changes], [true, '', {6: {value: 5}}]);
+    await c.pass(L.AGAIN_MS + 100); assert.equal(c.line(6).text, '5 غرف نوم في الدور الأول'); assert.equal(c.flow.late, false);
+    server.busy = 1000; c.flow.change(6, {value: 7}); await c.pass(10 * 60_000);
+    assert.ok(server.answers < 20, String(server.answers)); assert.deepEqual(c.flow.command().changes, {6: {value: 7}}, 'it still goes with the start');
   }],
   ['A change the server does not take is put back and said, and the ones before it stay', async () => {
     const server = new Reader(), c = await opened(server);
@@ -337,6 +359,9 @@ const cases = [
     const b = at(server, {world: a.world, type: 'villa'}); b.flow.start(); await b.pass(3000);
     assert.equal(b.flow.phase, 'list'); assert.equal(server.reads, 1); assert.equal(b.sent('read_brief').at(-1).building_type, 'villa');
     assert.deepEqual(b.flow.command().changes, {6: {value: 5}}); assert.equal(b.line(6).text, '5 غرف نوم في الدور الأول');
+    assert.deepEqual(server.types, ['(stored)', 'villa'], 'the old reading holds the old type: the new one is said with his changes');
+    b.flow.stop(); const c = at(server, {world: a.world}); c.flow.start(); await c.pass(3000);
+    assert.equal(server.types.at(-1), null, 'and none, when he chose none');
   }],
   // ── out of date ──
   ['A start refused as out of date is read again and said; twice in a row, he starts as he wrote', async () => {

@@ -17,7 +17,7 @@ const home=()=>({type:'فيلا',lines:[
  {n:3,group:'rooms',say:()=>'مجلس رجال في الدور الأرضي',quote:'مجلس رجال',not:'بلا مجلس رجال'},
  {n:4,group:'rooms',say:()=>'صالة في الدور الأرضي',quote:'وصالة',not:'بلا صالة'},
  {n:5,group:'rooms',say:n=>many('مطبخ','مطبخان','مطابخ','مطبخًا')(n)+' في الدور الأرضي',quote:'ومطبخين',count:[2,1,6]},
- {n:6,group:'rooms',say:n=>beds(n)+' في الدور الأول',quote:'4 غرف نوم',count:[4,1,40],
+ {n:6,group:'rooms',say:n=>beds(n)+' في الدور الأول',quote:'4 غرف نوم',count:[4,1,40],not:'بلا غرف نوم',
   // With one storey only, a room on the first floor can not be: his change of line 1 raises this question.
   against:{n:1,value:1,text:'كتبتَ «4 غرف نوم»، وصحّحت الأدوار إلى دور واحد. أيهما تريد؟',mine:'غرف النوم في الدور الأول',his:'دور واحد'}},
  {n:7,group:'ask',say:()=>'حمام',quote:'ولكل غرفة حمام',ask:{why:'G5',text:'كتبتَ «ولكل غرفة حمام». هل هذا لكل غرفة أم للمبنى كله؟',
@@ -25,6 +25,11 @@ const home=()=>({type:'فيلا',lines:[
  {n:8,group:'rooms',say:()=>'مصعد',quote:'وفيها مصعد',not:'بلا مصعد'},
  {n:9,group:'refused',say:()=>'بلا قبو',quote:'بدون قبو',not:'قبو'}],
  mentioned:['ولا تنسون ركن القهوة'],aside:[]});
+// The same words with 3 typed in the floors box: ACS wrote its sentence after them, and the two are asked about.
+const BOXED=HOME+'\nعدد الأدوار: 3';
+const boxed=()=>{const b=home();
+ b.lines[0]={...b.lines[0],group:'ask',ask:{why:'G7',text:'كتبتَ «دورين» وكتبتَ «عدد الأدوار: 3». أيهما تريد؟',choices:[{code:'n1',text:'دورين'},{code:'n10',text:'عدد الأدوار: 3'}],then:{n1:'دوران'}}};
+ b.lines.push({n:10,group:'ask',pair:1,say:()=>'عدد الأدوار: 3',quote:'عدد الأدوار: 3'});return b;};
 // A long description: 41 lines, two questions (one that only his own words answer).
 const LONG='أبغى قصرًا من ثلاثة أدوار على أرض 40 × 50 م '+Array.from({length:30},(_,i)=>'وغرفة رقم '+(i+1)+' بنافذة على الحوش').join('، ')+'، بدون مسبح ولا قبو. عرض الشارع 20.';
 const long=()=>({type:'فيلا',lines:[
@@ -68,11 +73,12 @@ function listed(book,{answers={},changes={}}={}){
   }
   // Settled between two lines: the other one is not what he meant.
   if(raised&&code==='n'+l.against.n||book.lines.some(x=>x.against?.n===l.n&&answers[x.n]==='n'+x.n))continue;
+  if(l.ask?.why==='G7'&&code&&code!=='n'+l.n||l.pair&&answers[l.pair]==='n'+l.pair)continue;
   if(l.ask&&code==='no')continue;
   const asking=question&&code===undefined;
   if(asking)questions.push({n:l.n,why:question.why,quote:l.quote,text:question.text,choices:question.choices});
   const value=change?.value??l.count?.[0],was=l.group==='refused',ruled=change?.state?change.state==='ruled_out':was;
-  const group=raised&&asking?'ask':asking?l.group:ruled?'refused':['refused','ask'].includes(l.group)?'rooms':l.group;
+  const group=l.pair?(answers[l.pair]?'building':'ask'):raised&&asking?'ask':asking?l.group:ruled?'refused':['refused','ask'].includes(l.group)?'rooms':l.group;
   groups[group].push({n:l.n,text:asking&&group==='ask'?l.quote:question?.then[code]||(l.group==='ask'?l.quote:ruled!==was?l.not:l.say(value)),quote:l.quote,
    change:can,...(l.count?{value,min:l.count[1],max:l.count[2]}:{}),...(l.not?{state:ruled?'ruled_out':'asked'}:{})});
  }
@@ -82,8 +88,8 @@ function listed(book,{answers={},changes={}}={}){
 }
 // One account's readings, and one job at a time in the project. polls: how many looks a reading takes.
 class Reader{
- constructor({polls=1,books={[HOME]:home,[LONG]:long}}={}){Object.assign(this,{polls,books,jobs:new Map(),running:null,refusals:[],reads:0,answers:0,designs:[],held:false,down:false,fails:null,stale:0,late:false});}
- book(words){const k=Object.keys(this.books).find(k=>words.startsWith(k));return (this.books[k]||home)();}
+ constructor({polls=1,books={[HOME]:home,[LONG]:long}}={}){Object.assign(this,{polls,books,jobs:new Map(),running:null,refusals:[],reads:0,answers:0,designs:[],held:false,down:false,fails:null,stale:0,busy:0,types:[]});}
+ book(words){const k=Object.keys(this.books).filter(k=>words.startsWith(k)).sort((a,b)=>b.length-a.length)[0];return (this.books[k]||home)();}
  view(job,more={}){
   const v={id:job.id,kind:'read_brief',state:job.state,created_at:job.at,provider_calls:job.state==='SUCCEEDED'?1:0,...more};
   if(job.state==='SUCCEEDED')Object.assign(v,listed(this.book(job.brief)));
@@ -113,7 +119,11 @@ class Reader{
   if(!job||job.state!=='SUCCEEDED'||this.stale>0){this.stale--;throw new Refused('READING_STALE','تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.',409);}
   return job;
  }
- answer(sent){only(sent,['action','reading']);this.answers++;const job=this.known(sent.reading);return listed(this.book(job.brief),sent.reading);}
+ answer(sent){
+  only(sent,['action','reading'],['building_type']);this.answers++;this.types.push('building_type' in sent?sent.building_type:'(stored)');
+  if(this.busy>0){this.busy--;throw new Refused('GENERATION_BUSY','الخدمة مشغولة الآن. أعد المحاولة بعد قليل.',503);}
+  const job=this.known(sent.reading);return listed(this.book(job.brief),sent.reading);
+ }
  // Answered here, or passed on without the field the back end behind this page does not know.
  before(action,sent){
   if(this.down&&['read_brief','job','answer_reading'].includes(action))throw new Error('no connection');
@@ -140,4 +150,4 @@ class Reader{
   return {...answer,reading_facts:true,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
  }
 }
-module.exports={HOME,LONG,Reader,Refused,listed,home,long};
+module.exports={HOME,LONG,BOXED,boxed,Reader,Refused,listed,home,long};

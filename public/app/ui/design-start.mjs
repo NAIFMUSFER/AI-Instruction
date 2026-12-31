@@ -133,13 +133,14 @@ export async function startReading(state,{clashes=[],...asked}){
   if(state?.reading_facts!==true)return null;
   try{const list=await import('./brief-list.mjs');return list.readable(asked.text)?list.openReading({...asked,clashes}):null;}catch(e){return null;}
 }
-// His boxes that say otherwise than his words: [{said, shown, lines}]. own: what buildStatedProgram found, without
-// what his words say against themselves, which is the reading's to ask. lines: the sentences of his boxes it is
-// about, as they stand in the text that is read, so a question that quotes one takes its place. more: other boxes'.
+// His boxes that say otherwise than his words: [{said, shown, lines, held}]. own: what buildStatedProgram
+// found; what his words say against themselves is left to the reading, which asks it. lines: the sentences of
+// his boxes it is about, as they stand in the text that is read: a question that quotes one takes its place.
+// held: what the design is held to of them. more: the other boxes' (typed-lines.mjs clashes).
 export function boxClashes(own,rows,more=[]){
-  const typed=rows.filter(r=>r.source_id==='brief:form');
-  return [...own.filter(said=>typed.length&&!said.startsWith('تعارض في الوصف')).map(said=>({said,lines:typed.filter(r=>(r.metric==='level_count'?/عدد الأدوار/:/أبعاد الأرض/).test(said)).map(r=>r.evidence)})),
-    ...more.map(said=>({said,lines:[]}))].map(c=>({...c,shown:shownOnce([c.said])[0]}));
+  const typed=rows.filter(r=>r.source_id==='brief:form'),clash=(said,its=[])=>({said,shown:shownOnce([said])[0],lines:its.map(r=>r.evidence),held:statedText(its)});
+  const about=said=>typed.filter(r=>(r.metric==='level_count'?/عدد الأدوار/:/أبعاد الأرض/).test(said));
+  return [...own.filter(said=>typed.length&&!said.startsWith('تعارض في الوصف')).map(said=>clash(said,about(said))),...more.map(said=>clash(said))];
 }
 
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
