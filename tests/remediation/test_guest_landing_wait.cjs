@@ -21,7 +21,8 @@ const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
 // بالذكاء الاصطناعي — بعد تسجيل مجاني») are the schematic's own words now.
 const FALLBACK_WORDS=/مسودة مبسطة على جهازك|بعد تسجيل مجاني|إعادة محاولة العرض|تعذّر/;
 
-async function landing(browser,{slowMs,noWebGL=false}){
+// `lose(path)`: true when that request is answered 502, as one file was on the live site (31 Dec 2026).
+async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?guest=1'}){
  const context=await browser.newContext(PHONE);
  if(noWebGL)await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(kind,...args){return /webgl/i.test(kind)?null:original.call(this,kind,...args);};});
@@ -30,21 +31,29 @@ async function landing(browser,{slowMs,noWebGL=false}){
   if(url.origin!==ORIGIN||/^\/(?:v1|auth|rest|functions)(?:\/|$)/.test(url.pathname))return route.abort();
   const file=path.resolve(G.PUB,'.'+(url.pathname==='/'?'/index.html':url.pathname));
   if(!file.startsWith(G.PUB+path.sep)||!fs.existsSync(file)||!fs.statSync(file).isFile())return route.fulfill({status:404,body:''});
+  if(lose(url.pathname))return route.fulfill({status:502,headers:{'content-type':'text/html'},body:'bad gateway'});
   if(/three\.module/.test(url.pathname))await new Promise(resolve=>setTimeout(resolve,slowMs));
   return route.fulfill({status:200,headers:{'content-type':MIME[path.extname(file)]||'application/octet-stream','content-security-policy':CSP,'x-content-type-options':'nosniff'},body:fs.readFileSync(file)});
  });
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  const seen=[];const t0=Date.now();
  // Inspect the studio directly. Its text is hidden behind a first-visit welcome.
- page.goto(ORIGIN+'/?guest=1').catch(()=>{});
+ page.goto(ORIGIN+query).catch(()=>{});
  // What a visitor sees, every 200 ms, until the 3D studio is open.
  for(;;){
   const now=await page.evaluate(()=>{const card=document.getElementById('acsGuestFallback');
+   const simple=document.getElementById('guestSoftwareStudio');
+   if(simple)return {simple:true,text:simple.innerText.replace(/\s+/g,' '),again:!!document.getElementById('guestSoftwareAgain')};
    return {ready:!!window.ACS?.guestWorkspaceReady&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',
     state:card?.dataset.engineState||null,text:card?card.innerText.replace(/\s+/g,' '):'',busy:card?.getAttribute('aria-busy')||null};}).catch(()=>null);
-  if(now){seen.push({...now,at:Date.now()-t0});if(now.ready||now.state==='unavailable')break;}
+  if(now){seen.push({...now,at:Date.now()-t0});if(now.ready||now.simple||now.state==='unavailable')break;}
   assert.ok(Date.now()-t0<60000,'the studio did not open: '+JSON.stringify(seen.slice(-3)));
   await page.waitForTimeout(200);
+ }
+ if(seen.at(-1).again){
+  // once he writes, the offer to reload goes: a reload would lose his words
+  await page.locator('#descText').fill('عمارة سكنية');
+  seen.at(-1).stays=await page.locator('#guestSoftwareLost').count();
  }
  await context.close();
  return {seen,errors};
@@ -114,9 +123,44 @@ async function landing(browser,{slowMs,noWebGL=false}){
    const {seen}=await landing(browser,{slowMs:0,noWebGL:true});
    const failed=seen.at(-1);
    assert.equal(failed.state,'unavailable');
-   assert.match(failed.text,/تعذّر تشغيل العرض ثلاثي الأبعاد/);
+   assert.match(failed.text,/تعذّر تشغيل العرض ثلاثي الأبعاد في هذا المتصفح/);
+   assert.doesNotMatch(failed.text,/الاتصال/,'and does not blame the connection');
    assert.ok(failed.at<7000,'a failure is said without waiting for the delay ('+failed.at+' ms)');
    console.log('PASS without WebGL the schematic comes at once and says why');
+  }
+  // One file of the 3D lost on the way (answered 502): asked for again, and the 3D opens.
+  const FILE='/app/render/surface-patterns.mjs',GONE=/لم تصل كل ملفات[^.]*والسبب غالبًا من الاتصال بالإنترنت/,THIS_BROWSER=/هذا المتصفح|جرّب متصفحًا/;
+  {
+   let asked=0;
+   const {seen}=await landing(browser,{lose:path=>path===FILE&&++asked<=3});
+   assert.equal(asked,4,'asked for until it arrived');
+   assert.equal(seen.at(-1).ready,true,'the 3D opens: '+JSON.stringify(seen.at(-1)));
+   const said=seen.find(s=>s.state==='unavailable'||/تعذّر|لم تصل/.test(s.text));
+   assert.equal(said,undefined,'and nothing says it failed: '+JSON.stringify(said));
+   console.log('PASS one lost file is asked for again and the 3D opens');
+  }
+  // It never arrives: the connection is named, not the browser; the way to try again is there.
+  for(const [name,lost] of [['a file of the 3D',FILE],['a file of the page itself','/app/ui/member-studio.mjs']]){
+   const {seen}=await landing(browser,{lose:path=>path===lost});
+   const failed=seen.at(-1);
+   assert.equal(failed.state,'unavailable',name+': '+JSON.stringify(failed));
+   assert.match(failed.text,GONE,name);assert.doesNotMatch(failed.text,THIS_BROWSER,name);
+   assert.match(failed.text,/إعادة محاولة العرض/,name);
+   assert.ok(failed.at<30000,name+' is said without waiting for the 45 s limit ('+failed.at+' ms)');
+   console.log('PASS '+name+' that never arrives is said to be the connection, not the browser');
+  }
+  // The visitor's own project: the simplified studio still opens, and says why it is the simple one.
+  {
+   const {seen}=await landing(browser,{lose:path=>path===FILE,query:'/?guest=1&new=1'});
+   const simple=seen.at(-1);
+   assert.equal(simple.simple,true,JSON.stringify(simple));
+   assert.match(simple.text,GONE);assert.equal(simple.again,true,'with a way to try again');
+   assert.equal(simple.stays,0,'which goes once he writes');
+   const none=(await landing(browser,{noWebGL:true,query:'/?guest=1&new=1'})).seen.at(-1);
+   assert.equal(none.simple,true,JSON.stringify(none));
+   assert.doesNotMatch(none.text,/الاتصال بالإنترنت/,'a browser without WebGL is not told it is the connection');
+   assert.equal(none.again,false);
+   console.log('PASS his own project opens in the simplified studio, which says why only when files were lost');
   }
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exit(1);});

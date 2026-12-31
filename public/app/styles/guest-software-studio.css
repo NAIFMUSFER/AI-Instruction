@@ -5,6 +5,7 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio header,#guestSoftwareStudio .gs-heading,#guestSoftwareStudio header>div,#guestSoftwareStudio .gs-tools { display:flex; align-items:center; gap:12px; }
 #guestSoftwareStudio header,#guestSoftwareStudio .gs-heading { justify-content:space-between; }
 #guestSoftwareStudio header { max-width:1120px; margin:auto; padding:15px 0; border-bottom:1px solid #b6bdb0; }
+#guestSoftwareLost { max-width:1120px; margin:12px auto 0!important; }
 #guestSoftwareStudio header b { direction:ltr; font-size:clamp(15px,2vw,21px); }
 #guestSoftwareStudio header span { font-size:.81rem; color:#4b6254; }
 #guestSoftwareStudio a { color:#255541; text-underline-offset:4px; }

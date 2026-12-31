@@ -74,7 +74,8 @@ function warehouseReport(meta={}) {
 
 // `scope`: a saved design to open when this page has no project of its own (the visitor
 // at «/», whose design this browser saved under the default scope; review 13).
-export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
+// `lost`: the 3D's files did not all arrive, so the visitor can ask for them again.
+export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}={}) {
   if ($('guestSoftwareStudio') || !(window.ACS_AUTH.guestProjectId || savedScope)) return;
   const css = document.createElement('link');
   css.rel='stylesheet'; css.href='/app/styles/guest-software-studio.css';
@@ -90,6 +91,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   studio.id='guestSoftwareStudio';studio.dir='rtl';studio.lang='ar';
   studio.innerHTML=`
     <header><div><b>ACS Cube · استوديو البناء</b><span>عرض مبسّط</span></div><a href="/?guest=1&amp;new=1" target="_blank" rel="noopener" aria-label="مشروع جديد في تبويب آخر">مشروع جديد</a></header>
+    ${lost?'<p id="guestSoftwareLost" role="status">لم تصل كل ملفات العرض ثلاثي الأبعاد، والسبب غالبًا من الاتصال بالإنترنت. <button type="button" id="guestSoftwareAgain">إعادة المحاولة</button></p>':''}
     <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><p id="guestSoftwareScope">ارسم عمارة أو مستودعًا على جهازك. لتصميم فيلا، اكتب وصفك ثم سجّل مجانًا.</p><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
@@ -133,6 +135,11 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   studio.querySelector('#guestSoftwareInput').append(description);
   document.body.append(studio);
   $('acsGuestFallback')?.remove();
+  if(lost){
+    $('guestSoftwareAgain').onclick=()=>location.reload();
+    // once he writes, a reload would lose his words
+    description.addEventListener('input',()=>$('guestSoftwareLost')?.remove(),{once:true});
+  }
   document.body.classList.remove('acs-guest-fallback-active');
   document.body.classList.add('acs-guest-software');
   // FM-5: the landing index.html draws on a first visit gives way to the visitor's own
