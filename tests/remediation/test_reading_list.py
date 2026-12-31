@@ -27,6 +27,7 @@ import acs_designer_workspace as DW
 import acs_facts as FACTS
 import acs_facts_read as FR
 import acs_openai as OA
+import acs_plot_rules as PL
 import acs_workspace_http as H
 import acs_workspace_service as S
 import test_designer_workspace as fixture
@@ -541,6 +542,22 @@ class Silent(Saved):
     def test_and_every_one_of_them_reads_an_ordinary_version(self):
         ordinary = {"action": "design", "job_id": JOB, "brief": TEXT, "expected_head": None, "confirmed": True}
         self.assertEqual(sorted(set(n for _, n in READERS) - set(self.journey(DW.design_command(ordinary)))), [], "a reader nobody calls proves nothing")
+
+    def test_the_plot_rules_and_the_older_rows_stay_silent(self):
+        """What the journey above does not reach with this villa, each called as its caller does."""
+        rows, plot = start({BEDS: {"value": 5}})["requirements"], {"parking": {"placement": "none"}}
+        command = {"action": "design", "brief": TEXT, "requirements": rows}
+        for run, silent in ((lambda r: refusal(PL.resolve, plot, TEXT, r, brief_words=True), "_from_brief"),
+                            (lambda r: S.stated_rows(dict(command, requirements=r)), "extract"),
+                            (lambda r: S.stated_size_rows(dict(command, requirements=r)), None)):
+            asked = []
+            real = PL._from_brief
+            with patch.object(PL, "_from_brief", lambda p, brief: asked.append("_from_brief") or real(p, brief)):
+                self.assertEqual(self.calls(lambda: run(rows)), {})
+                self.assertEqual(asked, [])
+                read = self.calls(lambda: run([]))
+            self.assertTrue(silent is None or silent in read or silent in asked, "an ordinary version is read as before")
+        self.assertEqual((S.stated_rows(command), S.stated_size_rows(command), BC.with_absent(rows, TEXT), BC.current_rows(rows, TEXT)), (rows,) * 4)
 
     def test_the_start_itself_reads_only_what_he_typed_in_boxes(self):
         self.assertEqual(self.calls(lambda: start({BEDS: {"value": 5}})), {})
