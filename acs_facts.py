@@ -326,6 +326,7 @@ class Said:
 # each is read as the plain word the readers know: «تلات غرف»، «اتناشر»، «تلتميه»، «دورواحد».
 _DIALECT = {"تلات": "ثلاث", "تلاته": "ثلاثه", "اتنين": "اثنين", "تنين": "اثنين", "ثنين": "اثنين", "تنتين": "ثنتين", "تمان": "ثمان", "تماني": "ثماني",
             "تمانيه": "ثمانيه", "تلاتين": "ثلاثين", "تمانين": "ثمانين",
+            "مائتا": "مئتين", "مئتا": "مئتين", "الفا": "الفين",
             "ground floor": "دور ارضي", "first floor": "دور اول", "second floor": "دور ثاني", "third floor": "دور ثالث", "upstairs": "فوق"}
 _STEMS = {"احد|حد": "احد", "اثنا?|اتنا?|ا?طن|[تث]ن(?=ا)": "اثن", "[تث]لا?[تثط]": "ثلث", "ا?ربع": "اربع", "خمس": "خمس", "ست?": "ست", "سبع": "سبع",
           "[تث]ما?ن": "ثمن", "تسع": "تسع"}
@@ -714,16 +715,21 @@ def _pairs(low):
     return [low[m.start():max([m.end()] + [b for a, b, _ in numbers(low) if a < m.end()])] for m in _PAIR.finditer(low)]
 
 
+_SQUARE = re.compile(r"(?<!\w)(?:ال)?مربع(?:ه)?(?!\w)(?!\s*[،,.]?\s*$)(?<!متر مربع)(?<!امتار مربعه)")
+
+
 def _unsaid(kind, quote, wanted):
     low = said(quote).low
     got = _said_for(kind, quote)
+    if len(wanted) == 2 and wanted[0] == wanted[1] and _SQUARE.search(low):
+        wanted = wanted[:1]                                # «مربعة طول ضلعها ١٨»
     for n in wanted:
         times = sum(n in values or n * 100 in values for _, _, values in numbers(low))
         if wanted.count(n) > max(1, times):
             return True
         if not any(abs(n - v) < 0.005 for v in got) and not (n == 0 and refusals(low)) \
                 and not (n == 2 and kind in _NAMED and _dual(low) and not counts(low)) \
-                and not (n == 2 and kind == "capacity" and _FOR_TWO.search(low) and not numbers(low)):
+                and not (n == 2 and kind == "capacity" and (_FOR_TWO.search(low) or _TWO_BEDS.search(low)) and not numbers(low)):
             return True
     return False
 
@@ -757,6 +763,9 @@ _FOR_TWO = re.compile(r"(?<!\w)(?:ل|(?:[تي]كفي|[تي]ت?سع|توقف)\s+(
                       r"(?!\s+(?:و|او\s)\s?\w)")
 
 
+_TWO_BEDS = re.compile(r"(?<!\w)[وبل]?(?:سرير|شخص|نزيل|مريض)(?:ين|ان)(?!\w)(?!\s+(?:و|او\s)\s?\w)")
+
+
 def _dual(low):
     """A word of his that ends as a dual and is no number word itself («مصعدين», not «اربعين»)."""
     return any(not any(a < m.end() and m.start() < b for a, b, _ in numbers(low)) for m in _DUAL_WORD.finditer(low))
@@ -766,7 +775,18 @@ _GROUND_ONLY = re.compile(r"(?<!\w)(?:كل\w{0,2}|بس|فقط)\s+(?:شي\s+)?(?:
 _ALONE = re.compile(r"^\s*و?(?:ال)?(" + BC._ORDINALS + r")\s*$")        # a line's heading: «الأول: شقتين إيجار»
 _ONE_ABOVE = re.compile(r"(?<!\w)(?:و|ال|لل|ب)?(?:دور|طابق)\s+(?:ال)?علوي(?!\w)")
 # «فوق» alone, and no thing it is over: «واللي فوق»، «وفوقهم شقتين»، «غرف العيال فوق», not «خزان فوق الحمام»
-_UPSTAIRS = re.compile(r"(?<!\w)[وب]?(?:فوق(?:ه|ها|هم|نا)?(?!\w)(?!\s+(?:ال|لل|\d))|(?:ال)?علوي(?:ه)?(?!\w)|(?:ال)?دور\s+(?:ال)?اول(?!\w))")
+_UPSTAIRS = re.compile(r"(?<!\w)[وب]?(?:فوق(?:(?:ه|ها|هم|نا)(?!\w)(?!\s+(?:ال|لل))|(?!\w)(?!\s+(?:ال|لل|\d)))|(?:ال)?علوي(?:ه)?(?!\w)|(?:ال)?دور\s+(?:ال)?اول(?!\w))")
+_TWO_ABOVE = re.compile(r"(?<!\w)[وب]?(?:فوق(?:ه|ها|هم|نا)?\s+(?:دورين|طابقين)|(?:دورين|طابقين)\s+(?:فوق|علوي))")
+_THE_UPPER = re.compile(r"(?<!\w)[وب]?العلوي(?!\w)")
+_IN_YEARS = re.compile(r"(?<!\w)(?:بعد|خلال|عقب)\s+[^،,.\n]*?(?:سنه|سنتين|سنين|سنوات|شهر|شهور|اشهر)(?!\w)")
+_STOREY_WORD = re.compile(r"(?<!\w)\w{0,3}(?:دور|ادوار|طابق|طوابق|floor)")
+
+
+def _other_number(low):
+    """Is a number there that may count storeys? «وفوقهم شقتين» counts flats, «فوقهم ثلاثة» does not say."""
+    return any(_STOREY_WORD.search(low) or not (_dual(low[a:b]) or re.match(r"\s+\w", low[b:]) or re.fullmatch(r"\w+تين", low[a:b])) for a, b, _ in counts(low))
+
+
 _STOREY_ABOVE = re.compile(r"(?<!كل )(?<!\w)(?:و|ب)?(?:دور\s+فوق(?:ه|ها|هم)?|فوق(?:ه|ها|هم)?\s+دور)(?!\w)")
 _ON_ROOF = re.compile(r"(?<!\w)\w{0,3}(?:سطح|سطوح|روف|ملحق|خزان|خزانات)(?!\w)")
 # «ثلاث أدوار فوق المحلات» stand on a ground storey; what is under «المواقف» he does not say
@@ -809,10 +829,13 @@ def _storeys_unsaid(text, fact):
         return False
     if above == 1 and _ONE_ABOVE.search(low):
         return "ground" in fact and not _GROUND.search(said(text).low)
-    if above == 1 and total is None and not got and not totals and _UPSTAIRS.search(low) and not _ON_ROOF.search(low):
-        return fact.get("bound") != "min" and not _STOREY_ABOVE.search(low)      # «والعائلات فوق»: one above at least
-    if fact.get("when") == "later" and {total or above} <= {float(_order(m)) for m in _ORDINAL.findall(low)} and len(got | totals) == 0:
-        return False                                       # «طابق رابع بعد خمس سنوات»
+    if above == 1 and _TWO_ABOVE.search(low):
+        return True                                        # «وفوقهم دورين»
+    if above == 1 and total is None and not totals and _UPSTAIRS.search(low) and not _ON_ROOF.search(low) and not _other_number(low):
+        both = _GROUND.search(low) and _THE_UPPER.search(low)                    # «الأرضي لي والعلوي لولدي»
+        return fact.get("bound") != "min" and not _STOREY_ABOVE.search(low) and not both     # «والعائلات فوق»: one above at least
+    if fact.get("when") == "later" and not _storeys_said(_IN_YEARS.sub(" ", low))[0] | totals:
+        return not {total, above, above and above + 1} & {float(_order(m)) for m in _ORDINAL.findall(low)}     # «طابق رابع بعد خمس سنوات»
     return "ground" in fact and not _GROUND.search(low) and not (above and (_OVER_IT.search(low) or _GROUND.search(said(text).low))) \
         or above is not None and above not in got | named and above + 1 not in totals \
         or total is not None and total not in got | totals and not (total == 1 and (_ONE_STOREY.search(low) or _GROUND_ONLY.search(low)))
@@ -822,7 +845,7 @@ def g4(text, fact):
     """A thing asked for in words that refuse it, or refused in words that do not."""
     low = said(fact["quote"]).low
     if refused(fact):
-        return not refusals(low) and not _GIVEN_UP.search(low) and not _DONT.search(low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
+        return not refusals(low) and not _GIVEN_UP.search(low) and not _DONT.search(low) and not _none_here(fact, low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
     found = refusals(low) or tuple(m.span() for words in (_HAS_NO, _DONT) for m in words.finditer(low))
     if fact.get("when") == "later" and _NOT_NOW.search(low) and not _NEVER.search(low):
         return False                                       # «ماله داعي الحين، بس اتركوا مكانه»
@@ -840,7 +863,7 @@ def g4(text, fact):
 
 
 # «كنت أبي مسبح وبطلت», and the few verbs that refuse with «ما» written onto them. «المسبح مايكون مكشوف» refuses no pool
-_GIVEN_UP = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مهب )(?<!وب )(?<!منب )(?<!هو )(?<!هي )و?(?:بطلت|بطلنا|هونت|هونا|تنازل(?:ت|نا)?|استغني(?:ت|نا)"
+_GIVEN_UP = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مهب )(?<!وب )(?<!منب )(?<!هو )(?<!هي )[وف]?(?:بطلت|بطلنا|هونت|هونا|تنازل(?:ت|نا)?|استغني(?:ت|نا)"
                        r"|الغي(?:ت|نا)\w{0,2}|ملغي\w{0,2}|شل(?:ت|نا)(?:ه|ها|هم)|(?:انس|احذف|الغ|شيل)(?:و|وا)?(?:ه|ها|هم)|صرف(?:ت|نا)\s+النظر)(?!\w)|(?<!\w)و?ماي(?:كون\s+(?:فيه|فيها|له|لها)|بي(?:ه|ها|هم|له|لها|لنا|لهم)?|لزم\w{0,2})(?!\w)"
                        r"|(?<!\w)و?ما\s?(?:له|لها|لهم)\s+لزمه(?!\w)")
 _DONT = re.compile(r"(?<!\w)و?لات(?:حط|سو|ضيف|خل|رسم|عمل|بن)\w{0,4}(?!\w)")      # «ولاتحطون بلكونات», one word
@@ -849,6 +872,13 @@ _WITHOUT = re.compile(r"\s*\w+(?: \w+)*? و?(?:بدون|دون|بلا|من غي�
 _NOT_NOW = re.compile(r"(?<!\w)(?:الحين|الان|حاليا|بعدين|لاحقا|مستقبلا)(?!\w)"
                       r"|(?<!\w)[وف]?(?:اترك|خل)\w*\s+(?:له\s+|لها\s+)?مكان(?:ه|ها)?(?:\s+(?:فاضي|محجوز|يمكن|احتياط)\w*|\s*(?:[،,.؛\n]|$))")
 _NEVER = re.compile(r"(?<!\w)لا\s+(?:الحين|الان|حاليا)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
+
+
+def _none_here(fact, low):
+    """«ما عندنا ولادة»: of the very thing he names."""
+    m = re.match(r"\s*و?ما\s?عند(?:نا|ي|هم)\s+(?P<thing>.*\w)", low)
+    own = m and (_own_words(fact) or fact.get("name") and re.compile(re.escape(said(fact["name"]).flat.strip())))
+    return bool(own and own.match(m.group("thing")))
 
 
 def _zero(low):

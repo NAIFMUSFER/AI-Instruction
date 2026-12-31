@@ -920,6 +920,10 @@ class LongDescriptions(unittest.TestCase):
             self.assertEqual(up(words, above=1, bound="min"), ["G2"], words)
         self.assertEqual((up("كل شي في الدور الأرضي", total=1), up("كل الغرف في الأرضي", total=1)), ([], ["G2"]))
         self.assertEqual((up("ونزيد طابق ثالث بعدين", total=3, when="later"), up("ونزيد طابق ثالث بعدين", total=5, when="later"), up("ونزيد طابق ثالث", total=3)), ([], ["G2"], ["G2"]))
+        for words, why in (("وفوقهم غرفتين", []), ("وفوقهم 3 مكاتب", []), ("وفوقهم ثلاثة", ["G2"]), ("وفوقهم دورين", ["G2"]), ("وفوقها 3 طوابق", ["G2"])):
+            self.assertEqual(up(words, above=1, bound="min"), why, words)
+        self.assertEqual((up("الأرضي لنا والعلوي للضيوف", ground=1, above=1), up("والعلوي للضيوف", above=1)), ([], ["G2"]))
+        self.assertEqual((up("ونزيد دور ثالث بعد أربع سنين", total=3, when="later"), up("ونزيد دور ثالث بعد أربع سنين", total=4, when="later")[:1]), ([], ["G2"]))
         self.assertEqual((up("دورين فوق المعارض", ground=1, above=2), up("دورين فوق البدروم", ground=1, above=2)), ([], ["G2"]))
 
     def test_a_door_without_a_side(self):
@@ -940,6 +944,12 @@ class LongDescriptions(unittest.TestCase):
         line, (row,) = reading["lines"][0], F.rows(text, reading)
         self.assertEqual((line["state"], line["text"], row["metric"], row["label"]), ("read", "السعة: «لستين طفل»", F.TOLD, line["text"]))
         self.assertEqual(one("لستين طفل", kind="capacity", value=70)["why"], ["G2"])
+        beds = lambda words, value: one(words, kind="capacity", role="ward", value=value)["why"]
+        self.assertEqual((beds("فيها سريرين", 2), beds("فيها سريرين", 3), beds("فيها سريرين وكرسي", 2)), ([], ["G2"], ["G2"]))
+
+    def test_one_side_of_a_square(self):
+        size = lambda words, w, d: one(words, kind="room_size", role="hall", w=w, d=d)["why"]
+        self.assertEqual((size("قاعة مربعة ضلعها ١٢", 12, 12), size("قاعة مربعة ضلعها ١٢", 12, 10), size("قاعة ضلعها ١٢", 12, 12), size("قاعة ١٢ متر مربع", 12, 12)), ([], ["G2"], ["G2"], ["G2"]))
 
     def test_a_room_told_by_what_is_in_it(self):
         room = lambda words, role, text=None: read(text or words, fact("rooms", words, role=role))["lines"][0]["why"]
@@ -950,9 +960,9 @@ class LongDescriptions(unittest.TestCase):
 
     def test_words_that_give_a_thing_up_or_refuse_what_stands_after_them(self):
         thing = lambda words, state, role="pool", **more: one(words, kind="element", role=role, state=state, **more)["why"]
-        for words in ("ولاتحطون مسبح", "المسبح شلناه", "المسبح انسوه", "المسبح ما له لزمة"):
+        for words in ("ولاتحطون مسبح", "المسبح شلناه", "المسبح انسوه", "المسبح ما له لزمة", "المسبح فكرنا فيه فصرفنا النظر عنه"):
             self.assertEqual((thing(words, "ruled_out"), thing(words, "asked")), ([], ["G4"]), words)
-        self.assertEqual(thing("المسبح ما له سور", "ruled_out"), ["G4"])
+        self.assertEqual((thing("المسبح ما له سور", "ruled_out"), thing("ما عندنا مانع من المسبح", "ruled_out"), thing("ما عندنا مسبح", "ruled_out")), (["G4"], ["G4"], []))
         self.assertEqual((thing("مساحة عمل دون حواجز", "asked", "open_office"), thing("المكتب بدون حواجز", "asked", "other", name="حواجز")), ([], ["G4"]))
 
     def test_a_refusal_is_whole_when_the_building_is_to_let(self):
