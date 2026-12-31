@@ -152,7 +152,27 @@ function movedLines(axisX,axisZ,width,storeyHeight,noLift=false) {
 // a cupboard's back, the majlis seats along its two long walls. `rot` says which wall, as the 2D
 // plan and the 3D read it. Doors keep a clear step, and nothing tall stands before a window.
 const BACK={N:0,E:90,S:180,W:270}, ACROSS={N:'S',S:'N',E:'W',W:'E'};
-function furnish(r) {
+// The dining room lies between the sitting room (N) and the kitchen (S): their openings face each other,
+// and the table stands lengthwise along the window's wall (W) with 0.90 m straight between them beside it.
+// Six seats, three a side or four and one at each end, where the room holds them; else five.
+function tableByWindow(room,put,gap) {
+  const [,,,deep]=room.rect, SEAT=0.49, WAY=0.9, mid=deep/2;
+  const doors=room.doors.filter(door=>'NS'.includes(door.edge)), far=Math.min(...doors.map(door=>door.offset+door.width/2));
+  const near=Math.max(...doors.map(door=>door.offset-door.width/2)), both=gap+2*SEAT+0.85;
+  const six=far-both>=WAY&&(near>=both||mid-0.81>=WAY), left=deep-2*(gap+SEAT);
+  const long=six?1.76:left>=2.35?2.35:Math.min(1.76,round(left)), wide=six?0.85:0.75, x=gap+(six?SEAT:0)+wide/2;
+  const row=long>2?4:3, pitch=long>2?0.58:0.6*long/1.76, chair=(cx,cz,edge)=>put(room,'chair','كرسي طعام',cx,cz,0.42,0.43,0.84,BACK[edge]);
+  put(room,'dining',six||row===4?'طاولة لستة':'طاولة لخمسة',x,mid,long,wide,0.76,90);
+  for(const edge of six?['W','E']:['E']) for(let i=0;i<row;i++) chair(x+(edge==='E'?1:-1)*(wide/2+0.275),mid+(i-(row-1)/2)*pitch,edge);
+  if(!six) for(const edge of ['N','S']) chair(x,mid+(edge==='S'?1:-1)*(long/2+0.275),edge);
+}
+// The table in the middle of the room, as the drafts of layouts 2 and 3 were saved with.
+function tableInTheWay(room,put) {
+  const [,,dw,dd]=room.rect;
+  put(room,'dining','طاولة لستة',dw*0.43,dd/2,1.76,0.85,0.76);
+  for(const side of [-1,1]) for(const dx of [-0.60,0,0.60]) put(room,'chair','كرسي طعام',dw*0.43+dx,dd/2+side*0.7,0.42,0.43,0.84,side<0?0:180);
+}
+function furnish(r,dine=tableByWindow) {
   const gap=0.15, taken=new Map();
   const size=(room,edge)=>'NS'.includes(edge)?[room.rect[2],room.rect[3]]:[room.rect[3],room.rect[2]];
   // [x0,z0,x1,z1] of a piece `w` along wall `edge` and `d` deep, its middle at `u` along it
@@ -184,9 +204,7 @@ function furnish(r) {
   for(const edge of long) against(r.majlis,'sofa','كنبة الضيوف',[edge],run,0.8,0.78,{aim});
   if(across-2*(gap+0.8)>=1.35) middle(r.majlis,'table','طاولة الضيافة',mw<=md?mw/2:mw*aim,mw<=md?md*aim:md/2,1.05,0.5,0.42,mw<=md?90:0);
 
-  const [,,dw,dd]=r.dining.rect;
-  middle(r.dining,'dining','طاولة لستة',dw*0.43,dd/2,1.76,0.85,0.76);
-  for(const side of [-1,1]) for(const dx of [-0.60,0,0.60]) middle(r.dining,'chair','كرسي طعام',dw*0.43+dx,dd/2+side*0.7,0.42,0.43,0.84,side<0?0:180);
+  dine(r.dining,middle,gap);
 
   // worktops along the window's wall and the wall beside it, the fridge in the corner between them
   const k=r.kitchen, under=(k.windows||[])[0]?.edge||'W', beside=['S','N'].find(edge=>edge!==under&&!(k.doors||[]).some(door=>door.edge===edge))||'S';
@@ -214,7 +232,7 @@ function furnish(r) {
   }
 }
 
-function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false,before3=false,noLift=false}={}) {
+function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false,furniture=furnish,noLift=false}={}) {
   // The compiler centres walls on room boundaries. Specify the external
   // envelope first, then locate the wall axes one half-thickness inside it.
   const scaledX=x=>round(wallThickness/2+x*(width-wallThickness)/20);
@@ -317,7 +335,7 @@ function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false,b
     windowAt(r.majlis,'N',0.5,2.53,0.61,1.96);
     for(const id of ['living','dining','kitchen','bed1','bed2']) windowAt(r[id],side,0.5,id==='living'?3.15:2.1,id==='kitchen'?1.08:0.78,id==='kitchen'?1.28:1.77);
     windowAt(r.bed2,'S',0.5,2.6); windowAt(r.master,'S',0.53,3.12);
-    if(!index && unit==='west') (before3?furnishBefore3:furnish)(r);
+    if(!index && unit==='west') furniture(r);
   }
   return {rooms,stair:moved.stair};
 }
@@ -326,7 +344,7 @@ function floorPlan(width,depth,index,storeyHeight,{legacy=false,prebuilt=false,b
 // canonical roof use those footprints, so they cannot fill this reservation.
 // A common enclosed gallery goes all the way around the opening; the stair
 // and lift are reached through that gallery, without crossing either unit.
-function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false,before3=false,noLift=false}={}) {
+function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false,furniture=furnish,noLift=false}={}) {
   const half=wallThickness/2, left=half, top=half, bottom=round(depth-half);
   const voidW=round(courtyard.width+wallThickness), voidD=round(courtyard.depth+wallThickness);
   const vx=round((width-voidW)/2), vz=round((depth-voidD)/2), farZ=round(vz+voidD);
@@ -428,7 +446,7 @@ function courtyardPlan(width,depth,index,storeyHeight,courtyard,{legacy=false,be
     for(const id of ['living','dining','kitchen','bed1','bed2','master'])
       windowAt(r[id],side,0.5,id==='living'?3.15:2.1,id==='kitchen'?1.08:0.78,id==='kitchen'?1.28:1.77);
     windowAt(r.master,'S',0.53,3.12); windowAt(r.ensuite,'S',0.5,1.0,1.2,1.0);
-    if(!index && unit==='west') (before3?furnishBefore3:furnish)(r);
+    if(!index && unit==='west') furniture(r);
   }
   return {rooms,stair:{wide,bay},courtyards:[{id:'central_courtyard',name:'فناء مفتوح للسماء',rect:[vx,vz,voidW,voidD],
     clear_rect:[round(vx+half),round(vz+half),courtyard.width,courtyard.depth],open_to_sky:true}]};
@@ -553,7 +571,8 @@ function supportedEnvelope(width,depth,levels,height) {
 // The plan lines this generator draws with: 2 since the night audit 2026-12-23. A project saved
 // before it has no number, and its manual-edit check rebuilds it with `legacy`.
 // 3 (2026-12-24): the furniture stands against the walls; no room or opening moved.
-const PLAN_LAYOUT=3;
+// 5 (2026-12-31): the dining table stands clear of the way to the kitchen; nothing else moved. (4 is WEST_LAYOUT.)
+const PLAN_LAYOUT=5;
 // Store identical, equally spaced components as native instances. The
 // renderer expands these at their original positions, along the room axes.
 function westInstances(rooms,light) {
@@ -943,7 +962,7 @@ function westConfirmation(model) {
 
 
 function design(width,depth,levels,height,source,{entrance='N',courtyard=null,layout=PLAN_LAYOUT,noLift=false}={}) {
-  const legacy=layout===1,before3=layout<3;
+  const legacy=layout===1,furniture=layout<3?furnishBefore3:layout<PLAN_LAYOUT?r=>furnish(r,tableInTheWay):r=>furnish(r);
   const turns=cardinalEdges.indexOf(entrance), side=turns%2===1;
   const planWidth=side?depth:width, planDepth=side?width:depth;
   if(!Number.isFinite(width)||!Number.isFinite(depth))
@@ -991,7 +1010,7 @@ function design(width,depth,levels,height,source,{entrance='N',courtyard=null,la
   for(let i=0;i<levels;i++) {
     const template='level_'+i;
     model.levels.push({index:i,name:levelsAr[i],elevation:round(i*height),template});
-    const floor=west?westPlan(width,depth,i,height,levels):planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy,before3,noLift}):floorPlan(planWidth,planDepth,i,height,{legacy,before3,noLift,prebuilt:source==='synthetic_sample'});
+    const floor=west?westPlan(width,depth,i,height,levels):planCourtyard?courtyardPlan(planWidth,planDepth,i,height,planCourtyard,{legacy,furniture,noLift}):floorPlan(planWidth,planDepth,i,height,{legacy,furniture,noLift,prebuilt:source==='synthetic_sample'});
     stair=floor.stair; delete floor.stair;
     // Each floor has a distinct template. Opening identity is global, even
     // when a room has the same name and dimensions on two different floors.
@@ -2619,7 +2638,7 @@ export function apartmentAsDrawn(a,height) {
   }
   const courtyard=a.courtyard?{width:a.courtyard.rect_m?.[2]??4,depth:a.courtyard.rect_m?.[3]??5,size_source:a.courtyard.size_source}:null;
   const model=design(a.width_m,a.depth_m,a.occupied_levels,height,a.source,
-    {courtyard,entrance:a.street_edge,noLift:a.no_lift,layout:[2,PLAN_LAYOUT].includes(a.layout)?a.layout:1});
+    {courtyard,entrance:a.street_edge,noLift:a.no_lift,layout:[2,3,PLAN_LAYOUT].includes(a.layout)?a.layout:1});
   const on=a.on_plot;
   return onExampleLot(a)?placeApartmentSample(model):on?.schema===PLOT_PLACEMENT?placeOnPlot(model,on,on.setbacks_m,on):model;
 }
