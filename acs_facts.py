@@ -1453,16 +1453,16 @@ _ORDER = ("type", "plot", "building", "storeys", "basement", "annex", "flats", "
 _FIRST = ("G1", "G6", "G5", "G4", "G7", "G2", "G8", "G9", "shape", "unclear")
 
 
-def _questions(text, lines, pairs, asked_type):
+def _questions(text, lines, pairs, asked_type, most=QUESTIONS):
     """At most three, the ones that change most first. Two lines that cannot both be true ask once."""
     out = [(0, 0, asked_type)] if asked_type else []
     for line in lines:
         i, fact = line["n"] - 1, line["fact"]
-        if line["why"] and not (i in pairs and pairs[i] < i):
+        if line["why"] and not (i in pairs and pairs[i] < i and lines[pairs[i]]["why"]):
             out.append((_rank(fact), line["n"], _question(text, line, lines[pairs[i]] if i in pairs else None)))
     out += [(_rank(line["fact"]), line["n"], {"n": line["n"], "why": why, "quote": _cut(line["quote"]), "choices": [],
                                               "text": SPEC["questions"][why].format(quote=_cut(line["quote"]))}) for why, line in _missing(lines)]
-    return [q for _, _, q in sorted(out, key=lambda x: x[:2]) if q][:QUESTIONS]
+    return [q for _, _, q in sorted(out, key=lambda x: x[:2]) if q][:most]
 
 
 def _rank(fact):
@@ -1999,8 +1999,9 @@ _MAKERS = {"plot": _plot, "building": _building, "coverage": _no_row, "street": 
 
 # ── the list he sees ─────────────────────────────────────────────────────────
 def lines(reading):
-    """[{"title", "lines": [{"n", "text", "quote"}]}]: what was read, what he refused, what goes to the
-    designer in his own words, what needs his answer, and what was left out. Empty groups are left out."""
+    """[{"title", "lines": [{"n", "text", "quote", "change", …}]}]: what was read, what he refused, what goes to
+    the designer in his own words, what needs his answer, and what was left out. Empty groups are left out.
+    A numbered line says what he may change of it (_possible)."""
     groups = {code: [] for code in SPEC["titles"]}
     kind = reading["type"]
     if kind:
@@ -2009,10 +2010,339 @@ def lines(reading):
         fact, invented = line["fact"], "G1" in line["why"]
         group = "ask" if line["state"] == "ask" else "refused" if refused(fact) else KINDS[fact["kind"]]["group"]
         groups[group].append({"n": line["n"], "text": line["text"] if group != "ask" or invented else line["quote"],
-                              "quote": "" if invented else line["quote"]})
+                              "quote": "" if invented else line["quote"], **_possible(line)})
     for x in reading["mentioned"]:
         groups["mentioned"].append({"n": None, "text": x["quote"], "quote": x["quote"]})
     for x in reading["aside"]:
         groups["aside"].append({"n": None, "text": "%s (%s)" % (x["quote"], SPEC["why"][x["why"]]) if x["why"] != "other" else x["quote"],
                                 "quote": x["quote"]})
     return [{"title": SPEC["titles"][code], "lines": found} for code, found in groups.items() if found]
+
+
+# ── his answers and his changes ──────────────────────────────────────────────
+class NotHis(ValueError):
+    """An answer to no question, or a change no line takes: refused, and nothing starts."""
+
+
+FIXED, MEANT, NOT_MEANT = "تصحيح مني: ", "توضيح مني: ", "لا أقصد: "
+SENTENCE = 300                # characters of one sentence, as a line of his boxes is limited
+
+
+def _possible(line):
+    """{"change": what he may do to the line}: drop it always; give a plain count another number («value», with
+    the number now and its limits); turn a thing he asks for into one he refuses, or back («state», as it is now)."""
+    fact, change, more = line["fact"], ["drop"], {}
+    if "shape" in line["why"] or fact["kind"] in ("wish", "unclear") or fact.get("when") == "you_choose" or _ensuite(fact):
+        return {"change": change}
+    limits, no = KINDS[fact["kind"]].get("counts", {}), refused(fact)
+    if limits and not no and (fact["kind"] in ("storeys", "rooms", "flats", "parking", "docks") or "value" in fact):
+        low, high = limits["total" if fact["kind"] == "storeys" else "value"]
+        change.append("value")
+        more = {"value": _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", 1), "min": max(1, low), "max": high}
+    if fact["kind"] != "setback" and "state" in KINDS[fact["kind"]].get("codes", ()):
+        change.append("state")
+        more["state"] = "ruled_out" if no else "asked"
+    return {"change": change, **more}
+
+
+def settled(text, reply, building_type=None, answers=None, changes=None):
+    """check(), with what he answered ({n: code}) and changed ({n: {"drop": True} | {"value": N} | {"state": …}}).
+    A line he settled is his: it has ``his`` («fixed», «meant», or «placed» when only its place was asked), and no
+    guard doubts it again. A line he did not is asked about when it speaks against one of his. ``said`` holds the
+    sentences that tell the designer, one a line: [{"n", "text"}]. NotHis: no such line, question or choice."""
+    answers, changes = dict(answers or {}), dict(changes or {})
+    kind, reply, building_type = answers.pop(0, None), dict(reply), building_type
+    base = check(text, reply, building_type)
+    if kind is not None:
+        asked = next((q for q in base["questions"] if q["n"] == 0), None)
+        if kind == "no" and (asked is None or kind in _codes(asked)):
+            reply.update(building_type=None, type_quote="")
+        elif kind == "yes" and (asked is None or kind in _codes(asked)):
+            building_type = base["type"] and base["type"]["id"]
+        elif P.program(kind) and (asked is None or kind in _codes(asked)):
+            building_type = kind
+            reply["building_type"] = kind
+        else:
+            raise NotHis("type")
+        base = check(text, reply, building_type)
+    his = _His(text, base)
+    if any(n not in his.numbers for n in (*answers, *changes)):
+        raise NotHis("line")
+    his.answer(answers)
+    for n in sorted(changes):
+        his.change(n, changes[n])
+        his.answer(answers)
+    if answers and (not changes or not all(_ANSWER.fullmatch(str(code)) for code in answers.values())):
+        raise NotHis("choice")                             # else a change of his took the question away
+    out = his.reading()
+    if kind is not None and out["type"]:
+        out["type"] = {**out["type"], "his": True}
+    return out
+
+
+_ANSWER = re.compile("|".join(SPEC["answers"]) + r"|storey:\d+|n\d+")
+
+
+def _codes(question):
+    return {c["code"] for c in question["choices"]}
+
+
+class _His:
+    """The facts of a reading while his answers and changes are applied to them. A place is the place in the
+    reply, from 0, and never changes; a line he drops keeps it."""
+
+    def __init__(self, text, base):
+        self.text, self.base = text, base
+        self.numbers = {x["n"] for x in base["lines"]}
+        self.whys = [[] if x["why"] == ["G7"] else x["why"] for x in base["lines"]]      # G7 is of two lines: found anew each time
+        self.facts = [{**x["fact"], "why": x["why"]} if "shape" in x["why"] else dict(x["fact"]) for x in base["lines"]]
+        self.first = list(self.facts)
+        self.his, self.gone, self.more, self.unread = {}, {}, {}, []
+
+    # what stands now
+    def look(self):
+        """(the lines as they stand, {place: place of the other} of those that cannot both be true)."""
+        here = [i for i in range(len(self.facts)) if i not in self.gone]
+        whys = {i: [] if i in self.his else list(self.whys[i]) for i in here}
+        clean, pairs = [i for i in here if not whys[i]], {}
+        for i in clean:
+            if i not in self.his:
+                against = next((k for k in self.his if k not in self.gone and self._against(i, k)), None)
+                if against is not None:
+                    pairs[i] = against
+        pairs.update(g7([(i, self.facts[i]) for i in clean if i not in self.his and i not in pairs]))
+        for i in pairs:
+            whys[i] = ["G7"]
+        read = [self.facts[i] for i in here if not whys[i]]
+        out = []
+        for i, was in enumerate(self.base["lines"]):
+            if i in self.gone:
+                out.append({**was, "state": "gone", "why": [], "fact": {"kind": "wish", "quote": ""}})
+                continue
+            text = was["text"] if "shape" in whys[i] else _line(self.text, self.facts[i], read)
+            out.append({**was, "state": "ask" if whys[i] else "read", "why": whys[i], "text": text,
+                        "fact": {k: v for k, v in self.facts[i].items() if k != "why"}, **({"his": self.his[i]} if i in self.his else {})})
+        return out, pairs
+
+    def _against(self, i, k):
+        """Does the line ``i`` speak against his line ``k``: they cannot both be true, or it says once more the
+        number he changed?"""
+        one, two, was = self.facts[i], self.facts[k], self.first[k]
+        if not any(narrowed(f) or "when" in f for f in (one, two)) and _clash(one, two):
+            return True
+        same = lambda f: [f.get(x) for x in ("kind", "role", "name", "scope", "only", "part_of", "value")]
+        return "value" in one and was.get("value") != two.get("value") and same(one) == same(was)
+
+    def open(self, lines, pairs, most=QUESTIONS):
+        """The questions still open. A line he changed is named by what it says now."""
+        now = [{**x, "quote": x["text"]} if x.get("his") == "fixed" else x for x in lines]
+        return _questions(self.text, now, pairs, None, most)
+
+    def answer(self, answers):
+        """Takes each answer whose question is open, until none is."""
+        while True:
+            lines, pairs = self.look()
+            questions = {q["n"]: q for q in self.open(lines, pairs, None)}
+            n = next((n for n in sorted(answers) if n in questions), None)
+            if n is None:
+                return
+            code = answers.pop(n)
+            if code not in _codes(questions[n]):
+                raise NotHis("choice")
+            self._answered(n - 1, questions[n]["why"], code, lines, pairs)
+
+    def _answered(self, i, why, code, lines, pairs):
+        fact, others = self.facts[i], [w for w in self.whys[i] if w != why]
+        if why == "G7":
+            keep = int(code[1:]) - 1
+            lost = pairs[i] if keep == i else i
+            self.his.pop(lost, None)
+            self.gone[lost] = lines[lost]["text"]
+            self.his.setdefault(keep, "meant")
+        elif code == "no":                                 # what was understood is wrong: his words stay, read by nobody
+            self.gone[i] = None
+            self.unread += [fact["quote"]] if places(self.text, fact["quote"]) else []
+        elif code == "yes":
+            if "shape" in self.whys[i]:
+                self.facts[i] = {"kind": "wish", "quote": fact["quote"]}
+            self.his[i] = "meant"
+        elif code in ("asked", "ruled_out"):
+            self.facts[i] = self._turned(i, code)
+            self.his[i] = "placed" if others and code == "asked" else "meant"
+        else:                                              # where it belongs
+            self.facts[i] = {k: v for k, v in fact.items() if k != "scope" and (k != "scope_quote" or code != "building")}
+            if code == "building":
+                self.more[i] = "، " + SPEC["answers"]["building"]
+            else:
+                self.facts[i]["scope"] = code
+            self.his[i] = "placed" if others else "meant"
+
+    def change(self, n, change):
+        i = n - 1
+        (what, value), = change.items() if len(change) == 1 else [(None, None)]
+        if i in self.gone:                                 # he answered it away: there is nothing left to change
+            if what in ("drop", "value", "state"):
+                return
+            raise NotHis("change")
+        lines, _ = self.look()
+        line, fact = lines[i], self.facts[i]
+        can = _possible({**line, "why": self.whys[i], "fact": self.first[i]})
+        if what == "drop" and value is True:
+            self.his.pop(i, None)
+            self.gone[i] = line["text"]
+            return
+        if what == "value" and ("value" in can["change"] or can.get("state") == "ruled_out"):      # «بلا مسبح»، then two of them
+            counts = KINDS[self._turned(i, "asked")["kind"]]["counts"]
+            low, high = counts["total" if fact["kind"] == "storeys" else "value"]
+            if type(value) is not int or not max(1, low) <= value <= high:
+                raise NotHis("value")
+            fact = self._turned(i, "asked") if refused(fact) else dict(fact)
+            if fact["kind"] == "storeys":
+                if fact.get("bound") == "min" and "above" in fact:
+                    del fact["bound"]                      # «والدور الثاني شقتان» meant two above at the least; now he counts them
+                fact = {**{k: v for k, v in fact.items() if k not in ("ground", "above")}, "total": value}
+            else:
+                fact["value"] = value
+            if fact.get("bound") == "about":
+                del fact["bound"]
+        elif what == "state" and "state" in can["change"] and _one_of(value, ("asked", "ruled_out")):
+            fact = self._turned(i, value)
+        else:
+            raise NotHis("change")
+        self.more.pop(i, None)
+        self.facts[i], self.his[i] = fact, "fixed"
+
+    def _turned(self, i, state):
+        """The fact as a thing he asks for, or one he refuses: named in one place alone, it is refused everywhere."""
+        fact = self.facts[i]
+        if refused(fact) == (state == "ruled_out"):
+            return dict(fact)
+        if state == "ruled_out":
+            fact = {k: v for k, v in fact.items() if k not in ("value", "bound", "side", "part_of", "each", "when")}
+            role = fact.get("role") or KINDS[fact["kind"]].get("thing")
+            alike = [f for k, f in enumerate(self.facts) if k != i and k not in self.gone and not refused(f) and f["kind"] in _NAMED
+                     and (f.get("role") or KINDS[f["kind"]].get("thing"), f.get("name")) == (role, fact.get("name"))]
+            if not alike:
+                fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}
+            if role and fact["kind"] not in ("basement", "annex"):
+                fact.update(kind="element", role=role)
+            return {**fact, "state": "ruled_out"}
+        fact = {k: v for k, v in fact.items() if k != "state" and not (k == "value" and v == 0)}
+        role = fact.get("role")
+        if role in ROLES:
+            fact["kind"] = _THINGS.get(role) or ("rooms" if ROLES[role]["room"] else "element")
+            if fact["kind"] in _THINGS.values():
+                del fact["role"]
+        return fact
+
+    # what comes out
+    def reading(self):
+        lines, pairs = self.look()
+        base = self.base
+        kinds = [q for q in base["questions"] if q["n"] == 0]
+        unread = [{"quote": _cut(q), "why": "words"} for q in dict.fromkeys(self.unread)]
+        shown = {x["quote"] for x in unread}
+        said_so = [{"n": i + 1, "text": words} for i in range(len(lines)) if (words := self._sentence(i, lines[i]))]
+        spans, seen = [], {}
+        for line in base["lines"]:                         # said twice: each line its own place
+            words, found = said(line["quote"]).flat.strip(), places(self.text, line["quote"])
+            at = min(seen.get(words, 0), len(found) - 1)
+            seen[words] = seen.get(words, 0) + 1
+            spans.append(said(self.text).span(*found[at]) if found else None)
+        touched = [spans[i] for i in {*self.his, *self.gone} if spans[i]]
+        return {**base, "said": said_so, "touched": sorted(touched),
+                "lines": [{**x, "at": spans[i]} for i, x in enumerate(lines) if x["state"] != "gone"],
+                "questions": (kinds + self.open(lines, pairs))[:QUESTIONS],
+                "mentioned": [x for x in base["mentioned"] if x["quote"] not in shown] + unread}
+
+    def _sentence(self, i, line):
+        """What the designer is told of the line, in the list's own words, on one line."""
+        if self.gone.get(i, ""):
+            words = NOT_MEANT + self.gone[i]
+        elif i not in self.his or line["fact"]["kind"] == "wish":
+            return None                                    # his own words say it
+        else:
+            fact = line["fact"]
+            wants = refused(self.first[i]) and not refused(fact)
+            words = (FIXED if self.his[i] == "fixed" else MEANT) + "أريد: " * wants + line["text"] + self.more.get(i, "")
+        return _cut(" ".join(words.split()), SENTENCE)
+
+
+# ── the rows of a design that starts from his list ───────────────────────────
+HIS_ROW = "brief:form"        # what he answered or changed holds like a value he typed in a box
+UNTOLD = "لا يقيسه ACS في المخطط؛ راجعه بنفسك"
+
+
+def start_rows(text, brief, reading):
+    """The rows of settled() for ``brief``: ``text``, and after it each sentence of ``said`` on a line of its own. What
+    he settled rests on its sentence and is his; what he left standing rests on his words and is only asked about. Every
+    row says that an AI read the brief (``read_by``), so no pattern reads it again (acs_brief_check.read_by_ai)."""
+    sentences = {x["n"]: x["text"] for x in reading["said"]}
+    lines = [x if x["at"] else {**x, "fact": {**x["fact"], "quote": sentences.get(x["n"]) or text[:1]}} for x in reading["lines"]]
+    by_n = {"read-%d" % x["n"]: x for x in reading["lines"]}
+    street = next((x["fact"]["side"] for x in reading["lines"] if x["state"] == "read" and x["fact"]["kind"] == "street"
+                   and x["fact"].get("side") and not narrowed(x["fact"])), None)
+    out = []
+    for row in rows(brief, {**reading, "lines": lines}):
+        line = by_n.get(row["id"])
+        if line is None:                                   # the row that says there is none
+            out.append({**row, "read_by": MARK})
+            continue
+        his, sentence = line.get("his") in ("fixed", "meant"), sentences.get(line["n"])
+        a = brief.rfind(sentence) if sentence else line["at"][0]
+        b = a + len(sentence) if sentence else line["at"][1]
+        row = {**row, "source_id": HIS_ROW if his else MARK, "read_by": MARK, "evidence": brief[a:b], "source_span": {"start": a, "end": b}}
+        if row["metric"] == "stated_setback_m" and street:
+            row["street"] = street
+        out.append(_as_measured(row, line))
+    return out
+
+
+def _as_measured(row, line):
+    """The row as the measures of today can hold it. One they would count wrongly (four bedrooms besides the masters,
+    two bathrooms in every flat, a limit no measure knows) is told to him and never measured; one they can only find,
+    not count or place, says so (``unmeasured``)."""
+    fact, metric, bound = line["fact"], row["metric"], row.get("bound")
+    whole = row.get("scope") in (None, "building") and "level" not in row
+    family, key = row.get("family"), row.get("key")
+    if metric == "stated_room_count" and key and not family:
+        row, metric = {**row, "metric": "stated_space_present"}, "stated_space_present"
+    if metric == "stated_space_present":
+        can = (key in BC._PRESENT or key in _MAJLIS) and bound != "max"
+        more = [word for word, is_so in (("عدده", row["expected"] > 1), ("مكانه", not whole or "side" in row)) if is_so]
+        row = {**row, "unmeasured": " و".join(more)} if more else row
+    elif metric == "stated_room_count":
+        can = (family in BC.FAMILIES or family in BC._WC_FAMILIES or bool(row.get("words"))) and bound != "max" and "scope" not in row \
+            and not {"master", "wc", "except", "some"} & set(row)
+    elif metric == "stated_room_size_m":
+        row = {**row, "family": "majlis"} if key in _MAJLIS and not family else row       # a majlis of that size, whoever it is for
+        family = row.get("family")
+        can = (family in BC.FAMILIES or BC.named_room(row) is not None) and bound in (None, "min") and "scope" not in row and "wc" not in row
+    elif metric == "stated_room_area_m2":
+        can = bool(row.get("words")) and bound is None and "scope" not in row
+    elif metric == "stated_units_per_level":
+        can = row.get("scope") == "floor" and bound is None and not {"except", "some"} & set(row)
+    elif metric == "stated_parking_count":
+        can = whole and bound in (None, "min")
+    elif metric == "stated_dock_count":
+        can = whole and bound is None
+        row = {**row, "unmeasured": "جهته"} if "side" in row else row
+    elif metric == "stated_setback_m":
+        can = bound in (None, "min")
+    elif metric == "stated_clear_height_m":
+        can = whole and bound in (None, "min")
+    elif metric == BC.ABSENT_METRIC:
+        can = whole and key in BC._ABSENT_KIND and "side" not in row and "when" not in row
+    elif metric in ("stated_plot_m", "stated_pool_size_m", "level_count"):
+        can = bound is None
+    else:
+        can = metric in (BC.LAND_AREA, BC.OTHER_AREA, BC.FEATURE_METRIC, BC.LEVEL_MAX_METRIC, "stated_capacity", "stated_entrance_side")
+    if can:
+        return row
+    kept = {k: row[k] for k in ("id", "source", "source_id", "read_by", "confirmed", "evidence", "source_span")}
+    about = {"about": {k: row[k] for k in ("metric", "family", "words", "level", "side", "role", "master") if k in row}} \
+        if metric in BC._FOLLOWED else {}                  # a written edit of the same thing takes its place
+    return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about}
+
+
+_MAJLIS = ("majlis", *BC._MAJLIS_NAMED)
