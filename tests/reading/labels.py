@@ -115,7 +115,7 @@ def types_of(row):
     names = row.get("type")
     names = (names,) if isinstance(names, str) else names or ()
     out = [pid for name in names for pid in TYPES.get(name, ())]
-    if "apartment_building" in names and any(ROLES.get(f.get("role"), f.get("role")) in _TRADE for f in row["facts"]):
+    if "apartment_building" in names and any(ROLES.get(f.get("role"), f.get("role")) in _TRADE and not F.refused(f) for f in row["facts"]):
         out.append("mixed_use")                            # flats over shops
     if "compound" in names and any(f["kind"] == "flats" for f in row["facts"]):
         out.append("apartment")

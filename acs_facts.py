@@ -626,7 +626,8 @@ def _unsaid(kind, quote, wanted):
         if wanted.count(n) > max(1, times):
             return True
         if not any(abs(n - v) < 0.005 for v in got) and not (n == 0 and refusals(low)) \
-                and not (n == 2 and kind in _NAMED and _dual(low) and not counts(low)):
+                and not (n == 2 and kind in _NAMED and _dual(low) and not counts(low)) \
+                and not (n == 2 and kind == "capacity" and _FOR_TWO.search(low) and not numbers(low)):
             return True
     return False
 
@@ -653,6 +654,11 @@ def _said_for(kind, quote):
 
 _LENGTHS = tuple(name for name, kind in KINDS.items() if "measures" in kind and name not in ("coverage", "capacity"))
 _DUAL_WORD = re.compile(r"(?<!\w)\w{2,}" + _any(_MORE["dual_ends"]) + r"(?!\w)")
+
+
+# whom or what a room holds, said as two: «لطالبتين», «تكفي حافلتين»; not «لمهندسين», who may be many, nor «لبنتين وولد»
+_FOR_TWO = re.compile(r"(?<!\w)(?:ل|(?:[تي]كفي|[تي]ت?سع|توقف)\s+(?:ل\s?)?)(?:طالب|عامل|خادم|خدام|ممرض|شغال|موظف|معلم|مدرس|بن|عايل|عائل|سيار|حافل|شاحن)تين(?!\w)"
+                      r"(?!\s+(?:و|او\s)\s?\w)")
 
 
 def _dual(low):
@@ -709,7 +715,7 @@ def g4(text, fact):
     """A thing asked for in words that refuse it, or refused in words that do not."""
     low = said(fact["quote"]).low
     if refused(fact):
-        return not refusals(low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
+        return not refusals(low) and not _GIVEN_UP.search(low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
     found = refusals(low)
     if fact.get("when") == "later" and _NOT_NOW.search(low) and not _NEVER.search(low):
         return False                                       # «ماله داعي الحين، بس اتركوا مكانه»
@@ -721,6 +727,9 @@ def g4(text, fact):
         or any(m[3] in ("ruled", "unclear") for m in BC.ruled_mentions(low))
 
 
+# «كنت أبي مسبح وبطلت», and the few verbs that refuse with «ما» written onto them. «المسبح مايكون مكشوف» refuses no pool
+_GIVEN_UP = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مهب )(?<!وب )(?<!منب )(?<!هو )(?<!هي )و?(?:بطلت|بطلنا|هونت|هونا|تنازل(?:ت|نا)?|استغني(?:ت|نا)"
+                       r"|الغي(?:ت|نا)\w{0,2}|ملغي\w{0,2})(?!\w)|(?<!\w)و?ماي(?:كون\s+(?:فيه|فيها|له|لها)|بي(?:ه|ها|هم|له|لها|لنا|لهم)?|لزم\w{0,2})(?!\w)")
 _NOT_NOW = re.compile(r"(?<!\w)(?:الحين|الان|حاليا|بعدين|لاحقا|مستقبلا)(?!\w)"
                       r"|(?<!\w)[وف]?(?:اترك|خل)\w*\s+(?:له\s+|لها\s+)?مكان(?:ه|ها)?(?:\s+(?:فاضي|محجوز|يمكن|احتياط)\w*|\s*(?:[،,.؛\n]|$))")
 _NEVER = re.compile(r"(?<!\w)لا\s+(?:الحين|الان|حاليا)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
@@ -864,7 +873,8 @@ def g9(text, fact):
         building = any(map(BC._BUILDING_SAID.match, rest.split() + _bare(rest)))
         return land != building and building == (kind == "plot")
     if kind == "flats":
-        return not _homes(low) and any(words.search(low) for words in _KNOWN.values())
+        return not _homes(low) and not (_SORT.match(said(fact.get("only") or "").low) and _of_a_sort(text, fact)) \
+            and any(words.search(low) for words in _KNOWN.values())
     if kind == "height":
         return fact["what"] == "floor" and bool(re.search(r"(?<!\w)(?:ال)?صافي", low))
     if kind == "coverage":                                 # «٤٠ بالمية من الأرض حديقة» is the garden's share
@@ -888,12 +898,21 @@ def g9(text, fact):
 
 _OPEN_LAND = re.compile(r"(?<!\w)\w{0,3}(?:حديق|حدائق|حوش|احواش|فناء|تشجير|مزروع|مسطحات|مواقف|فاضي)")
 _BUILT = re.compile(r"(?<!\w)\w{0,3}(?:بنا|بني|مبني|مباني|تغطي|يغطي)")
-_KITCHEN_OUT = re.compile(r"مطبخ(?:\s+(?:ال)?(?:ثاني|اخر|صغير|كبير|واسع|وسط|اضافي|تحضيري|رئيسي|شعبي|مستقل|منفصل|يكون|اللي))*\s+(?:برا|بره|ال?خارج\w*|بالحوش|في\s+الحوش)(?!\w)")
+_KITCHEN_OUT = re.compile(r"مطبخ(?:\s+(?:ال)?(?:ثاني|اخر|صغير|كبير|واسع|وسط|اضافي|تحضيري|رئيسي|شعبي|مستقل|منفصل|يكون|اللي|ذبايح|ذبائح|ولايم|عزايم))*\s+(?:برا|بره|ال?خارج\w*|بالحوش|في\s+الحوش)(?!\w)")
 _GUARD = re.compile(r"(?<!\w)\w{0,2}(?:حارس|حراس)(?!\w)")
+_SORT = re.compile(r"غرف(?:ه|تين)\s+(?:نوم\s+)?و\s?(?:ال)?صاله(?!\w)(?!\s+(?:ال)?(?:طعام|اكل|استقبال|رياض|مذاكر|كبير|انتظار)\w*)")
+_NO_FLATS = re.compile(r"(?<!\w)\w{0,3}(?:فندق(?!ي)|فنادق|نزل|منتجع|استراح|شاليه|سكن(?!ي)|مدرس|مدارس|مستشفي|فيلا|فله)")
 _ROOM_AND = re.compile(r"و?(?:ال)?غرفه(?:\s+و|\s*[،,.]\s*و?)(?:ال)?(?P<next>\w+)")
 _HALL_FOR = re.compile(r"(?<!\w)\w{0,3}صاله\s+(?!(?:ال|لل)?(?:رجال|حريم|نسا|نسوان|عوا|افراد|معيش|جلوس|عائل|عايل|كبير|صغير|واسع|مفتوح|داخل|خارج|رئيس|علوي|"
                        r"وحده|واحده|تحت|فوق|فيها|تاخذ|تتسع|مع|من|في|و)\w*)\w{3,}")
 _EATS = re.compile(r"(?<!\w)\w{0,3}(?:مطعم|مطاعم|مقهي|كافيه|كوفي|برجر|بوفيه)(?!\w)")
+
+
+def _of_a_sort(text, fact):
+    """«20 غرفة وصالة»: a number stands right before the sort of flat, and no hotel, school or villa is spoken of."""
+    low = said(text).low
+    return not _NO_FLATS.search(low) and any(re.search(r"\d\s*$", low[max(0, m.start() - 3):m.start()]) for a, b in places(text, fact["quote"])
+                                             for m in _SORT.finditer(low, a, b + 20) if m.start() < b)
 
 
 def _homes(low):

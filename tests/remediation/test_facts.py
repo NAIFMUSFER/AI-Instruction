@@ -838,6 +838,35 @@ class LongDescriptions(unittest.TestCase):
         room = lambda words: one(words, kind="rooms", role="bedroom")["why"]
         self.assertEqual((room("غرفة وصالة وحمام"), room("غرفة غسيل وصالة")), ([], ["G9"]))
 
+    def test_what_a_right_reading_was_asked_for_nothing(self):
+        """31 December 2026: a careful reader read these right, and he was asked all the same."""
+        why = lambda words, **more: one(words, **more)["why"]
+        out = lambda words, role="pool": why(words, kind="element", role=role, state="ruled_out")
+        for words in ("المسبح كنت أبيه وبطلت", "كنا نبي مسبح وهونا", "مسبح صغير بس ألغيناه", "المسبح: ملغي", "المسبح تنازلنا عنه"):
+            self.assertEqual(out(words), [], words)
+        self.assertEqual(why("والأرضي مايكون فيه شقق", kind="element", role="flat", state="ruled_out"), [])
+        for words in ("ما بطلت عن المسبح", "نبي مسبح", "المسبح جنب المايكروويف", "المسبح مايكون مكشوف على الجيران", "المسبح مايطل على الشارع",
+                      "مايمنع يكون فيه مسبح", "مسبح مايقل عن ٨ متر", "المسبح ماهو ملغي", "المسبح ما هو ملغي", "المسبح مب ملغي", "المسبح مهوب ملغي", "المسبح مايبين من الشارع"):
+            self.assertEqual(out(words), ["G4"], words)
+        self.assertEqual(out("مايصير بدون مصعد", "lift"), ["G4"], "it must have one")
+        self.assertEqual((out("العيال مايبون مسبح"), out("مسبح مايبيله أحد")), (["G4"], []), "one verb, and only what may stand on it")
+        self.assertEqual(why("المسبح كنت أبيه وبطلت", kind="element", role="pool", state="asked"), [], "what this guard does not see, as before")
+        holds = lambda words, value=2: why(words, kind="capacity", role="bedroom", value=value)
+        for words in ("كل غرفة لطالبتين", "غرفة تكفي طالبتين", "الغرفة تتسع لطالبتين", "غرفة لخدامتين"):
+            self.assertEqual((holds(words), holds(words, 3)), ([], ["G2"]), words)
+        for words in ("غرفة لمهندسين", "3 غرف لطالبتين", "غرفة لبنتين وولد", "غرفة لبنتين والخدامة", "غرفة لفساتين", "تكفي لسنتين"):
+            self.assertEqual(holds(words), ["G2"], words)
+        sort = lambda words, only=None: why(words, kind="flats", value=20, **({"only": only, "part_of": True} if only else {}))
+        self.assertEqual((sort("20 غرفة وصالة", "غرفة وصالة"), sort("20 غرفة وصالة"), sort("20 غرفة نوم", "غرفة نوم")), ([], ["G9"], ["G9"]))
+        flats = lambda text, words, value: read(text, fact("flats", words, value=value, only="غرفتين وصالة" if "غرفتين" in text else "غرفة وصالة", part_of=True))["lines"][0]["why"]
+        self.assertEqual(flats("عمارة فيها 10 غرفتين وصالة و20 غرفة وصالة", "10 غرفتين وصالة", 10), [])
+        self.assertEqual(flats("عمارة سكنية فيها 20 غرفة وصالة", "20 غرفة وصالة", 20), [], "«سكنية» is no staff housing")
+        for text, words, value in (("مبنى 20 غرفة وصالة طعام", "20 غرفة وصالة", 20), ("سكن للمؤذن غرفتين وصالة", "غرفتين وصالة", 2), ("الدور الثاني غرفتين وصالة وحمام", "غرفتين وصالة", 2),
+                                   ("فندق 20 غرفة وصالة طعام", "20 غرفة وصالة", 20), ("فندق 20 غرفة وصالة", "20 غرفة وصالة", 20),
+                                   ("شقتي غرفتين وصالة و3 حمامات", "3 حمامات", 3), ("مبنى 20 غرفة وصالة طعام", "20 غرفة وصالة طعام", 20)):
+            self.assertIn("G9", flats(text, words, value), text)
+        self.assertEqual(why("مطبخ ذبايح برا", kind="rooms", role="outdoor_kitchen", state="asked"), [])
+
     def test_what_an_independent_look_planted(self):
         """29 December 2026: each of these wrong readings passed without a question after the rules above were eased."""
         fact_of = lambda kind, words, **more: dict(more, kind=kind, quote=words)
