@@ -90,6 +90,12 @@ class TheLabels(unittest.TestCase):
     def test_every_label_is_in_the_shape_the_prompt_asks_for(self):
         self.assertEqual([(row["id"], L.problems(row)) for row in corpus() if L.problems(row)], [])
 
+    def test_shops_he_refuses_make_no_mixed_building(self):
+        flats = {"kind": "flats", "quote": "شقتين", "value": 2}
+        for state, mixed in (("asked", True), ("ruled_out", False)):
+            row = {"type": "apartment_building", "facts": [flats, {"kind": "element", "quote": "محلات", "role": "shop", "state": state}]}
+            self.assertEqual("mixed_use" in L.types_of(row), mixed, state)
+
     def test_a_thing_kept_as_a_wish(self):
         """He is told a wish in his words. A thing without a name of ours says as much so; a room, a number, a place or a
         thing the review could have looked for is only named, and what he refuses may not end as a wish."""
