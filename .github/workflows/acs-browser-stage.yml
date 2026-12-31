@@ -1,0 +1,83 @@
+name: ACS browser acceptance on staging
+
+on:
+  push:
+    branches: [acs-staging-20261228]
+    paths-ignore:
+      - .github/workflows/acs-staging-e2e.yml
+      - tools/stage/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: acs-browser-acceptance
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - area: editing
+            tests: guest_brief_variations.cjs guest_confirm_card.cjs guest_west_core.cjs
+          - area: project
+            tests: guest_workspace.cjs guest_dxf_import.cjs guest_intro.cjs
+          - area: recovery
+            tests: guest_brief_transfer.cjs guest_default_scope_fallback.cjs guest_recovery_writes.cjs guest_save_recovery.cjs guest_saved_design.cjs
+          - area: navigation
+            tests: guest_back_step.cjs guest_change_box.cjs guest_sideways.cjs guest_tap_gesture.cjs
+          - area: walkthrough
+            tests: guest_staging_browser.cjs guest_tour_browser.cjs guest_walk.cjs audit_ar_vr.mjs
+          - area: plans
+            tests: guest_villa_boot.cjs guest_warehouse_plan.cjs guest_roof_integration.cjs guest_roof_view.cjs
+          - area: experience
+            tests: guest_projects_list.cjs guest_room_card.cjs guest_ui_polish.cjs guest_example_guard.cjs guest_import_wait.cjs guest_landing_wait.cjs
+          - area: account
+            tests: auth_email_browser.cjs auth_fixture_waits.cjs auth_shipped_page.cjs
+          - area: files
+            tests: plan_upload_browser.cjs design_reference_consent_browser.cjs arabic_download_names_browser.cjs pwa_install.cjs guest_software_studio.cjs
+          - area: designer
+            tests: connected_workspace_browser.cjs approval_differences_browser.cjs designer_viewer_browser.cjs approved_viewer_browser.cjs designer_journey_browser.cjs designer_reimport_browser.cjs
+    name: ${{ matrix.area }}
+    env:
+      ACS_APARTMENT_LIVE: "0"
+      ACS_REQUIRE_CHROMIUM: "1"
+      COMMIT_REF: ${{ github.sha }}
+      PYTHONPATH: .
+      ACS_ENV: test
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: '3.11'
+      - name: Build the production-format assets for local browser fixtures
+        run: |
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$GITHUB_SHA" ]]
+          python3 -m pip install --require-hashes -r requirements.txt
+          bash tools/netlify-build.sh
+          python3 tools/ci_prepare_apt.py
+          bash tools/ci_leave_out_microsoft_apt.sh
+          npx playwright install --with-deps chromium
+      - name: Exercise staged journeys without live accounts or providers
+        shell: bash
+        env:
+          CASES: ${{ matrix.tests }}
+        run: |
+          set -euo pipefail
+          mkdir -p logs
+          read -ra files <<<"$CASES"
+          for i in "${!files[@]}"; do
+            files[i]="tests/remediation/test_${files[i]}"
+            test -s "${files[i]}"
+          done
+          bash tools/ci_run.sh --log logs/stage.log --label "Staging browser" --runner node "${files[@]}"

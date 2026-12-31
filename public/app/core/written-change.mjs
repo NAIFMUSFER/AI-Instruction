@@ -515,7 +515,8 @@ function opensAsChange(text,building) {
 export const CHANGE_SCOPE='يغيّر هذا التعديل الفناء الداخلي أو جهة المدخل الرئيسي، أو يحذف المصعد أو يعيده. للأدوار أو الغرف أو المقاسات اكتب وصفًا جديدًا.';
 // The simplified studio draws apartment buildings alone: it never asks for a warehouse it would then refuse.
 export const NO_FLATS_NAMED='لم تذكر نوع المبنى. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية 20 × 25 م من ثلاثة أدوار».';
-export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع 40 × 60 م».');
+// Words the page itself draws: a warehouse with no land and no use named is asked about.
+export const NO_BUILDING_NAMED=NO_FLATS_NAMED.replace(/\.$/,' أو «مستودع على أرض 40 × 60 م بأرفف تخزين».');
 // Over an apartment building this device drew, storeys, flats or a size with no kind («نبي أربعة أدوار») are about
 // that building: he is told what changes here, never that he named no building.
 export const overTheDrawn=(text,model)=>{
@@ -559,3 +560,29 @@ export const keepsDesigner=(text,sure=false)=>{
   return !isClosed(text)&&(namesKind(t)||SHOPS.test(t)||A_PROGRAM.test(t)||STOREYS_OR_FLATS.test(t)||THE_BUILDING.test(t)||FOR_HIM.test(t)||sides(t).some(s=>s.least>=15)||(sure?putsStrange(t):namesStrange(text)));
 };
 export const namesNoBuilding=text=>!namesBuilding(text)&&unnamedWords(text).length===0;
+
+// Only a size-only edit can reuse the program of the warehouse on screen.
+// Do not treat a new warehouse, a component, an import or an example as that program.
+export function warehouseResize(text,building,hasProgram=true) {
+  const wh=building?.meta?.acs_warehouse;
+  if(!wh||wh.sample||building.meta.source!=='local-from-text')return null;
+  const line=plain(text).trim().replace(/[.،,؛!؟]+$/,'');
+  const edit=line.match(/^(?:كبر|وسع|صغر|عدل|غير|خل|خلي)\s+(?:ابعاد\s+|مقاس\s+)?(المستودع|مستودعي|الهنجر|الهنقر|المخزن|الارض|المبنى|ارض المستودع|مبنى المستودع)\s*(?:الى|الي|ل|:)?\s*(\d{1,4}(?:\.\d+)?)\s*(?:متر|م)?\s*(?:[×x*]|في)\s*(\d{1,4}(?:\.\d+)?)\s*(?:متر|م)?(?:[.،,؛]\s*المقاس (للارض|للمبنى))?(?:[.،,؛]\s*و?الارض\s*(\d{1,4}(?:\.\d+)?)\s*[×x*]\s*(\d{1,4}(?:\.\d+)?)\s*(?:متر|م)?)?$/);
+  if(!edit)return null;
+  const [,target,w,d,answer,landW,landD]=edit;
+  const named=target.includes('ارض')?'plot':target.includes('مبنى')?'building':null;
+  if(named&&answer)return null;
+  let plot=wh.plot_source==='derived_from_building'?null:[building.site.w,building.site.d];
+  let footprint=wh.building_source==='derived_from_plot'?null:wh.building_rect.slice(2);
+  const owner=named||(answer?answer==='للارض'?'plot':'building':landW?'building':
+    plot&&footprint?null:plot?'plot':'building');
+  const ask=(message,missing,answers)=>{throw Object.assign(new Error(message),
+    {code:'LOCAL_WAREHOUSE_UNSUPPORTED',question:true,missing:[missing],answers});};
+  if(!hasProgram)ask('هذا المستودع مفتوح بلا وصفه الأصلي. اذكر وصف المستودع كاملًا مع الأقسام والأرصفة والمقاسات الجديدة حتى لا نستبدل تصميمك بمثال.','warehouse_program');
+  if(!owner) ask('للمستودع أرض '+plot.join('×')+' م ومبنى '+footprint.join('×')+' م. هل '+w+'×'+d+' م قياس الأرض أم المبنى؟',
+    'warehouse_resize_owner',['المقاس للأرض','المقاس للمبنى']);
+  if(owner==='plot'&&landW)ask('اذكر مقاسًا واحدًا لأرض المستودع.','plot');
+  if(owner==='plot')plot=[+w,+d];else footprint=[+w,+d];
+  if(landW)plot=[+landW,+landD];
+  return [plot&&'الأرض '+plot.join('×'),footprint&&'المبنى '+footprint.join('×')].filter(Boolean).join('، ');
+}

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Journey events on real PostgreSQL (20261208120000_acs_journey_events.sql).
 
-On the migrations applied to an isolated, socket-less cluster (the harness of
-test_plan_rpc_membership_postgres, synthetic users): acs_journey_record stores
+On a disposable cluster with a private Unix socket, TCP disabled, synthetic
+users and all migrations applied: acs_journey_record stores
 rows only with the server's write key, at most 20 a call, leaves out what is
 not one of the five steps or does not fit its step, keeps an account only when
 it exists and a project only for a member of it; the rows are no role's but
@@ -19,15 +19,14 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import test_plan_rpc_membership_postgres as M  # noqa: E402
+import test_server_writes_postgres as W  # noqa: E402
 
 ADMIN, MEMBER = M.OWNER, M.EDITOR
 PROJECT, OTHER = M.PROJECT, "77777777-7777-4777-8777-777777777777"
@@ -72,24 +71,11 @@ def row(anon, event, surface, *, kind=None, code=None, age="1 hour"):
 
 
 def main():
-    binary = M.bindir()
-    owner = M.cluster_owner()
-    as_owner = ({} if owner is None else {"user": owner.pw_uid, "group": owner.pw_gid, "extra_groups": []})
-    base = None if owner is None else ("/var/tmp" if os.path.isdir("/var/tmp") else "/tmp")
-    with tempfile.TemporaryDirectory(prefix="acs-journey-", dir=base) as temp:
-        if owner is not None:
-            os.chown(temp, owner.pw_uid, owner.pw_gid)
-        data = Path(temp) / "data"
-        init = subprocess.run([str(binary / "initdb"), "-D", str(data), "--auth=trust", "--no-locale",
-                               "--encoding=UTF8"], capture_output=True, text=True, cwd=temp, **as_owner)
-        if init.returncode:
-            M.fail("PostgreSQL initdb failed: %s" % init.stderr[-1000:].strip())
-
+    # postgres --single bypasses RLS even under SET ROLE. Exercise the deployed
+    # policies using the same private, no-TCP cluster as the server-write tests.
+    with W.cluster(include_psql=True) as (_, psql):
         def execute(sql, label):
-            sql = "\n".join(line for line in sql.splitlines() if line.strip()) + "\n\n"
-            done = subprocess.run([str(binary / "postgres"), "--single", "-j", "-c", "log_min_messages=notice",
-                                   "-D", str(data), "postgres"], input=sql, capture_output=True, text=True,
-                                  cwd=temp, **as_owner)
+            done = subprocess.run(psql, input=sql, capture_output=True, text=True, timeout=60)
             output = done.stdout + done.stderr
             if done.returncode or any(mark in output for mark in ("ERROR:", "FATAL:", "PANIC:")):
                 print("FAIL", label)
@@ -101,13 +87,10 @@ def main():
                     print("  PASS", line.split("NOTICE:  PASS ", 1)[1])
             return True
 
-        if not execute(M.SETUP, "synthetic auth/storage setup"):
+        retention = (HERE / "journey_retention.sql").read_text(encoding="utf-8")
+        if not execute("set acs.test_database = 'disposable';\n" + retention,
+                       "idle expiry and admin backward compatibility"):
             return 1
-        paths = list((M.ROOT / "supabase/migrations").glob("*.sql"))
-        paths.sort(key=lambda p: (0, M.EARLY.index(p.name)) if p.name in M.EARLY else (1, p.name))
-        for path in paths:
-            if not execute(path.read_text(encoding="utf-8"), path.name):
-                return 1
         q = M.quote
         fixtures = "insert into auth.users values %s;" % ",".join("(%s)" % q(x) for x in (ADMIN, MEMBER, M.STRANGER, LEAVER))
         for project in (PROJECT, OTHER):
@@ -196,8 +179,8 @@ def main():
                                       "a project without an account"), role="anon")
         sql += M.expect("(select project_id is null from %s where anon_id = %s)" % (TABLE, q(ANON[4])),
                         "is not kept")
-        sql += M.as_user(MEMBER, M.expect("(%s->>'stored')::int = 1" % record(good, anon=ANON[5]),
-                                          "the authenticated role may call it with the key too"))
+        sql += M.as_user(MEMBER, refused(record(good, anon=ANON[5]),
+                                        "a session token cannot call the writer even with its key", "ACS_JOURNEY_REFUSED"))
         # ── an account deleted later ────────────────────────────────────────────
         sql += M.as_user("", M.expect("(%s->>'stored')::int = 1" % record(good, anon=ANON[6], account=LEAVER),
                                       "the row of the leaver is stored"), role="anon")
@@ -286,7 +269,7 @@ def main():
         sql += M.as_user(ADMIN, M.expect(
             " and ".join("position(%s in %s::text) = 0" % (q(x), r) for x in (v1, v2, v3, v4, w1, MEMBER, PROJECT)),
             "no anonymous id, account or project leaves the report"))
-        for fn, roles in (("public.acs_journey_record(text,uuid,uuid,jsonb)", ("anon", "authenticated")),
+        for fn, roles in (("public.acs_journey_record(text,uuid,uuid,jsonb)", ("anon",)),
                           ("public.acs_admin_journey()", ("authenticated",))):
             for role in ("anon", "authenticated"):
                 allowed = role in roles

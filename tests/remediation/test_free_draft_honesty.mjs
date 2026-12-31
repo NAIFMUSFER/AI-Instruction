@@ -15,6 +15,21 @@ const row=(card,key)=>card.rows.find(r=>r.key===key);
 const caught=fn=>{try{fn();}catch(error){return error;}assert.fail('expected a refusal or a question');};
 const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.rooms).filter(r=>/درج|مصعد/.test(r.name||'')).map(r=>r.rect));
 
+// The fixed layout may contain something the visitor expressly rejected.
+{
+  for(const [words,label] of [['بدون مجلس','مجلس الضيوف'],['ما أبي مطبخ','المطبخ'],['الصالة مو لازمة','الصالة العائلية'],
+    ['بلا مقلط','صالة الطعام'],['بدون غرفة غسيل','غرفة الغسيل'],['بدون مخزن','المخزن'],['بدون حمام','دورات المياه'],['بدون درج','الدرج المشترك']]){
+    const {model,card}=read(BASE+words);
+    assert.equal(model.meta.acs_apartment.brief,BASE+words);
+    assert.ok(card.notDrawn.some(line=>line.includes('استبعاد '+label)),words);
+  }
+  for(const words of ['بدون مطبخ خارجي','بدون مجلس نساء','لا تنس المطبخ والمجلس','بدون قبو ومجلس ضيوف']){
+    assert.ok(!read(BASE+words).card.notDrawn.some(line=>line.includes('طلبت استبعاد')),words);
+  }
+  for(const phrase of ['ما أبي عمارة، أبي فيلا','أبي فيلا بجوار عمارة','مستودع مثل العمارة','تصميم مصنع بجوار عمارة'])
+    assert.equal(local.apartmentFromBrief(phrase+' 20×25 م 3 أدوار'),null,phrase);
+  assert.equal(read('نبغى عمارة 20×25 م 3 أدوار، بدون قبو').model.meta.acs_apartment.source,'local_brief');
+}
 // A · nothing asked for is dropped in silence.
 {
   const central=read(BASE+'بدرج مركزي'),east=read(BASE+'والدرج في الطرف الشرقي'),west=read(BASE+'والدرج والمصعد في الجهة الغربية');

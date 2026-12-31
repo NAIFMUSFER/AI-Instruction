@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import * as photorealModule from '../../public/app/ui/photoreal.mjs';
 import {ALBUM_LABEL,CAPTION,NO_POOL,VIEW_NAMES,groupRenders,money,photoCount,renderFileName,shownRenders,viewLabel} from '../../public/app/ui/photoreal.mjs';
 import {designerStaging,stagedAlbumInterior} from '../../public/app/ui/approved-viewer.mjs';
-import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom} from '../../public/app/ui/album-views.mjs';
+import {ALBUM_VIEWS,albumCameras,attachAlbumViews,fillFrame,livingRoom,localBarriers,withLocalBarriers} from '../../public/app/ui/album-views.mjs';
 import {frameBounds} from '../../public/app/render/frame-bounds.mjs';
 
 // «ألبوم صور واقعية (6 صور)» (owner 2026-11-30): the page's own rules; «جولة فيديو»
@@ -153,6 +153,65 @@ console.log('PASS: the six views: the front three-quarters and raised, filling t
   assert.equal(container.acsViews.still('front',1,()=>true),null,'a hook of a viewer that has gone draws nothing');
 }
 console.log('PASS: container.acsViews sets a view, draws it once and puts the camera, the visibility and the lamp back');
+
+// The model's local camera previews reuse a lens but never enter the paid six.
+{
+  const camera=new THREE.PerspectiveCamera(43,1,.1,500);
+  const original=camera.position.clone();
+  const valid=[[-2,3,5],[24,5,4],[5,7,-8],[11,14,19]];
+  const saved={site:{w:16,d:18},views:[
+    ...valid.map(eye=>({camera:eye,target:[6,1,6]})),
+    {camera:[1,1,1],target:[1,1,1]}, {camera:[0,0,4],target:[0,21,3]},
+    {camera:[6,NaN,3],target:[6,1,2]}, {camera:[0,0,1],target:[1,2]},
+    {camera:[1e24,0,0],target:[2,0,1]}]};
+  const host={acsStill:(ratio,read)=>read(camera.position.toArray())};
+  const local=attachAlbumViews(host,{saved,camera,scene:()=>scene,render:()=>{}});
+  assert.equal(local.list().length,4);
+  assert.deepEqual(local.list().map(v=>local.still(v.name,1,x=>x)),valid);
+  assert.ok(camera.position.equals(original));
+  assert.equal(local.still('front',1,x=>x),null);
+  assert.throws(()=>local.still('saved-0',1,()=>{throw Error('read failed');}),/read failed/);
+  assert.ok(camera.position.equals(original));
+}
+
+// Recorded wall dimensions, never guessed from a label or a plot-edge opening.
+{
+  const item={kind:'wall',h:2.2,rect:[6,11,8,.2]};
+  const site={w:24,d:29,ground_level_m:0,features:[item,
+    {...item,kind:'pool_fence'}, {...item,kind:'pool_door'},
+    {...item,kind:'path',name:'wall'}, {...item,open:true}, {...item,h:null},
+    {...item,rect:[19,4,8,.2]}, {...item,edge:'S'}, {...item,kind:'garden_light'}]};
+  const rows=localBarriers(site,300);
+  assert.deepEqual(rows.map(m=>m.style),['wall','screen','door']);
+  assert.equal(localBarriers({...site,ground_level_m:null},300).length,0);
+  const scene=new THREE.Scene();
+  assert.throws(()=>withLocalBarriers(scene,rows,()=>{
+    assert.equal(scene.children.length,1);
+    const [wall,fence]=scene.children[0].children;
+    assert.deepEqual(wall.scale.toArray(),[8,2.2,.2]);
+    assert.deepEqual(wall.position.toArray(),[10,1.1,11.1]);
+    assert.ok(fence.material.transparent);
+    throw Error('render failed');
+  }),/render failed/);
+  assert.equal(scene.children.length,0);
+  assert.equal(withLocalBarriers(scene,null,()=>scene.children.length),0);
+}
+
+// A roof-level view uses the stored eye on both a tall phone and a desktop.
+for(const aspect of [360/820,1440/900]){
+  const camera=new THREE.PerspectiveCamera(43,aspect,.1,600);
+  const saved={site:{w:30,d:42},views:[{camera:[15,60,24],target:[15,0,21]}]};
+  const host={acsStill:(ratio,read)=>read(camera)};
+  const views=attachAlbumViews(host,{camera,saved,scene:()=>scene,render:()=>{}});
+  views.still('saved-0',1,eye=>{
+    assert.deepEqual(eye.position.toArray(),saved.views[0].camera);
+    for(const x of [0,30])for(const z of [0,42])for(const y of [0,built.max.y]){
+      const ndc=v(x,y,z).project(eye);
+      assert.ok(Math.max(Math.abs(ndc.x),Math.abs(ndc.y))<1,'whole parcel in frame');
+    }
+  });
+  assert.equal(camera.fov,43);
+}
 
 // ── the list, as the owner sees it ─────────────────────────────────────────
 const item=(i,state,extra={})=>({id:'v'+i,kind:'album_item',album_id:'A1',album_index:i,view_name:ALBUM_VIEWS[i][0],state,image:state==='SUCCEEDED',lighting:'sunset',created_at:'2026-11-30T12:00:0'+i+'Z',...extra});

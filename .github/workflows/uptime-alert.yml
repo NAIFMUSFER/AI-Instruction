@@ -11,8 +11,8 @@
 # every six hours at most. When everything is healthy again it closes it with a
 # note. Free calls only: no sign-in, no generation, no paid request.
 #
-# GitHub runs this schedule when it can: about twice a day in December 2026, not
-# every ten minutes. The server opens the same issue itself the moment an alert
+# GitHub schedules are best effort. Measure gaps separately from outages at the
+# next opportunity. The server opens the same issue itself the moment an alert
 # is raised once ACS_ALERT_GITHUB_TOKEN is set on Render (acs_alert_notify.py);
 # this job stays as the second way and the one that closes the issue.
 # =============================================================================
@@ -20,10 +20,12 @@ name: Uptime and operator alerts (LIVE)
 
 on:
   schedule:
-    - cron: "*/10 * * * *"
+    # Six slots per hour, away from the start of the hour.
+    - cron: "7,17,27,37,47,57 * * * *"
   workflow_dispatch:
 
 permissions:
+  actions: read
   contents: read
   issues: write
 
@@ -97,7 +99,30 @@ jobs:
           echo "problem=$problem" >> "$GITHUB_OUTPUT"
           echo "${problem:-all healthy}"
 
+      - name: Measure the interval between successful scheduled checks
+        id: cadence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -u
+          # Manual checks never reset this clock. Use only the UTC timestamp.
+          previous=$(timeout 15 gh api "repos/$GH_REPO/actions/workflows/uptime-alert.yml/runs?event=schedule&status=success&per_page=1" \
+            --jq '.workflow_runs[0].run_started_at // empty' 2>/dev/null) || previous=""
+          if [[ "$previous" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] &&
+             started=$(date -u -d "$previous" +%s 2>/dev/null) &&
+             (( (age = $(date -u +%s) - started) >= 0 )); then
+            echo "Last successful scheduled check started $((age / 60)) minutes ago." >> "$GITHUB_STEP_SUMMARY"
+            if (( age >= 1800 )); then
+              echo "::warning::Monitoring gap of $((age / 60)) minutes. This is a schedule warning, not evidence of an outage."
+            fi
+          else
+            echo "::warning::Scheduled check interval unknown. No valid previous scheduled success was available."
+            echo "Scheduled check interval unknown." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       - name: Open or close the alert issue
+        if: ${{ !cancelled() && steps.probe.outcome == 'success' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

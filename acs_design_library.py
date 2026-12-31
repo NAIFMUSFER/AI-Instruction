@@ -17,7 +17,7 @@ back is sanitized again, and offered only when it passes the same checks as any 
 (``acs_validate`` and the plan review); a row that fails is skipped.
 
 Retrieval is plain arithmetic over stored numbers (``nearest``): no embeddings, no paid
-call. Generation reads the library only while ``ACS_DESIGN_REFERENCES`` is "1"; at "0"
+call. Quick generation reads the library only while ``ACS_DESIGN_REFERENCES`` is "1"; at "0"
 (the default) nothing is read and every prompt is byte for byte what it was.
 """
 from __future__ import annotations
@@ -526,11 +526,106 @@ SUMMARY = "id,source,building_type,typology,levels_count,plot_w,plot_d,gross_are
 TRIED = 32                # the nearest rows checked at most, so a start never waits on the whole library
 
 
+def may_suggest(command):
+    """An example is optional. Other sources and pending decisions must stand alone."""
+    if any(command.get(k) for k in ("program", "plot", "doubts", "source_id", "plan_source",
+                                     "plan_sources", "resume_job_id", "expected_head", "answers")):
+        return False
+    import acs_programs
+    brief = command.get("brief")
+    if not isinstance(brief, str) or not brief.strip():
+        return False
+    reading = acs_programs.read_type(brief)
+    return bool(reading.get("confident") and
+                (not command.get("building_type") or command["building_type"] == reading["type"]))
+
+
+# A narrow allow-list for the *unmeasured remainder*, never a vocabulary required
+# of the customer. Custom, mixed, uncertain or contradictory requests still go to
+# the same generator, verbatim, without library context.
+_FILLER = frozenset("اريد ابغي ابي احتاج صمم لي تصميم علي ارض مساحتها بمساحه متر امتار م من مع و a on with and of plot m".split())
+_KIND_WORDS = {"villa": {"فيلا", "فله", "فلا", "villa"},
+               "warehouse": {"مستودع", "مخزن", "warehouse"}}
+_FORM_FIELDS = {"site_width_m": "plot_w", "site_depth_m": "plot_d", "level_count": "levels_count",
+                "building_target_area_m2": "gross_area"}
+
+
+def _constraints(brief, requirements, want):
+    import acs_brief_check as B
+    if not may_suggest({"brief": brief}) or want["typology"] not in _KIND_WORDS:
+        return None
+    # Do not silently strip comparisons, questions or user rejection marks.
+    if re.search(r"[^\w\s،,٫.×:]", B.plain(brief)):
+        return None
+    rows = B.extract(brief)
+    if not any(r.get("metric") in {"stated_plot_m", "level_count", "stated_room_count",
+                                    "stated_dock_count", "stated_plot_area_m2"} for r in rows):
+        return None
+    if B.left_unread(brief, rows):
+        return None
+    tail = list(brief)
+    for row in rows:
+        span = row["source_span"]
+        start, end = span["start"], span["end"]
+        if not (0 <= start < end <= len(brief)):
+            return None
+        tail[start:end] = " " * (end - start)
+    words = re.findall(r"\w+", B.plain("".join(tail)).lower())
+    if sum(w in {"مجلس", "ومجلس"} for w in words) > 1:
+        return None
+    extra = set(words) - _FILLER - _KIND_WORDS[want["typology"]]
+    if extra - {"مجلس", "ومجلس"}:
+        return None
+    # Check both sources, even when the form would suppress a conflicting text row.
+    form = requirements or []
+    if not isinstance(form, list) or any(not isinstance(r, dict) or r.get("confirmed") is not True for r in form):
+        return None
+    for r in rows + form:
+        metric = r.get("metric")
+        if metric not in _FORM_FIELDS and metric not in B.METRICS and metric != "room_count":
+            return None
+        if metric in {"stated_none", "stated_unsupported"}:
+            return None
+    return rows, form, bool(extra)
+
+
+def _compatible(record, want, constraints, brief):
+    import acs_brief_check as B
+    if record["typology"] != want["typology"] or record["building_type"] != want["building_type"]:
+        return False
+    rows, form, majlis = constraints
+    families = _families(record["program"])
+    if majlis and not families.get("majlis"):
+        return False
+    for r in rows + form:
+        metric, n = r["metric"], r.get("expected")
+        if metric in _FORM_FIELDS:
+            if not _pos(n) or record.get(_FORM_FIELDS[metric]) != n:
+                return False
+        elif metric == "stated_plot_m":
+            if r.get("sides") != [record["plot_w"], record["plot_d"]]:
+                return False
+        elif metric == "stated_plot_area_m2":
+            if not _pos(n) or not math.isclose(record["plot_w"] * record["plot_d"], n, rel_tol=0, abs_tol=1e-6):
+                return False
+        elif metric in {"room_count", "stated_room_count"}:
+            family = r.get("family") or _family_of(r.get("role"))
+            if not family or not _pos(n) or families.get(family) != n:
+                return False
+    if any(B.check(record["model"], rows, brief)):
+        return False
+    stated = [r for r in form if r["metric"] in B.METRICS]
+    return not stated or not any(B.check(record["model"], stated, brief, absent=False))
+
+
 def pick(store, brief, requirements=None, k=1):
     """The k nearest references that pass the checks, each {id, record}. Never raises:
     a library that cannot be read gives no references and generation goes on as before."""
     try:
         want = program_of(brief, requirements)
+        constraints = _constraints(brief, requirements, want)
+        if constraints is None:
+            return []
         bt = want["building_type"]
         if not SLUG.fullmatch(bt or ""):
             return []
@@ -548,7 +643,7 @@ def pick(store, brief, requirements=None, k=1):
             models = {r.get("id"): r.get("model") for r in full or [] if isinstance(r, dict)}
             for rid in batch:
                 record = sanitize(models.get(rid))
-                if record is not None and passes_checks(record["model"]):
+                if record is not None and _compatible(record, want, constraints, brief) and passes_checks(record["model"]):
                     out.append({"id": rid, "record": record})
                     if len(out) >= k:
                         return out
@@ -659,3 +754,500 @@ def counts(store):
             return None
         out[source] = value
     return out
+
+# ACS-owned demonstration briefs explicitly set in Riyadh. See
+# public/app/ui/brief-review.mjs (briefStarters) and tools/seed_design_references.py.
+# The ready warehouse has no stated city. The separate anonymised references
+# table does not retain location, so even its enabled switch is not evidence.
+_RIYADH_READY = {"villa": ("poolvilla", 25, 30), "apartment": ("apartments", 20, 25)}
+_PART_ROLES = {
+    "kitchen": r"مطبخا?|مطابخ|kitchens?",
+    "majlis": r"مجلسا?|مجالس|majlis",
+    "dining": r"(?:غرفه|صاله)\s+(?:ال)?طعام|مقلط|dining\s+room",
+    "living": r"صاله(?:\s+(?:عائليه|معيشه))?|living\s+room",
+    "bedroom": r"غرفه?\s+(?:ال)?نوم|bedrooms?",
+    "bathroom": r"حمامات|حمام|دوره\s+(?:ال)?مياه|bathroom",
+    "laundry": r"(?:غرفه\s+)?غسيل|laundry(?:\s+room)?",
+    "storage": r"مخزن|غرفه\s+(?:ال)?تخزين|storeroom",
+    "office": r"مكتب|office",
+}
+_PART_WORD = re.compile(r"(?<!\w)[وف]?(?:ب|لل|ل)?(?:ال)?(?:" +
+                        "|".join("(?P<%s>%s)" % pair for pair in _PART_ROLES.items()) + r")(?!\w)")
+_PART_TOUCH = re.compile(r"(?:بجوار|بجانب|جنب|مجاور(?:ه)?|ملاصق(?:ه)?|يلاصق|تلاصق|next to|adjacent to)")
+# In a door relation, «بين» links two rooms. It does not qualify either
+# room's clear dimensions as a range. Keep all other uses ambiguous.
+_PART_DOOR_BETWEEN = re.compile(r"(?<!\w)[وف]?(?:ال)?باب(?:\s+مباشر)?\s+بين(?=\s+[^\W\d_])")
+_PART_VILLA_START = re.compile(
+    r"^\s*(?:(?:اريد|ابي|ابغي|احتاج|صمم|تصميم|لي)\s+)*(?:فيلا|فله)\s+سكنيه(?!\w)")
+_PART_AMBIGUOUS = re.compile(
+    r"[<>≤≥؟?❌]|(?<!\w)و?(?:بدل|بدلا|غير|دون|الا|ليس|ليست|فقط ان|او|اذا|ان امكن|اختياري|"
+    r"مستقبلا?|لاحقا?|محوري|محاور|اقل|اكبر|اصغر|اكثر|بين|ممنوع|no|without|not|or|instead)(?!\w)")
+_PART_RETRACT = re.compile(
+    r"(?<!\w)و?(?:ملغي(?:ه)?|الغ(?:ي|اء)?(?:ها?)?|استغن(?:ي|يت|ينا)?|استغناء|تراجع(?:ت|نا)?|"
+    r"احذف|حذف|اشطب|شيل|وهمي(?:ه)?|مجسم|remove|cancel)(?!\w)")
+_PART_CONTINUATION = re.compile(
+    r"^(?:[وف]?(?:ال)?(?:عرضه?|طوله?|عمقه?|مساح[هت]|مقاس|ابعاد|قياس|حده|حدها)|[<>≤≥؟?❌]|"
+    r"\d+(?:[.]\d+)?\s*(?:[x×*]|في|م\b|م²))")
+_PART_EDIT = re.compile(
+    r"(?<!\w)و?(?:عدل|تعديل|عدلي|غيرلي|استبدل|حدث|نسختي|المخطط السابق|المخطط الحالي|"
+    r"مخططي|المشروع الحالي|النسخه السابقه|النسخه الحاليه|edit|modify|revise|replace)(?!\w)")
+_PART_FLATS = re.compile(r"(?<!\w)[وف]?[بل]?(?:ال)?(?:شقق|شقتين|شقتان|شقه|apartments?|flats?)(?!\w)")
+_PART_INTRO = re.compile(
+    r"^(?:(?:اريد|ابي|ابغي|احتاج|صمم|لي|فيلا|فله|عماره|بنايه|مبني|سكنيه?|مع|فيها|وفيها|"
+    r"الشقه|الاماميه|الخلفيه|غرفه|a|villa|with|an|apartment|and|the)\s+)*$")
+
+
+_PART_TAKE_BACK = re.compile(
+    r"(?<!\w)[وف]?(?:(?:لا|لم\s+(?:اعد|نعد))\s*(?:اريد|احتاج|نريد|نحتاج)(?:\s+الي)?|"
+    r"ما\s*(?:ابي|ابغي|احتاج|نبي|نبغي)|بدون|احذف|شيل|الغ(?:ي)?)"
+    r"(?:ه|ها|هم|هما|هن)(?!\w)|^(?:بلاش|استغن(?:ي)?)\s+(?:من|عن)(?:ه|ها|هم|هما|هن)(?!\w)")
+_PART_LIMIT = re.compile(
+    r"(?<!\w)[وف]?(?:[بل]?(?:ال)?(?:عرض|عمق|طول|مساحه|مساحت|ابعاد|مقاس|قياس|سعه|سعت)(?:ه|ها)?|"
+    r"بحد|بشرط|اقصي|ادني|اختياريه?|ان امكن|مستقبلا?|لاحقا?|(?:لا|الا)\s+[يت](?:زيد|قل|تجاوز))(?!\w)")
+# These can supply descriptive evidence only. No room size, wall or layout is inferred.
+_SITE_LABEL = re.compile(
+    r"(?<!\w)[وف]?[بل]?(?:ال)?(?:(?P<yard>حوش|فناء خارجي)|(?P<roof>سطح)|"
+    r"(?P<ground_floor>(?:دور|طابق) (?:ال)?ارضي)|(?P<first_floor>(?:دور|طابق) (?:ال)?اول)|"
+    r"(?P<second_floor>(?:دور|طابق) (?:ال)?ثاني))(?!\w)")
+
+
+_PART_SCOPED = re.compile(
+    r"(?<!\w)(?:ال)?(?:شقه|وحده)\s+(?:ال)?(?:اماميه|خلفيه|شرقيه|غربيه|اولي|ثانيه|ثالثه|رقم|\d+)(?!\w)")
+_PART_LIST = re.compile(
+    r"^(?:(?:اريد|ابي|ابغي|احتاج|صمم|لي)\s+)*(?:فيلا|فله|عماره(?: سكنيه)?|مبني سكني)"
+    r"\s+(?:في\s+|ب)\w+(?:\s+\w+){0,2}$")
+
+
+def _listed_roles(clause, names):
+    """A bare item in a longer list establishes only a label, never a size or location."""
+    if (not names or _PART_SCOPED.search(clause) or re.search(
+            r"\d|(?<!\w)(?:صفر|احتمال|محتمل|مثال|نموذج|صوره|صور|فكره|خيار|ربما)(?!\w)", clause)):
+        return set()
+    result = set()
+    for name in names:
+        left = clause[:name.start()]
+        right = clause[name.end():].strip()
+        if right and not re.match(r"^(?:و|مع\s|and\s)", right):
+            continue
+        if (name.group().startswith("و") or _PART_INTRO.fullmatch(left)
+                or _PART_LIST.fullmatch(left.strip()) and _comparison_scope(left, ())):
+            result.add(name.lastgroup)
+    return result
+
+
+def _parts_requested(brief, form, rows, *, labels=None):
+    """Only explicit facts reach the retrieval stage. Unread words go to the designer unchanged."""
+    import acs_brief_check as B
+    excluded, plain_roles, sized, links = set(), set(), {}, []
+    negative = re.compile(r"(?<!\w)(?:" + B.NEGATION + "|" + B.NOT_NEEDED + r")(?!\w)")
+    not_needed = re.compile(r"^(?:" + B.NOT_NEEDED + r")(?!\w)")
+    previous = set()
+    for clause in re.split(r"[،,؛;\n!]|\.(?!\d)", B.plain(brief).lower()):
+        clause = clause.strip(" :ـ-")
+        has_door = _PART_DOOR_BETWEEN.search(clause)
+        if has_door:
+            clause = _PART_DOOR_BETWEEN.sub(lambda m: m.group().removesuffix("بين"), clause)
+        if _PART_TAKE_BACK.search(clause) or not_needed.search(clause):
+            excluded.update(previous)
+        names = list(_PART_WORD.finditer(clause))
+        site = list(_SITE_LABEL.finditer(clause)) if labels is not None else []
+        if site and not names:
+            previous = {m.lastgroup for m in site}
+            if negative.search(clause) or _PART_RETRACT.search(clause) or _PART_AMBIGUOUS.search(clause):
+                excluded.update(previous)
+            elif len(site) == 1 and _PART_INTRO.fullmatch(clause[:site[0].start()]) and site[0].end() == len(clause):
+                labels.update(previous)
+            continue
+        if not names:
+            # A detached qualification such as «مطبخ، عرضه لا يزيد على ٣ م»
+            # still governs the preceding room. A bare optional size cannot win.
+            # «إذا سمحت المساحة» at the end of an unrelated item is not
+            # an area constraint on the room in the previous bullet.
+            limits = re.sub(r"اذا\s+سمحت\s+المساحه$", "", clause) if clause.startswith(("* ", "• ")) else clause
+            if _PART_CONTINUATION.match(clause) or _PART_RETRACT.search(clause) or _PART_LIMIT.search(limits):
+                # A comma may also split an exact, already measured request
+                # («مطبخ، بمقاس ٤×٤»). Require the same two explicit numbers.
+                confirmed = set()
+                if clause.startswith("بمقاس") and not negative.search(clause) and not _PART_AMBIGUOUS.search(clause):
+                    sides = [float(n) for n in re.findall(r"\d+(?:\.\d+)?", clause)]
+                    confirmed = {r.get("family") for r in rows if r.get("metric") == "stated_room_size_m"
+                                 and r.get("sides") == sides and "بمقاس" in B.plain(r.get("evidence", ""))}
+                excluded.update(previous - confirmed)
+            if clause:
+                previous = set()
+            continue
+        roles = previous = {m.lastgroup for m in names}
+        if (_PART_RETRACT.search(clause) or re.search(r"\d\s*(?:م(?:تر)?\s*)?الي\s*\d", clause)
+                or re.search(r"(?<!\w)(?:او|or)(?!\w)", clause)):
+            excluded.update(roles)
+            continue
+        if negative.search(clause) or _PART_AMBIGUOUS.search(clause):
+            reader = B._Reader(clause)
+            for name in names:
+                if (reader.negated(name.start(), name.end()) or (len(roles) == 1 and negative.search(clause[:name.start()]))
+                        or re.search(r"[<>≤≥؟?❌]|\d", clause)
+                        or _PART_AMBIGUOUS.search(clause[:name.start()])):
+                    excluded.add(name.lastgroup)
+            continue
+        if _PART_SCOPED.search(clause):
+            excluded.update(roles)
+            continue
+        if has_door:
+            # Let the measured-size pass consider explicitly sized rooms.
+            # A link alone cannot introduce an optional room or label.
+            continue
+        if labels is not None:
+            labels.update(_listed_roles(clause, names))
+        if (labels is not None and len(names) == 1 and _PART_INTRO.fullmatch(clause[:names[0].start()])
+                and re.fullmatch(r"(?:كبير|واسع|مستقل|مفتوح|مغلق|داخلي|عائلي|صغير)ه?", clause[names[0].end():].strip())):
+            labels.update(roles)
+        # Only a bare request or a conjunction of simple room names can
+        # invite optional dimensions. Do not infer them from a description.
+        if (_PART_INTRO.fullmatch(clause[:names[0].start()]) and names[-1].end() == len(clause)
+                and all((clause[a.end():b.start()].strip() in ("مع", "and") or
+                         not clause[a.end():b.start()].strip() and b.group().startswith("و"))
+                        for a, b in zip(names, names[1:]))):
+            plain_roles.update(roles)
+        if len(names) == 2:
+            a, b = names
+            if (a.lastgroup != b.lastgroup and _PART_TOUCH.fullmatch(clause[a.end():b.start()].strip())
+                    and not clause[b.end():].strip() and _PART_INTRO.fullmatch(clause[:a.start()])):
+                links.append((a.lastgroup, b.lastgroup))
+    for r in rows + form:
+        metric = r.get("metric")
+        role = r.get("family") or r.get("key") or r.get("role")
+        if role not in _PART_ROLES:
+            continue
+        if metric in ("stated_space_absent", "stated_none", "stated_room_area_m2") or r.get("confirmed") is False:
+            excluded.add(role)
+        if metric != "stated_room_size_m":
+            continue
+        sides = r.get("sides")
+        if (not isinstance(sides, list) or len(sides) != 2 or not all(_pos(v) for v in sides)
+                or r.get("basis", "clear") != "clear" or r.get("level") is not None
+                or r.get("unit_id") is not None):
+            excluded.add(role)
+            continue
+        if r.get("title"):
+            word = re.sub(r"\s+(?:ال)?تقريبيه?$", "", B.plain(r["title"]).strip().lower())
+            if role == "majlis" and re.fullmatch(r"(?:ال)?مجلس\s+(?:ال)?(?:ضيوف|رجال|نساء)", word):
+                word = "مجلس"
+            title = _PART_WORD.fullmatch(word)
+            if not title or title.lastgroup != role:
+                excluded.add(role)
+                continue
+        if role in sized and sized[role] != sides:
+            excluded.add(role)
+        sized[role] = sides
+    links = [(a, b) for a, b in links if not {a, b} & excluded]
+    candidates = (plain_roles | set(sized)) - excluded
+    if labels is not None:
+        labels.update(candidates)
+        labels.update(name for link in links for name in link)
+        labels.difference_update(excluded)
+    return candidates, sized, links
+
+
+def _parts_share_wall(a, b):
+    """Positive common wall span, in this very unit and level. A door is not inferred."""
+    if a.get("unit_id") != b.get("unit_id"):
+        return False
+    x, z, w, d = a["rect"]
+    u, v, p, q = b["rect"]
+    axes = ((x + w - u, "E", "W"), (u + p - x, "W", "E"),
+            (z + d - v, "S", "N"), (v + q - z, "N", "S"))
+
+    def has_wall(room, side):
+        walls = room.get("walls", "all")
+        return walls in ("all", "full") or isinstance(walls, list) and side in walls
+
+    return _contact(a["rect"], b["rect"]) and any(
+        abs(gap) < 1e-6 and has_wall(a, s) and has_wall(b, t) for gap, s, t in axes)
+
+
+def _ready_parts(store, kind, roles, sized, pairs):
+    import acs_brief_check as B
+    import acs_ready_examples as READY
+    eid, w, d = _RIYADH_READY[kind]
+    result = store._request("GET", READY.TABLE + "?select=id,model&id=eq." + eid + "&limit=1")
+    if not isinstance(result, list) or len(result) != 1 or result[0].get("id") != eid:
+        return []
+    model = result[0]["model"]
+    if (not isinstance(model.get("meta"), dict) or not model["meta"].get("type")
+            or classify(model["meta"])[1] not in (kind, "residential")
+            or [_pos(model["site"][k]) for k in ("w", "d")] != [w, d]
+            or not 0 < (_pos(model.get("wall_t")) or 0) < 1):
+        return []
+    allowed = roles | {name for pair in pairs for name in pair}
+    parts, seen, templates = [], set(), set()
+    for level in model["levels"][:MAX_INDEX]:
+        template = level["template"]
+        if template in templates or level.get("kind") == "roof":
+            continue
+        templates.add(template)
+        matches = {}
+        for room in _rooms_of(model["floors"], template)[:256]:
+            role = room.get("role")
+            if role not in allowed or room.get("walls") in ("none", []) or room.get("shape") or room.get("bays"):
+                continue
+            x, y, rw, rd = room["rect"]
+            if min(x, y) < 0 or x + rw > w or y + rd > d:
+                continue
+            clear = list(B.clear_room_size(room, model))
+            if not all(_pos(v) for v in clear) or (role in sized and clear != sized[role]):
+                continue
+            matches.setdefault(role, []).append(room)
+            if role in roles and role not in seen:
+                part = {"role": role, "clear_m": clear}
+                if role not in sized:
+                    part["optional"] = True
+                parts.append(part)
+                seen.add(role)
+        for a, b in pairs:
+            if (a, b) not in seen and any(_parts_share_wall(first, second)
+                    for first in matches.get(a, ()) for second in matches.get(b, ())):
+                parts.append({"role": a, "shared_wall_with": b})
+                seen.add((a, b))
+        if len(parts) >= 8:
+            break
+    return parts[:8]
+
+
+def _catalog_parts(catalog, roles, sized, pairs):
+    """Only the server can pass a reviewed catalogue, never the request body."""
+    if not isinstance(catalog, (list, tuple)):
+        return []
+    found = {}
+    for row in catalog[:50000]:
+        if not isinstance(row, dict):
+            continue
+        role, side, peer = row.get("role"), row.get("clear_m"), row.get("shared_wall_with")
+        if not isinstance(role, str) or role not in _PART_ROLES:
+            continue
+        if (role in roles and isinstance(side, list) and len(side) == 2
+                and all(_pos(v) and 0.6 <= v <= 50 for v in side)
+                and (role not in sized or sized[role] == side)):
+            part = {"role": role, "clear_m": list(side)}
+            if role not in sized:
+                part["optional"] = True
+            found.setdefault(role, part)
+        if isinstance(peer, str) and role not in sized and peer not in sized:
+            for pair in ((role, peer), (peer, role)):
+                if pair in pairs:
+                    found.setdefault(pair, {"role": pair[0], "shared_wall_with": pair[1]})
+    return list(found.values())
+
+
+def _part_request(command):
+    """Validate once, before reading either source. Never seed an edit or a recovery."""
+    import acs_brief_check as B
+    import acs_programs
+    if (not isinstance(command, dict) or command.get("action") not in (None, "design")
+            or any(command.get(k) for k in ("source_id", "source_read", "source_mode", "plan_source",
+                   "plan_sources", "expected_head", "resume_job_id", "revision_id", "reference_revision_id",
+                   "reread", "doubts"))):
+        return None
+    brief, form = command.get("brief"), command.get("requirements")
+    if form is None:
+        form = []
+    if (not isinstance(brief, str) or not 0 < len(brief) <= 60000 or not isinstance(form, list)
+            or any(not isinstance(r, dict) or r.get("confirmed") is not True for r in form)):
+        return None
+    clean = B.plain(brief)
+    if _PART_EDIT.search(clean):
+        return None
+    reading = acs_programs.read_type(brief)
+    if not reading.get("confident"):
+        return None
+    kind = reading["type"]
+    rows = B.extract(brief)
+    reader = B._Reader(clean)
+    flats = list(_PART_FLATS.finditer(clean))
+    # The scorer can prefer generic residential to the explicit opening
+    # phrase «فيلا سكنية». Scope the comparison, not the user's building type.
+    if kind == "residential" and _PART_VILLA_START.match(clean) and not any(r.get("metric") in (
+            "stated_units_per_level", "unit_count_per_level", "unit_count") for r in rows):
+        kind = "villa"
+    if flats and (kind == "villa" or all(reader.negated(m.start(), m.end()) for m in flats)):
+        return None
+    if kind == "residential" and (flats or any(r.get("metric") in (
+            "stated_units_per_level", "unit_count_per_level", "unit_count") for r in rows)):
+        kind = "apartment"
+    if kind not in (*_RIYADH_READY, "istiraha") or command.get("building_type") not in (None, "", "residential", kind):
+        return None
+    labels = set()
+    roles, sized, pairs = _parts_requested(brief, form, rows, labels=labels)
+    if kind == "istiraha":
+        # No retreat floor plan in the ready catalogue. Only look up a single
+        # component with exactly the requested clear dimensions. Never borrow
+        # a villa's assumptions, label counts, room graph or building type.
+        roles = roles.intersection(sized)
+        if not roles:
+            return None
+        pairs, labels = [], roles
+    plots = [r["sides"] for r in rows + form if r.get("metric") == "stated_plot_m"]
+    return dict(text=clean, kind=kind, roles=roles, sized=sized, pairs=pairs, plots=plots, labels=labels)
+
+
+def _measured_parts(store, request, catalog=(), *, allow_defaults=True):
+    if not request:
+        return []
+    roles, sized, pairs = request["roles"], request["sized"], request["pairs"]
+    if not allow_defaults:
+        roles = roles.intersection(sized)
+    if not roles and not pairs:
+        return []
+    parts = _catalog_parts(catalog, roles, sized, pairs)
+    if len(parts) < len(roles) + len(pairs):
+        try:
+            source_kind = "villa" if request["kind"] == "istiraha" else request["kind"]
+            parts.extend(_ready_parts(store, source_kind, roles, sized, pairs))
+        except Exception:
+            pass  # A failed example read cannot invalidate local matches.
+    dedup = {}
+    for part in parts:
+        if "clear_m" in part and any(any(v >= bound for v, bound in zip(part["clear_m"], plot))
+                                     for plot in request["plots"]):
+            continue
+        dedup.setdefault((part["role"], part.get("shared_wall_with")), part)
+    return sorted(dedup.values(), key=lambda p: bool(p.get("optional")))[:8]
+
+
+def matched_parts(store, command, *, catalog=()):
+    """Use a trusted Saudi catalogue and at most one ACS-owned Riyadh example.
+
+    A missing or malformed example is a normal miss. Never return a building,
+    owner text, source identifiers, room IDs, coordinates or unmatched defaults.
+    """
+    try:
+        request = _part_request(command)
+        if not request:
+            return []
+        city = _comparison_scope(request["text"], ())
+        if city is None:
+            return []
+        return _measured_parts(store, request, catalog, allow_defaults=city in ("", "الرياض"))
+    except Exception:
+        return []
+
+
+# Recognise even cities whose source PDFs yielded no usable labels. An alias
+# never changes the catalogue's city or combines distinct cities' observations.
+_CITY_ALIASES = {
+    "أبها": ("abha",), "أبو عريش": ("ابوعريش", "abu arish"), "الأحساء": ("الاحسا", "al ahsa", "ahsa"),
+    "الباحة": ("al baha",), "الجبيلة": ("al jubailah",), "الخبر": ("khobar", "al khobar"),
+    "الخرج": ("kharj", "al kharj"), "الدمام": ("dammam",), "الرياض": ("riyadh",),
+    "الطائف": ("taif",), "الظهران": ("dhahran",), "المبرز": ("al mubarraz",),
+    "المدينة المنورة": ("المدينة", "medina", "madinah"), "الهفوف": ("hofuf",),
+    "بريدة": ("buraidah", "buraydah"), "تبوك": ("tabuk",), "جازان": ("جيزان", "jazan", "jizan"),
+    "جدة": ("jeddah", "jiddah"), "خميس مشيط": ("khamis mushait",), "سكاكا": ("sakaka",),
+    "صبيا": ("sabya",), "صفوى": ("safwa",), "مدينة الجبيل الصناعية": ("الجبيل الصناعية", "jubail industrial city"),
+    "مكة المكرمة": ("مكة", "mecca", "makkah"), "ينبع": ("yanbu",),
+}
+
+
+# A national comparison is for briefs without a location. Do not treat a
+# location missing from the index as if the owner had not specified one.
+_OTHER_PLACES = re.compile(
+    r"(?<!\w)[وف]?[بل]?(?:حائل|نجران|عرعر|رفحاء|العلا|القصيم|حفر\s+الباطن|عنيزه|الرس|الزلفي|"
+    r"بلجرشي|القطيف|راس\s+تنوره|بقيق|القريات|البكيريه|شروره|وادي\s+الدواسر|الدرعيه|"
+    r"الجبيل(?!\s+الصناعيه)|ha['’]?il|najran|arar|alula|al\s+ula|qassim|qatif)(?!\w)")
+_UNRESOLVED_PLACE = re.compile(
+    r"(?<!\w)(?:[وف]?[بل]?(?:ال)?(?:مدينه|محافظه|بلده|قريه|حي)|الموقع|city|location)"
+    r"(?:\s*[:=：]\s*|\s+)\w+|"
+    r"(?<!\w)(?:(?:فيلا|فله|منزل|بيت|عماره|مبني|سكني|سكنيه|الارض|ارض)\s+في\s+"
+    r"(?!(?:كل|الدور|الطابق|السطح|الارضي|وسط|منتصف|مقدمه|مؤخره|واجهه|الجهه|الركن)(?!\w))"
+    r"|(?:villa|house|plot|building)\s+in\s+)[^\W\d_]+")
+
+
+def _comparison_scope(text, places):
+    """Empty means national. None means ambiguous, negated or explicitly unavailable."""
+    import acs_brief_check as B
+    if _OTHER_PLACES.search(text):
+        return None
+    mentioned = set()
+    reader = B._Reader(text)
+    for city in set(places).union(_CITY_ALIASES):
+        for name in (city, *_CITY_ALIASES.get(city, ())):
+            plain = B.plain(name)
+            token = r"\s+".join(map(re.escape, plain.split()))
+            # Riyadh can occur in بالرياض، والرياض، وبالرياض، للرياض، وللرياض.
+            if plain.startswith("ال"):
+                token = r"(?:ب?" + token + r"|لل" + token[2:] + r")"
+            else:
+                token = r"[بل]?" + token
+            for match in re.finditer(r"(?<!\w)[وف]?" + token + r"(?!\w)", text):
+                if name == "المدينة" and re.search(r"(?:وسط|اطراف|حدود|ضواحي|مركز|خارج|داخل)\s+$", text[:match.start()]):
+                    return None
+                if reader.negated(match.start(), match.end()):
+                    return None
+                mentioned.add(city)
+    if len(mentioned) > 1:
+        return None
+    if mentioned:
+        return next(iter(mentioned))
+    if _UNRESOLVED_PLACE.search(text):
+        return None
+    return ""
+
+
+def _saudi_comparisons(groups, city, roles):
+    """Compare only explicit labels. Never infer measurements or co-location."""
+    from collections import Counter
+    hits = Counter()
+    for place, count, labels in groups:
+        if (not city or place == city) and type(count) is int and count > 0:
+            overlap = tuple(sorted(roles.intersection(labels)))
+            if overlap:
+                hits[overlap] += count
+    # A kitchen also counts when it co-occurs with a requested majlis. Apply
+    # the threshold to the same distinct PDF groups used for the reported total.
+    candidates = set(hits) | {(role,) for role in roles}
+    totals = {s: sum(n for tags, n in hits.items() if set(s).issubset(tags)) for s in candidates}
+    best = max((s for s, count in totals.items() if count >= 3),
+               key=lambda s: (len(s), totals[s], s), default=None)
+    if not best:
+        return None
+    return {"scope": city or "Saudi Arabia", "labels": list(best),
+            "mentions_in_pdfs": totals[best]}
+
+
+def design_context(store, command):
+    """One bounded lookup before the initial design request, shared by both providers."""
+    import json
+    from pathlib import Path
+    try:
+        request = _part_request(command)
+        if not request or not request["labels"]:
+            return None
+        context = {}
+        data = {}
+        try:
+            data = json.loads(Path(__file__).with_name("acs_saudi_context.json").read_text(encoding="utf-8"))
+            if not isinstance(data, dict) or data.get("scope") != "sa-house-descriptions-v1":
+                data = {}
+        except (OSError, ValueError):
+            pass
+        city = _comparison_scope(request["text"], data.get("cities") or ())
+        if city is None:
+            return None
+        if data and request["kind"] == "villa":
+            try:
+                match = _saudi_comparisons(data["groups"], city, request["labels"])
+            except (KeyError, TypeError, ValueError):
+                match = None
+            if match:
+                context["label_comparison"] = match
+        parts = _measured_parts(store, request, allow_defaults=city in ("", "الرياض"))
+        if parts:
+            context["riyadh_components"] = parts
+        if not context:
+            return None
+        return ("\nSaudi comparison data. Reuse only matching components in their requested scope. "
+                "clear_m is inside the walls. optional means an assumption only. A shared wall is not a door. "
+                "Label mentions are descriptive comparisons only, never a source of layout, scale, dimensions, "
+                "adjacency, legal requirements or permission to add rooms. Design everything else from the brief. "
+                "Solve circulation and openings together in one model. Never change an owner constraint to fit a component.\n"
+                + json.dumps(context, ensure_ascii=False, separators=(',', ':')))
+    except Exception:
+        return None

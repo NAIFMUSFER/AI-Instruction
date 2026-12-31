@@ -113,7 +113,16 @@ def _named(text):
             continue
         token = max(text.rfind(c, 0, start) for c in " \n\t،,.:؛()/") + 1
         before = text[max(0, token - 40):token]
-        if beside.search(before) or ruled_out.search(before) or (word.startswith("سكني") and ground.search(before)):
+        # Room descriptions and adjectives can also match the whole-word list.
+        # Scope a pantry to its own use, not a separate industrial building.
+        component = ((pid == "warehouse" and word.strip() == "مستودع" and
+                      re.match(r"\s+ل?ادوات (?:الحديقه|التنظيف)(?!\w)", text[end:]))
+                     or (pid == "warehouse" and word.strip() == "مخزن" and
+                         re.match(r"\s+(?:ال)?مواد (?:ال)?غذاي?ئيه (?:ملاصق|مجاور|بجانب|بجوار) (?:ل?ل|ال)مطبخ", text[end:]))
+                     or (pid == "retail" and word == "محل" and
+                         re.match(r"ي(?:ه|ين)?(?!\w)", text[end:]) and text[token:start].endswith("ال")
+                         and re.search(r"(?:حجر|خشب|طراز|رخام|تصميم|طابع|تراث|معمار)\s+$", before)))
+        if component or beside.search(before) or ruled_out.search(before) or (word.startswith("سكني") and ground.search(before)):
             out.append((start, end, None, word))
         else:
             out.append((start, end, pid, word))
@@ -290,12 +299,15 @@ def _plot(brief, kind):
             + (", one more for each other unit" if home == PR.VILLA_UNITS else "")
             if villa else "%s a flat" % _m(d["parking_per_unit"]))
     said = RA.dwelling_kind({"meta": {"type": kind or "residential"}, "levels": [], "floors": {}}, brief)
-    return ("Every storey keeps to %s%% of the plot, the rest free at the rear. Where the brief gives no setback, the outer "
+    upper = "first floor" if villa else "first and typical floors"
+    return ("Saudi residential planning assumptions (MoMAH 2024). Ground floor up to %s%% of the plot, "
+            "%s up to %s%%. Leave residual space at the rear. Where the brief gives no setback, the outer "
             "walls keep 1/%d of the street's width: at least %s m from the main street%s, %s m from another; %s m%s from a "
             "neighbour; and %s m at the front until the cars are drawn inside the plot: %s.\n"
-            % (_m(d["coverage"] * 100), PR.STREET_PART, _m(d["front_min_m"]),
+            % (_m(d["coverage"] * 100), upper, _m(d["coverage_upper"] * 100), PR.STREET_PART, _m(d["front_min_m"]),
                " (%s m from one of %s m or more)" % (_m(d["front_wide_m"]), _m(PR.WIDE_STREET_M)) if villa else "",
                _m(d["street_min_m"]), _m(d["neighbor_m"]), tall, _m(PR.STALL_D), cars)
+            + ("" if villa else "Round required stalls up. For four or more dwellings provide accessible routes.\n")
             + _stair(brief, "villa" if villa and said == RA.SINGLE_DWELLING else "shared"))
 
 
@@ -444,6 +456,9 @@ def _warehouse(kind, brief):
         "(two articulated trucks of %s m plus a margin of %s m); a brief that names only rigid trucks of %s m needs "
         "%s m. Clear height at least %s m. Aisles at least %s m for reach trucks, %s for counterbalanced forklifts, "
         "%s for very narrow aisle trucks; rack tops %s m below the sprinklers, %s with ESFR.\n"
+        "If separate pedestrian and forklift routes are requested, draw their actual lanes inside each served zone "
+        "with local north-west x,z offsets and positive w,d. Connect them to the intended doors. Check for breaks, "
+        "rack obstructions and crossings. Mark unverified stretches for review. Wall height alone does not prove clear height.\n"
         "People are counted one per %s m2 in offices (office, open_office, staff_room, meeting_room, reception) and "
         "production (production, assembly, workshop), one per %s m2 in the rest.\n"
         % tuple(_m(v) for v in (
@@ -477,4 +492,27 @@ def text(brief, chosen=None):
     head += "Use these role words.\n"
     body = (_home(kind, brief) if group == "home" else _warehouse(kind, brief) if group == "store" else _public(kind, brief)
             if group == "public" else _healthcare(kind, brief) if group == "healthcare" else _table(group, kind, brief))
+    if kind == "library":
+        body += ("\nDesign a public reading facility. Treat a librarian's office and a book store room "
+                 "as support rooms. Keep aisles, doors and accessible approaches clear of shelves. "
+                 "Use separate quiet and active areas when requested. State assumptions for seating "
+                 "and any unverified acoustic separation.\n")
+    from acs_spatial_intent import guidance
+    links = guidance(brief)
+    if links:
+        body += ("\nSpatial checks from this description (the owner's full text takes precedence). "
+                 "Plan buildings, shared walls, actual doors and routes before placing furniture. "
+                 "Keep connected rooms in one block unless separation is requested. Model each private "
+                 "bath inside its own suite. A shared wall alone is not an opening. Verify every route "
+                 "and every hinged door arc against fixtures and movable furniture before delivery. "
+                 "Disclose unresolved constraints, never assert compliance from names alone.\n" + links + "\n")
+    from acs_brief_check import plain
+    if re.search(r"ممر(?:ات)? خارجي|مسار المشاه|ممر مشاه|مسار الخدمه|ممر (?:ال)?خدمه|"
+                 r"\b(?:outdoor (?:walk|path)|service (?:walk|path|access)|pedestrian route)", plain(brief or "")):
+        body += ("\nFor requested outdoor links, trace each walk from its actual gate to the finished "
+                 "door face or destination edge. Give paths measured rectangular footprints meeting over "
+                 "a usable width. Do not rely on touching corners. Keep pedestrian, supply and vehicle "
+                 "routes distinct where requested. Check planting, fixtures and gates for obstructions. "
+                 "Check sightlines to service areas from seating before placing screens. Protect access "
+                 "when screening. Do not add destinations, gates or screens absent from the brief.\n")
     return head + body

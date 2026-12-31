@@ -151,6 +151,19 @@ def main():
                 "(%s)" % q(x) for x in [A, B, C, D, E, F] + CROWD), "synthetic users"):
             return 1
 
+        # Repeat the ceiling migration on an older setting and a tighter one.
+        migration = (M.ROOT / "supabase/migrations/20261228180000_acs_shared_daily_ceiling.sql").read_text()
+        settings = "acs_private.acs_rate_limit_settings"
+        sql = expect(f"(select global_day from {settings} where id) = 100",
+                     "the shared daily default is 100")
+        sql += "begin;\n"
+        for value, ceiling in ((400, 100), (100, 100), (31, 31)):
+            sql += f"update {settings} set global_day={value} where id;\n" + migration
+            sql += expect(f"(select global_day from {settings} where id) = {ceiling}",
+                          f"migration turns {value} into {ceiling} without raising a tighter ceiling")
+        if not execute(sql + "rollback;", "daily ceiling migration"):
+            return 1
+
         # ── privileges ─────────────────────────────────────────────────────
         sql = expect("to_regclass('acs_private.acs_rate_limit_windows') is not null",
                        "the counters table exists")

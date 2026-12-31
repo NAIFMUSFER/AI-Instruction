@@ -3,7 +3,7 @@
 // owner's clear size was never checked. The page's readers read the same cases as the server's
 // (test_negation_clause.py): brief-program roomSizes, plot-rules briefSays, room-dimensions.
 import assert from 'node:assert/strict';
-import {roomSizes, analyzeBrief, IN_CLAUSE} from '../../public/app/core/brief-program.mjs';
+import {roomSizes, analyzeBrief, IN_CLAUSE, ruledOutWords} from '../../public/app/core/brief-program.mjs';
 import {briefSays} from '../../public/app/core/plot-rules.mjs';
 import {saysCentreline} from '../../public/app/core/room-dimensions.mjs';
 
@@ -37,3 +37,9 @@ assert.equal(saysCentreline('المقاسات ليست من محور الجدا�
 assert.equal(IN_CLAUSE,String.raw`[^\s.،,؛;:!؟?]+[^\S\n]+`,'the same text as acs_brief_check.IN_CLAUSE');
 console.log('PASS a rental flat and centreline wording after a ruled-out clause count');
 console.log('NEGATION CLAUSE: 3 passed');
+
+for(const b of ['لا تضف مواقف أو حديقة أو مسبحًا','ما أبي حوش أو سكن أو مسبح','بدون شرفة أو مواقف أو مسبح'])
+  assert.ok(ruledOutWords(b,'pool'),b);
+for(const b of ['بدون حديقة. مسبح','أريد حديقة أو مواقف أو مسبح','لا تضف شرفة، لكن أريد مسبحًا',
+                'لا أريد حديقة أو أريد مسبحا','ما يكون بدون حديقة أو مواقف أو مسبح'])
+  assert.equal(ruledOutWords(b,'pool'),null,b);

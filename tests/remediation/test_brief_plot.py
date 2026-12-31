@@ -59,6 +59,18 @@ def filled(brief, plot=None):
 
 
 class BriefPlot(unittest.TestCase):
+    def test_frontage_and_room_dimensions(self):
+        text = (HERE.parent / 'fixtures' / 'briefs' / 'west-core-apartment-ar.txt').read_text(encoding='utf-8')
+        requirements = brief.extract(text)
+        self.assertEqual([r['sides'] for r in requirements if r['metric'] == 'stated_plot_m'], [[30, 25]])
+        self.assertFalse(any(r['metric'] == 'stated_plot_area_m2' for r in requirements))
+        sizes = [r for r in requirements if r['metric'] == 'stated_room_size_m']
+        self.assertEqual([(r['family'], r['count'], r['sides']) for r in sizes], [
+            ('majlis', 1, [5, 4.5]), ('living', 1, [5, 5]), ('kitchen', 1, [4, 4]), ('bedroom', 2, [4, 3.5])])
+        for r in sizes:
+            span = r['source_span']
+            self.assertEqual(text[span['start']:span['end']], r['evidence'])
+
     def test_the_shared_street_cases(self):
         self.assertGreaterEqual(len(CASES["streets"]), 12)
         for case in CASES["streets"]:

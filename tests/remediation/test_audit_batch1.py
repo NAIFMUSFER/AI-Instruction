@@ -115,7 +115,7 @@ class OperatorAlerts(unittest.TestCase):
         source = (ROOT / "acs_understand_api.py").read_text(encoding="utf-8")
         self.assertIn('"alerts": LOGGING.recent_alerts(),', source)
         workflow = (ROOT / ".github" / "workflows" / "uptime-alert.yml").read_text(encoding="utf-8")
-        for needle in ('cron: "*/10 * * * *"', ".alerts // []", "gh issue create --label acs-alert",
+        for needle in ('cron: "7,17,27,37,47,57 * * * *"', ".alerts // []", "gh issue create --label acs-alert",
                        'gh issue close "$open"', "PROBLEM: ${{ steps.probe.outputs.problem }}"):
             self.assertIn(needle, workflow)
         self.assertNotIn("uses:", workflow, "no third-party action holds the token")

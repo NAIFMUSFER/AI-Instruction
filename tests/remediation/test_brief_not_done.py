@@ -53,6 +53,10 @@ SHOWN = {f["key"]: f["shown"] for f in BC.UNSUPPORTED_WORDS}
 
 # (brief, [(the owner's words, the element)]) in the order he wrote them.
 ASKED = [
+    ("تأسيس مسبح", [("تأسيس مسبح", "pool_preparation")]),
+    ("وتأسيس حمام سباحة", [("تأسيس حمام سباحة", "pool_preparation")]),
+    ("بدون مسبح الآن مع تأسيس مسبح", [("تأسيس مسبح", "pool_preparation")]),
+    ("تجهيز مكان لمسبح مستقبلي", [("تجهيز مكان لمسبح مستقبلي", "pool_preparation")]),
     ("فيلا دورين، مجلس بقبة، وسقف جملون، وصالة دبل هايت، ومشربيات على الواجهة، وسكاي لايت فوق الدرج، ودرج على شكل L",
      [("قبة", "dome"), ("سقف جملون", "pitched_roof"), ("دبل هايت", "double_height"), ("مشربيات", "mashrabiya"),
       ("سكاي لايت", "glass_roof"), ("درج على شكل L", "stair_form")]),
@@ -111,6 +115,7 @@ ASKED = [
 ]
 # Ruled out, or not the element at all.
 NOT_ASKED = [
+    "بدون تأسيس مسبح", "تجهيز مسبح", "مسبح 4×8",
     "فيلا بدون قبة ولا مشربيات",
     "بدون قبة أو مشربية",
     "سقف غير جملوني",
@@ -198,6 +203,26 @@ def store():
 
 
 class TheOwnerAsksForAnElement(unittest.TestCase):
+    def test_future_provision_is_distinct_from_a_pool_now(self):
+        def pool_rows(text):
+            return {r["metric"] for r in BC.extract(text)
+                    if r.get("key") == "pool" or r.get("expected") == "pool_preparation"
+                    or r["metric"] == "stated_pool_size_m"}
+
+        for text in ("تأسيس مسبح 4×8", "تأسيس حمام سباحة", "حجز مساحة للمسبح", "تجهيز مكان لمسبح مستقبلي"):
+            self.assertEqual(pool_rows(text), {BC.FEATURE_METRIC}, text)
+        self.assertEqual(pool_rows("بدون تأسيس مسبح"), set())
+        self.assertEqual(pool_rows("بدون مسبح الآن مع تأسيس مسبح"), {"stated_space_absent", BC.FEATURE_METRIC})
+        self.assertEqual(pool_rows("تأسيس مسبح، وأريد مسبحا للأطفال الآن"), {"stated_space_present", BC.FEATURE_METRIC})
+        self.assertEqual(pool_rows("تجهيز مسبح"), {"stated_space_present"})
+        self.assertEqual(pool_rows("مسبح 4×8"), {"stated_space_present", "stated_pool_size_m"})
+
+    def test_current_floors_exclude_explicit_future_addition(self):
+        for text in ("لا أريد دور أرضي مصمم يتحمل دور أول مستقبلاً", "ما أبي دور أرضي مصمم يتحمل دور أول مستقبلاً"):
+            self.assertFalse(any(r["metric"] == "level_count" for r in BC.extract(text)))
+        for text, n in (("دور أرضي مصمم يتحمل دور أول مستقبلاً", 1), ("دور أرضي وأول", 2)):
+            self.assertEqual([r["expected"] for r in BC.extract(text) if r["metric"] == "level_count"], [n])
+
     def test_each_element_is_a_row_in_his_own_words(self):
         for brief, want in ASKED:
             with self.subTest(brief=brief):
@@ -223,7 +248,8 @@ class TheOwnerAsksForAnElement(unittest.TestCase):
                          ["dome", "pitched_roof", "double_height", "mashrabiya", "glass_roof", "stair_form",
                           "interstorey_void", "roof_window", "folded_roof", "pergola", "tensile_shade", "sun_breaker",
                           "escalator", "moving_partition", "tiered_seating", "green_roof", "living_wall", "site_slope",
-                          "earth_berm", "fountain", "waterfall", "footbridge", "structural_design", "services_design"])
+                          "earth_berm", "fountain", "waterfall", "footbridge", "structural_design", "services_design",
+                          "pool_preparation"])
         self.assertEqual(set(SHOWN), {key for _, pairs in ASKED for _, key in pairs})
         for f in BC.UNSUPPORTED_WORDS:
             for text in (f["shown"], f["note"], f["name"]):
@@ -263,7 +289,7 @@ class ThePageReadsTheSameWords(unittest.TestCase):
     def test_each_feature_in_requests_exclusions_and_lists(self):
         # Exercise just the shared scope reader across the full matrix. The
         # owner examples above and the mixed project below use full extract().
-        words = ["قبة", "سقف جملون", "بهو وسطي بارتفاع ثلاثة أدوار", "صالة معيشة بارتفاع دورين",
+        words = ["تأسيس مسبح", "قبة", "سقف جملون", "بهو وسطي بارتفاع ثلاثة أدوار", "صالة معيشة بارتفاع دورين",
                  "مشربيات", "سكاي لايت", "سلم معلق", "جسور مشاة", "ساتر ترابي", "أرض فيها انحدار",
                  "سقف مزروع", "حديقة عمودية", "سلم كهربائي", "جدار متحرك", "أشرعة تظليل", "سقف منحوت",
                  "مقاعد مدرجة", "مخطط إنشائي", "تصميم السباكة", "فتحة سقفية", "شلال", "نافورة",

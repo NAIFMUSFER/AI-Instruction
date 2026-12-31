@@ -133,6 +133,39 @@ class RoomLocalItems(unittest.TestCase):
         o = door(swing_into="out", kind="sliding")
         self.assertFalse(K.crosses_swing((2.6, 1.5, .2, .2), o, .2))
 
+    def test_objects_report_the_same_swing_as_furniture(self):
+        from unittest.mock import Mock
+        self.room["doors"] = [{"id": "door", "edge": "N", "offset": 1.0, "width": 1.0}]
+        self.room["objects"] = [{"kind": "chair", "x": .7, "z": .35, "w": .2, "d": .2, "h": .8}]
+        for sliding in (False, True):
+            if sliding:
+                self.room["doors"][0]["kind"] = "sliding"
+            sheet = Mock()
+            sheet.notes = []
+            design = K.Design(self.b)
+            K.nested_items(sheet, design.floor(design.levels[0]))
+            self.assertEqual(bool(sheet.notes), not sliding)
+            self.assertEqual(sum(c.kwargs["edge"] == K.RED for c in sheet.box.call_args_list), int(not sliding))
+
+    def test_a_rug_in_a_doors_way_is_not_drawn_as_a_clash(self):
+        from unittest.mock import Mock
+        self.room["doors"] = [{"id": "door", "edge": "N", "offset": 1.0, "width": 1.0}]
+        self.room["objects"] = [{"kind": "rug", "x": .7, "z": .35, "w": .2, "d": .2, "h": .02}]
+        sheet, design = Mock(notes=[]), K.Design(self.b)
+        K.nested_items(sheet, design.floor(design.levels[0]))
+        self.assertEqual(sheet.notes, [])
+
+    def test_circle_uses_its_given_bounds_in_all_drawings(self):
+        import math
+        feature = {"kind": "paving", "rect": [2, 4, 5, 5], "shape": "circle"}
+        form, pts = K._feature_shape(feature)
+        self.assertEqual(form, "poly")
+        self.assertGreater(len(pts), 24)
+        for x, z in pts:
+            self.assertAlmostEqual(math.hypot(x - 4.5, z - 6.5), 2.5)
+        self.assertEqual(K._feature_shape(dict(feature, rect=[2, 4, 5, 7]))[0], "rect")
+        self.assertEqual(K._feature_shape(dict(feature, shape="square"))[0], "rect")
+
     def test_shared_world_boxes_and_plan(self):
         from unittest.mock import Mock
         sheet = Mock()
@@ -459,6 +492,77 @@ class TheWarehouse(Drawn):
 
 
 @drawn
+class OutdoorObjects(unittest.TestCase):
+    def test_clear_pool_panel_keeps_the_closed_envelope_and_glb_alpha(self):
+        panel = {"kind": "pool_fence", "id": "p", "rect": [1, 8, 5, .09], "h": 1.55}
+        def model_and_part(material):
+            data = tiny(pair())
+            data["site"]["features"] = [dict(panel, material=material)]
+            design = K.Design(data)
+            model = K.build_model(design)
+            parts = [p for p in model.boxes if p[0] == "SITE" and p[2] == 1 and p[4] == 8]
+            self.assertEqual(len(parts), 1)
+            return design, model, parts[0]
+        _, _, wall = model_and_part("زجاج غير شفاف")
+        self.assertEqual(wall[1], "boundary")
+        design, model, panel_box = model_and_part("زجاج أمان شفاف")
+        self.assertEqual(panel_box[1], "clear_glass")
+        self.assertEqual(wall[2:], panel_box[2:])
+        self.assertAlmostEqual(panel_box[6]-panel_box[3], 1.55)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "panel.glb")
+            K.write_glb(design, model, path)
+            data, _ = glb(path)
+        mesh, = [m for m in data["meshes"] if m["name"] == "SITE_clear_glass"]
+        mat = data["materials"][mesh["primitives"][0]["material"]]
+        self.assertEqual(mat["alphaMode"], "BLEND")
+        self.assertEqual(mat["pbrMetallicRoughness"]["baseColorFactor"][3], K.COLORS["clear_glass"][3])
+
+    def test_clear_panels_show_the_object_behind_and_leave_nearer_objects_alone(self):
+        from unittest.mock import patch
+        import numpy as np
+        from PIL import Image
+        def sample(folder, front, back, reverse=False):
+            model = K.Model()
+            model.box("SITE", front, -1, 0, 2, 1, 2, 2.1)
+            model.box("SITE", back, -1, 0, 1, 1, 2, 1.1)
+            if reverse:
+                model.boxes.reverse()
+            path = os.path.join(folder, "test.png")
+            K.render_view(model, [0, 1, 5], [0, 1, 0], path)
+            with Image.open(path) as im:
+                return np.array(im.convert("RGB"), dtype=float)[50, 80]
+        with tempfile.TemporaryDirectory() as tmp, patch.object(K, "VIEW_PX", (160, 100)):
+            clear = sample(tmp, "clear_glass", "water")
+            other = sample(tmp, "clear_glass", "grass")
+            self.assertGreater(np.linalg.norm(clear-other), 18)
+            self.assertTrue(np.array_equal(clear, sample(tmp, "clear_glass", "water", True)))
+            self.assertTrue(np.array_equal(sample(tmp, "boundary", "clear_glass"),
+                                           sample(tmp, "boundary", "water")))
+
+    def test_explicit_objects_do_not_become_surfaces_or_boundary_openings(self):
+        items = [{"kind": k, "rect": [1 + i, 0, .6, .2], "edge": "N"} for i, k in
+                 enumerate(("pool_chair", "pool_door", "garden_light", "gate_fence", "parking_bench"))]
+        items.append({"kind": "fence", "rect": [1, 5, 10, .7]})  # larger area than the pool
+        for obj in items:
+            self.assertEqual(K._feature_style(obj), ("none", None, 0.0))
+            self.assertFalse(K._boundary_gate(obj))
+        regular = [{"kind": "pool", "rect": [1, 1, 3, 2]}, {"kind": "pool_deck", "rect": [4, 1, 2, 3]}]
+        def parts(features):
+            data = tiny([{"id": "r", "name": "غرفة", "rect": [3, 7, 5, 4]}])
+            data["site"]["features"] = features
+            return [box for box in K.build_model(K.Design(data)).boxes if box[0] == "SITE"]
+        original = parts(regular)
+        self.assertEqual(sum(box[1] == "water" for box in original), 1)
+        self.assertTrue(any(box[1] == "deck" for box in original))
+        self.assertEqual(parts(regular + items), original)
+        data = tiny([{"id": "r", "name": "غرفة", "rect": [3, 7, 5, 4]}])
+        data["site"]["features"] = regular + items
+        sheet = K.site_sheet(K.Design(data), "1")
+        self.assertTrue(any("حدود بعض التجهيزات" in note for note in sheet.notes))
+
+
+@drawn
 class WhatIsDrawn(unittest.TestCase):
     def test_a_kitchen_asked_at_5_75_by_5_50_is_labelled_5_75_by_5_50(self):
         # The owner's example: the rect runs on the wall lines, 0.2 m wider each way.
@@ -687,6 +791,45 @@ class TheStairArrivesOnAFloor(unittest.TestCase):
 
 
 @drawn
+class SiteSurfaceLayers(unittest.TestCase):
+    def site(self, features):
+        data = tiny([{"id": "a", "name": "غرفة", "rect": [15, 15, 4, 4]}])
+        data["site"]["features"] = features
+        d = K.Design(data)
+        model = K.build_model(d)
+        return ([b for b in model.boxes if b[:2] == ("SITE", "paving")],
+                [p for p in model.tops if p[:2] == ("SITE", "paving")], d.ground)
+
+    def test_extra_tiles_cannot_lift_a_separate_path(self):
+        tiles = [{"kind": "paving", "rect": [i % 12, i // 12, 1, 1]} for i in range(144)]
+        walk = {"kind": "path", "rect": [12, 0, 0.2, 2]}
+        before, _, _ = self.site([walk])
+        after, _, y = self.site(tiles + [walk])
+        self.assertEqual(len(after), 145)
+        self.assertEqual(after[-1], before[0])
+        for slab in after:
+            self.assertAlmostEqual(slab[6] - y, 0.02)
+
+    def test_an_inset_path_still_shows_against_grass(self):
+        garden = {"kind": "garden", "rect": [0, 0, 12, 12]}
+        path = {"kind": "path", "rect": [2, 2, 1, 8]}
+        slabs, _, y = self.site([path, garden])
+        self.assertEqual(len(slabs), 1)
+        self.assertGreater(slabs[0][6] - y, K.SITE_STYLE["garden"][2])
+        self.assertLessEqual(slabs[0][6] - y, K.SITE_STYLE["garden"][2] + .004001)
+
+    def test_overlapping_markers_are_distinct_and_bounded_even_in_a_dense_stack(self):
+        features = [{"kind": "paving", "rect": [1, 1, 8 - i / 20, 8]} for i in range(100)]
+        features.append({"kind": "paving", "rect": [2, 2, 2, 2], "shape": "circle"})
+        slabs, tops, y = self.site(features)
+        heights = [b[6] for b in slabs] + [t[3] for t in tops]
+        self.assertEqual(len(heights), 101)
+        # GLB vertex coordinates are single precision.
+        self.assertEqual(len({struct.pack("<f", h) for h in heights}), len(heights))
+        self.assertAlmostEqual(min(heights) - y, 0.02)
+        self.assertLessEqual(max(heights) - y, 0.024001)
+
+
 class LevelApproach(unittest.TestCase):
     def building(self, edge="N"):
         room = {"id": "entry", "name": "مدخل", "role": "entrance", "rect": [6, 6, 8, 8],
@@ -924,6 +1067,57 @@ class OnThePlan(unittest.TestCase):
                   "doors": [{"id": "d", "edge": "S", "offset": 0.75, "width": 0.9}]}]
         [swing] = K.swing_boxes(only_floor(tiny(rooms))[1])
         self.assertEqual(tuple(round(v, 3) for v in swing), (2.3, 2.6, 3.2, 3.5))
+
+    @drawn
+    def test_the_numbered_key_prints_the_whole_room_name_and_checks_the_visible_suffix(self):
+        from matplotlib.backends.backend_pdf import PdfPages
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        # Synthetic 1:200 floor. The last word of the first name used to be
+        # cut off in the key, even though there was room for a second line.
+        names = ["الحمام الخاص بالغرفة متعددة الأسرة", "الحمام الخاص بالغرفة متعددة الاستخدامات",
+                 "خزانة ملابس الضيوف المخصصة للأنشطة الداخلية ومستلزمات الغرف الصغيرة"]
+        rooms = [{"id": "r%d" % i, "name": name, "role": "bathroom",
+                  "rect": [1 + i * 8, 1 + i * 8, 2.4, 2.7]} for i, name in enumerate(names)]
+        rooms.append({"id": "hall", "name": "صالة", "role": "living", "rect": [34, 34, 6, 6]})
+        building = tiny(rooms, site={"w": 46, "d": 46})
+        d = K.Design(building)
+        sheet = K.plan_sheet(d, d.levels[0], [], "A-101")
+        self.assertEqual(sheet.scale, 200)
+        self.assertEqual([r[1] for r in sheet.key], names)
+        self.assertEqual(sheet.key[0][2:], ("2.20 × 2.50", "5.5 م²"))
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory)
+            (out / "building.json").write_text(json.dumps(building, ensure_ascii=False), encoding="utf-8")
+            renders = out / "renders"
+            renders.mkdir()
+            sheet.png(renders / "plan_L0.png")
+            section = K.section_sheet(d, K.section_cuts(d, [])[0], "A-201")
+            section.png(renders / "section_1.png")
+            with PdfPages(out / "plans.pdf") as pdf:
+                pdf.savefig(sheet.fig)
+                pdf.savefig(section.fig)
+            report = TEXT.pdf_report(out / "plans.pdf")
+            floor = [label for label in report["labels"] if label[0] == 1]
+            for name in names:
+                self.assertTrue(TEXT.name_drawn(name, floor), name)
+            result = TEXT.check_outputs(out)
+            self.assertEqual((result["blocking"], result["advisory"]), ([], []))
+            # Editing a model after export must still expose a genuinely missing name.
+            absent = "الحمام الخاص بالغرفة متعددة الشرفات"
+            rooms[0]["name"] = absent
+            (out / "building.json").write_text(json.dumps(building, ensure_ascii=False), encoding="utf-8")
+            self.assertEqual(TEXT.check_outputs(out)["advisory"],
+                             ["room names not found as written in plans.pdf: " + absent])
+        canvas = FigureCanvasAgg(sheet.fig)
+        canvas.draw()
+        strip = [t for t in sheet.ax.texts if t.get_position()[0] > K.FRAME_MM[2] - K.STRIP_MM]
+        numbers = [t for t in strip if t.get_color() == K.RED and t.get_text().isdecimal()]
+        self.assertEqual([t.get_text() for t in numbers], ["1", "2", "3"])
+        top = max(t.get_position()[1] for t in numbers)
+        bounds = [t.get_window_extent(canvas.get_renderer()) for t in strip
+                  if K.FRAME_MM[1] + 27 < t.get_position()[1] <= top]
+        self.assertGreater(len(bounds), 4 * len(names), "the names wrap within the strip")
+        self.assertFalse(any(a.overlaps(b) for i, a in enumerate(bounds) for b in bounds[i + 1:]))
 
     @drawn
     def test_a_rooms_name_keeps_clear_of_its_doors_swing(self):

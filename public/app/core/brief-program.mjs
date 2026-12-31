@@ -141,7 +141,8 @@ const bedroomWords = Object.freeze({ثلاث:3,ثلاثة:3,اربع:4,اربع�
 const wordBedroom = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+غرف\\s+نوم(?![\\p{L}\\p{N}])`;
 // «فيلا أرضي فقط»، «دور أرضي بس» (FB-04 round 4, F5): one storey; «في الأرضي فقط» is a floor
 // (acs_brief_check._LEVELS_SAID).
-const oneLevel = /(?<![\p{L}\p{N}.])(?:(?:و\s*)?(?:دور|طابق)\s+واحد|(?:(?:دور|طابق)\s+)?ارضي\s+(?:فقط|بس)|(?:دور|طابق)\s+ارضي\s+واحد)(?![\p{L}\p{N}])/gu;
+// A future upper floor is not a second storey now (acs_brief_check._FUTURE_ABOVE).
+const oneLevel = /(?<![\p{L}\p{N}.])(?:(?:و\s*)?(?:دور|طابق)\s+واحد|(?:(?:دور|طابق)\s+)?ارضي\s+(?:فقط|بس)|(?:دور|طابق)\s+ارضي\s+واحد|(?:دور|طابق)\s+ارضي\s+مصمم\s+(?:لتحمل|ليتحمل|يتحمل)\s+(?:اضافه\s+)?(?:دور|طابق)\s+اول\s+(?:مستقبلا?|لاحقا?))(?![\p{L}\p{N}])/gu;
 // Owner launch test 2026-12-02 (A-8): «عمارة سكنية ثلاثة أدوار» read no floor count, and
 // the form then asked «ما عدد الأدوار؟» about a number the brief states in words.
 const wordLevels = `(?<![\\p{L}\\p{N}.])(?:و\\s*)?(?:من\\s+)?(?<word>${Object.keys(bedroomWords).join('|')})\\s+(?:ادوار|طوابق)(?![\\p{L}\\p{N}])`;
@@ -177,7 +178,7 @@ function dimensionValue(word) {
 }
 // «أرضي» is the plot, except in «دور أرضي» or «الطابق الأرضي».
 const mySite = '(?<![\\p{L}\\p{N}])(?<!(?:دور|طابق)\\s{1,8})و?ارضي';
-const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|(?:${site}|${mySite})(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:(?:مقاس|ابعاد)(?:ها|ات)?|مساح(?:[ةه]|تها)))?)\\s*[:=]?\\s*`;
+const siteSaid=`(?:ابعاد\\s+${site}|${site}\\s+dimensions|(?:${site}|${mySite})(?:\\s+مستطيل[ةه])?(?:\\s+(?:ب|ذات\\s+)?(?:ال)?(?:(?:مقاس|ابعاد)(?:ها|ات)?|مساح(?:[ةه]|تها)))?)\\s*[:=]?\\s*`;
 const buildingSaid=`(?:ابعاد\\s+${building}|(?<![\\p{L}])و?(?:(?:ال)?مبنى|مبناه|building|footprint)(?:\\s+ب?مساح(?:[ةه]|ته))?|العمار[ةه]\\s+(?:ابعادها|مقاسها))\\s*[:=]?\\s*`;
 // In «فيلا مساحة ٢٠ في ٢٥», «مساحة» alone does not identify the plot.
 const unknownSaid='(?<![\\p{L}\\p{N}])(?:ال)?(?:بيت|فيل{1,2}ا|فل[ةه]|منزل|house|villa)(?:\\s+(?:ب?مساح(?:[ةه]|ت(?:ها|ه))|مقاس(?:ها|ه)?|ابعاد(?:ها|ه)?))?\\s*[:=]?\\s*';
@@ -187,7 +188,11 @@ const notSide=`(?!\\s*(?:%|(?:ال)?(?:دور|ادوار|طابق|طوابق|غ�
 const paired=`(?<n>${dimensionNumber})${siteBy}(?<d>${dimensionNumber})`;
 const measured=`${paired}\\s*(?<u>${U})(?![\\p{L}\\p{N}²])`;
 const buildingPair=buildingSaid+measured;
-const sitePair=siteSaid+measured;
+// In «أرض مستطيلة بمساحة 30 متر واجهة × 25 متر عمق», 30 is the frontage, not an area.
+// Limit this separator to a plot; units on both sides must agree.
+const frontageBy=String.raw`(?:\s*(?:مترا?|م)?\s*(?:واجه[هة]|عرض(?:ا)?)\s*[×x*]\s*(?=[0-9]+(?:\.[0-9]+)?\s*(?:مترا?|م)(?![\p{L}\p{N}²])))`;
+const measuredSite=measured.replace(siteBy,'(?:'+siteBy+'|'+frontageBy+')');
+const sitePair=siteSaid+measuredSite;
 // «أرض 25 في 30» with no unit: asked about (analyzeBrief), never read as metres here.
 const unmeasured=`${paired}(?![\\p{L}\\p{N}]|\\.[0-9]|[,،][0-9]|\\s+و\\s*(?:${tensWord}|نصف|نص|ربع)(?![\\p{L}]))${notSide}(?!\\s*${U}(?![\\p{L}\\p{N}²]))`;
 const unitlessPair=`(?<![\\p{L}\\p{N}])${siteSaid}${unmeasured}`;
@@ -198,7 +203,7 @@ const unitlessBuilding=buildingSaid+unmeasured;
 export function dimensionMentions(brief) {
   const raw=String(brief??''), text=normal(raw), mentions=[];
   for (const [scope,label] of [['site',siteSaid],['building',buildingSaid],['unknown',unknownSaid]]) {
-    for (const pattern of [measured,unmeasured]) for (const m of text.matchAll(new RegExp(label+pattern,'giu'))) {
+    for (const pattern of [scope==='site'?measuredSite:measured,unmeasured]) for (const m of text.matchAll(new RegExp(label+pattern,'giu'))) {
       const end=m.index+m[0].length, feet=!m.groups.u && FEET.exec(text.slice(end));
       const quote=raw.slice(m.index,end+(feet?feet[0].length:0));
       const sides=[m.groups.n,m.groups.d].map(v=>dimensionValue(v));
@@ -447,7 +452,7 @@ const GAP_JOINS_ROOM = '\\sو\\s*(?:[^\\s0-9]+\\s+)?(?:غرف|مجلس|مجال�
 const SEATS = 'ل[ـ]*\\s*[0-9]{1,3}\\s+(?:اشخاص|شخص|افراد|فرد)(?![\\p{L}\\p{N}_])';
 // «غرفتي نوم، كل واحدة نحو 3.5 × 4 م»: the size is each of those rooms' (final audit 2026-12-11,
 // M-1: it was read nowhere and the free draft drew them 4.18 × 6.27 m). acs_brief_check._EACH.
-const EACH = '[،,]\\s*كل\\s+(?:واحد[هة]?|منها|منهما)(?:\\s+(?:منها|منهما))?';
+const EACH = '(?:[،,]\\s*(?:كل\\s+(?:واحد[هة]?|منها|منهما)(?:\\s+(?:منها|منهما))?|مقاس\\s+كل\\s+غرف[هة]|(?=ب?مقاس))|شبه\\s+مفتوح\\s+عل[ىي]\\s+(?:منطق[هة]\\s+)?الطعام\\s+العائلي[هة])';
 // «٤ غرف نوم والارض ٢٠×٣٠», «وابعاد ارضي ٢٠×٣٠» (_JOINED_SAID); «الدور الارضي» names a storey, «مجلس ارضه رخام ٥×٦» a floor.
 const BUILDING_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])(?:و?(?:ال)?(?:استراح${TA}|فيلا|مبن[يى]|عمار${TA}|منزل|بيت|ارض|مشروع|بناء)|(?:ال|و|وال)?(?:قطع${TA}|بلك|بلوك)|والموقع`
   + `|و?ارضنا|وارض(?:ه|ها|هم)(?=\\s*$)|وارضي|(?:ال|و)*(?:ابعاد|مساح${TA}|مقاس|مقاسات|حدود|عرض|طول)\\s+ارض(?:ي|ه|ها|هم))(?![\\p{L}\\p{N}_])`, 'u');
@@ -484,7 +489,7 @@ const SIZE_WORDS_SAID = `\\s*(?:(?:ب|ب?ال)?(?:مقاس|مقاسات|ابعا
   + `|(?:${MIN_SIZE_WORDS}))(?![\\p{L}\\p{N}_])\\s*`;
 const MIN_SIZE = new RegExp(`(?:^|\\s)(?:${MIN_SIZE_WORDS})(?![\\p{L}\\p{N}_])`, 'u');
 const MIN_AFTER = new RegExp(`^\\s*(?:م|متر|مترا|امتار)?\\s*(?:${MIN_SIZE_WORDS}|كحد\\s+(?:ال)?ادن[ىي])(?![\\p{L}\\p{N}_])`, 'u');
-const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')})(?:\\s*:(?=\\s*[0-9]))?`
+const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')}|غرف${TA}(?=[ \\t]+ب?(?:مقاس|ابعاد)))(?:\\s*:(?=\\s*[0-9]))?`
   + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SIZE_WORDS_SAID}|${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?!\\.?[0-9])`, 'gu');
 const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
@@ -600,6 +605,22 @@ function sizeTitle(brief, m, start, role, name) {
   if (end === nameEnd && titleWords(name) === titleWords(SIZE_LABELS[role] ?? '')) return null;
   return brief.slice(nameAt, end).trim();
 }
+// Same narrow heading and adjacent bed evidence as acs_brief_check._unit_bedroom.
+// The unqualified word «غرفة» is otherwise deliberately left unclassified.
+const UNIT_HEAD = /^[ \t*•-]*(?:ال)?وحده[ \t]+(الاولي|الثانيه|الثالثه|الرابعه|الخامسه|السادسه|[0-9]{1,2})[ \t]*[:：-][ \t]*(غرفه (?:عائليه|متعدده الاسره|نوم))[ \t]*:?[ \t]*\r?\n[\s*•-]*$(?![\s\S])/mu;
+const UNIT_BED = /^[ \t]*(?:م|امتار|مترا|متر)?[.،]?[ \t]*\r?\n[\s*•-]*(?:سرير(?:ان|ين)?|(?:[0-9]{1,2}|ثلاثه?|اربعه?|خمسه?|سته?) اسره)(?![\p{L}\p{N}_])/u;
+const UNIT_DROP = /(?<![\p{L}\p{N}_])[وف]?(?:الغ(?:ي|يت|اء|ينا|وا)?|احذف|حذف|شيل|استغن(?:يت|ينا|ي) عن|تراجعت عن|بدون|لا اريد|ما ابي|مابي)[ \t]+(?:مقاس |ابعاد )?(?:ال)?(?:وحده|غرفه)(?:[ \t]+([\p{L}\p{N}_]+))?/gu;
+const UNIT_GAP = new RegExp('^(?:' + SIZE_WORDS_SAID + ')$', 'u');
+function unitBedroom(low, start, end) {
+  const head = UNIT_HEAD.exec(low.slice(Math.max(0, start - 160), start));
+  const bed = UNIT_BED.exec(low.slice(end, end + 96));
+  if (!head || !bed || /غير مطلوب|ملغ|اختياري|اذا |مستقبلا/u.test(low.slice(end + bed[0].length, end + 96).split('\n')[0])) return false;
+  for (const match of low.slice(end).matchAll(UNIT_DROP)) {
+    if (!match[1] || [head[1].replace(/^ال/u,''), 'نوم', 'هذه', 'سابقه', head[2].split(' ')[1]].includes(match[1].replace(/^ال/u,''))) return false;
+  }
+  return true;
+}
+
 /** Every room size the brief states, as candidate rows (metric stated_room_size_m). */
 export function roomSizes(brief) {
   const text = normal(String(brief ?? '')).replace(/[A-Z]/g,c=>c.toLowerCase()), out = [], plainText = plainMap(String(brief ?? ''));
@@ -612,6 +633,13 @@ export function roomSizes(brief) {
     const name = m.groups.name.trim(), start = m.index;
     let end = start + m[0].length;
     let role = SIZE_NAMES.find(([, p]) => new RegExp('^(?:' + p + ')$', 'u').test(name))?.[0];
+    if (/^غرف[هة]$/u.test(name)) {
+      if (!UNIT_GAP.test(m.groups.gap) || !unitBedroom(plainText.low, plainAt(cp(brief.slice(0, start))), plainAt(cp(brief.slice(0, end))))) {
+        sizes.lastIndex = start + m.groups.name.length;
+        continue;
+      }
+      role = 'bedroom';
+    }
     if (!role || (sizeNegated(text.slice(Math.max(0, start - 18), start), TO_NEW.test(m.groups.gap), said => newItem(text, start, said))
       && !kept(plainText.low, plainAt(start))) || listedOut(start)) {
       // «بدون المسبح المجلس 6 × 5 م»، «بدون السينما المنزلية المجلس 6 × 5 م»: the size is the majlis's
@@ -1454,6 +1482,60 @@ function bathroomTotal(r, level, groups) {
   return [total, said || (open ? 'min' : null), start, end, {said: !!said, plain: total === group.n}];
 }
 
+// Explicit apartment programmes take precedence over a whole-building
+// count. Same section boundaries as acs_brief_check._flat_sections.
+function namedFlatSections(low) {
+  if(!low.includes('الاماميه')||!low.includes('الخلفيه'))return [];
+  const titles=[...low.matchAll(/(?:^|[.؛،:])[ \t]*[-•*]?[ \t]*و?الشقه[ \t]+(الاماميه|الخلفيه)(?![\p{L}\p{N}_])/gmu)];
+  if(titles.length!==2||titles[0][1]===titles[1][1])return [];
+  const intro=low.slice(0,titles[0].index);
+  const units=flatsPerFloor.flatMap(pattern=>[...intro.matchAll(pattern)]);
+  if(units.length!==1||!units[0].groups.two||ENTRY_NEGATED.test(intro.slice(Math.max(0,units[0].index-18),units[0].index)))return [];
+  const next=/^[ \t]*(?:الدور|الطابق|الادوار|الطوابق|الواجهه|المجموع|الاجمالي)(?![\p{L}\p{N}_])/gmu;
+  next.lastIndex=titles[1].index+titles[1][0].length;
+  const stop=next.exec(low)?.index??low.length;
+  return titles.map((m,i)=>({side:m[1]==='الاماميه'?'front':'rear',start:m.index+m[0].length,end:i?stop:titles[1].index}));
+}
+
+function rearFlatExclusion(low,mentions) {
+  const rear=namedFlatSections(low).find(s=>s.side==='rear');
+  if(!rear)return null;
+  const items=mentions.filter(m=>m.key==='majlis'&&m.start>=rear.start&&m.start<rear.end);
+  if(items.length!==1||items[0].state!=='unclear')return null;
+  const item=items[0];
+  const exclusion=/^(?:لا\s+(?:احتاج|اريد)|بدون|بلا)\s+(?:ال)?مجلس(?:\s+ضيوف)?(?:\s+منفصلا?)?(\s+(?:في\s+|ل)هذه\s+الشقه)?$/.exec(low.slice(item.from,item.to));
+  return exclusion&&(exclusion[1]||!/[.\n؛]/.test(low.slice(rear.start,item.from)))?item:null;
+}
+
+function namedFlatBedrooms(r) {
+  const low=r.low.slice(0,r.ownerEnd), sections=namedFlatSections(low);
+  if(!sections.length)return [];
+  const groups=countGroups(r,'bedroom');
+  const named=[...low.matchAll(BED_ONE)].filter(m=>bedroomNamed(r,m)).map(oneOf);
+  if([...groups,...named].some(g=>!sections.some(s=>g.start>=s.start&&g.start<s.end)))return [];
+  const rows=[];
+  for(const {side,start,end} of sections) {
+    const here=g=>g.start>=start&&g.start<end, counts=groups.filter(here), names=named.filter(here);
+    if(counts.length===1) {
+      const [g]=counts;
+      if(r.totalSaid(g)||r.bound(g.start,g.end))return [];
+      const extra=OTHER_QUAL.exec(low.slice(g.end,g.end+30));
+      if(!names.length&&!extra)rows.push({side,start:g.start,end:g.end,n:g.n});
+      else {
+        if(!names.length||names.at(-1).end>g.start||!extra)return [];
+        if(names.length>1&&!(names.length===2&&names[0].word.includes('جناح')
+          &&/(?:يحتوي|يشتمل)\s+علي\s*$/.test(low.slice(names[0].end,names[1].start))))return [];
+        rows.push({side,start:names[0].start,end:g.end+extra[0].length,n:g.n+1});
+      }
+    } else if(!counts.length&&names.length===2&&/رئيسي|ماستر/.test(names[0].word)) {
+      const second=/^\s+(?:ال)?ثانيه(?![\p{L}\p{N}_])/u.exec(low.slice(names[1].end,end));
+      if(!second)return [];
+      rows.push({side,start:names[0].start,end:names[1].end+second[0].length,n:2});
+    } else return [];
+  }
+  return rows;
+}
+
 /** The bedrooms and bathrooms ``brief`` asks for, one row per floor and kind, as
  *  acs_brief_check._totals reads them (metric stated_room_count; ``at`` is the UTF-16
  *  span in the brief, ``source_span`` in code points). ``said``: the bound is in the
@@ -1467,6 +1549,17 @@ function totalsOf(brief, flat) {
   const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [], scoped = [];
   const r = totalsReader(low, (a, b) => b > a ? chars.slice(where[a], where[b - 1] + 1).join('') : '', flat);
   for (const [family, read] of [['bedroom', bedroomTotal], ['bathroom', bathroomTotal]]) {
+    const flats=family==='bedroom'&&!flat?namedFlatBedrooms(r):[];
+    if(flats.length) {
+      for(const {side,start,end,n} of flats) {
+        const a=where[start],b=where[end-1]+1;
+        out.push({metric:'stated_room_count',family,flat_scope:side,expected:n,level:null,
+          label:'عدد غرف النوم في الشقة '+(side==='front'?'الأمامية':'الخلفية')+' بكل دور',shown:String(n),
+          evidence:chars.slice(a,b).join(''),source_span:{start:a,end:b},said:false,plain:false,
+          at:{start:chars.slice(0,a).join('').length,end:chars.slice(0,b).join('').length}});
+      }
+      continue;
+    }
     const byLevel = new Map();
     // In the owner's own words: the form's values are requirement rows of their own (acs_brief_check._totals).
     for (const g of countGroups(r, family)) {
@@ -1570,6 +1663,13 @@ const wordsRe = (p, f = 'gu') => new RegExp(jsWords(p), f);
 export const WHEN_SHOWN = Object.freeze({reserved: 'محجوز لاحقًا', optional: 'اختياري — إن أمكن'});
 export const ASSUMED = 'افتراض — عدّله', NOT_CHECKED = 'غير مفحوصة بعد';
 const RESERVED = wordsRe(roomWords.later.reserved, 'u'), OPTIONAL = wordsRe(roomWords.later.optional, 'u');
+const POOL_PROVISION = String.raw`(?:تاسيس|(?:حجز|ترك|تخصيص|تجهيز)\s+(?:مكان|مساحه|موقع))\s+`;
+const POOL_PREP = new RegExp(String.raw`(?<![\p{L}\p{N}_])[وف]?(?:ب|لل)?(?:ال)?` + POOL_PROVISION + String.raw`(?:لل|ل|ال)?$`, 'u');
+export function poolProvisionAt(low, start) {
+  return POOL_PREP.test(low.slice(Math.max(0, start - 45), start));
+}
+const POOL_PREP_NEXT = new RegExp(String.raw`^\s+(?:الان\s+)?مع\s+(?:ال)?` + POOL_PROVISION
+  + String.raw`(?:لل|ل|ال)?(?:مسبحا?|حمام\s+(?:ال)?سباحه)(?![\p{L}\p{N}_])`, 'u');
 const TAASIS_BEFORE = /تاسيس\s+(?:لل|ل|ال)?$/u;
 const COMPOUND_BEFORE = re(`(?:^|\\s)(?:${COUNT_WORD}|[0-9]+)\\s+(?:و\\s*)?$`);
 // The count of a stated size only when the size is said with it, not across another room
@@ -1601,6 +1701,8 @@ const RULED_FILLED = new RegExp(`(?:^|${NOT_W})(?<neg>` + NEGATION + String.raw`
 // «مسبح؟ لا»: the item asked about, and the answer no (acs_brief_check._RULED_AFTER).
 const RULED_AFTER = new RegExp(`^(?:[^\\S\\n]*[؟?])?[^\\p{L}\\p{N}_.،,؛;!؟?\\n]{0,3}(?:` + IN_CLAUSE + '){0,1}' + NOT_NEEDED + `(?!${W})`, 'u');
 const BARE_NOT = new RegExp(String.raw`(?:^|\s)غير[^\S\n]+(?:` + IN_CLAUSE + String.raw`){0,1}$`, 'u');
+// Same restricted list of excluded alternatives as acs_brief_check._SITE_ALTERNATIVES.
+const SITE_ALTERNATIVES = /(?:^|[\s،,؛;.؟!])(?<neg>[وف]?(?:لا[ ]+(?:تضف|تضيف|تضع|اريد|احتاج)|ما[ ]*(?:ابي|ابغي|نبي|نبغي)|بدون|بلا))(?<list>(?:[ ]+(?:ال)?(?:حديقه|حدائق|مواقف(?: سيارات)?|موقف|كراج|سكن|جلسات(?: خارجيه)?|فناء|حوش|سطح|غرفه نوم|مطبخ|مظله|شرفه|حوض|مسبح|مصعد|قبو|ملحق)ا?[ ]+او){1,8})[ ]+$/du;
 const LISTED_OR = /^[^\S\n]+(?:او|or|nor)[^\S\n]+$/u;
 // «بدون تغيير المسبح»، «لا تشيل المصعد»: the word a ruling-out word reaches past is a change
 // to the item, so the item is kept (acs_brief_check._GAP_CHANGE).
@@ -1672,13 +1774,14 @@ const ROOM_NEXT_WORD = new RegExp('^' + ROOM_NEXT + `${W}*$`, 'u'), ROOM_NEXT_AT
 // A room or a space of the program: after «و» or «أو» it begins an item of its own («بدون قبو ومجلس 6 × 5»)
 // (acs_brief_check._ROOM_WORD).
 export const ROOM_WORD = '(?:ال)?(?:غرف|مجلس|مجالس|صال|مطبخ|مطابخ|مقلط|جناح|ماستر|مكتب|مستودع|مخزن|حمام|دوره|دورات|درج'
-  + '|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه|شرفه|بلكون|تراس|سطح|ملعب|مصلي)';
+  + '|ممر|غسيل|حديق|حدائق|حوش|فناء|موقف|مواقف|كراج|جراج|مدخل|بهو|ديوانيه|استقبال|سفره|معيشه|شرفه|بلكون|تراس|سطح|ملعب|مصلي|ملحق (?:ال)?خارجي)';
 const ROOM_WORD_AT = new RegExp('^' + ROOM_WORD, 'u');
 const TAIL_RULING = new RegExp('(?:' + NEGATION + '|' + BE_NOT + `)(?!${W})`, 'uy');
 const TAIL_WANT = new RegExp('و?' + TAIL_NEW + `(?!${W})`, 'uy');
 const at_ = (re, low, at) => { re.lastIndex = at; return re.test(low); };
 /** [state, to, nextAt] of the words of its clause after an item ruled out at ``end`` (acs_brief_check._tail). */
 function tail(low, end, definite = false, key = null) {
+  if (key === 'pool' && POOL_PREP_NEXT.test(low.slice(end))) return ['ruled', end, null];
   const rest = low.slice(end), stop = TAIL_STOP.exec(rest), limit = end + (stop ? stop.index : rest.length);
   const starts = itemStarts(low).filter(s => end < s && s < limit), words = [];
   const name = w => w.startsWith('لل') || (definite && w.startsWith('ال') && !NOT_NAME.has(w)) || nameRest(key).has(w.replace(/^ال/u, ''));
@@ -1700,7 +1803,7 @@ function tail(low, end, definite = false, key = null) {
     } else if (['لكن', 'ولكن', 'بس', 'وبس'].includes(word)) {
       if (later) break;
     } else if (at_(TAIL_RULING, low, at)) {
-      if (later) break;                               // «بدون قبو بدون ملحق»، «ما نبي مسبح ولا مصعد»
+      if (later || (word === 'وبدون' && roomAfter)) break;                  // «بدون قبو بدون ملحق»، «بدون ميزانين وبدون مخزن»
     } else if (at_(TAIL_WANT, low, at)) break;        // «ومع مسبح»، «ونبي مشب»
     words.push(word);
     to = past;
@@ -1850,7 +1953,8 @@ export function ruledMentions(low) {
     const exc = EXCEPT_BEFORE.exec(before), be = joined ? null : BE_BEFORE.exec(before);
     const filled = joined ? null : RULED_FILLED.exec(before);
     const head = heads.find(h => h[1] <= start && start < h[2]);
-    if (head) {
+    if (key === 'pool' && poolProvisionAt(low, start)) state = 'neutral';
+    else if (head) {
       if (!SIZED_NEXT.test(low.slice(end))) {      // «بدون: مسبح، مصعد»
         [state, upto, nextAt] = tail(low, end, definite, key);
         from = head[0]; to = state === 'ruled' ? end : upto;
@@ -1887,6 +1991,16 @@ export function ruledMentions(low) {
         state = 'neutral';      // a lift for later: its shaft, reserved
       else if (last && (last.state === 'ruled' || last.state === 'unclear') && lastTo <= start && LISTED_OR.test(low.slice(lastTo, start))) {
         state = last.state; from = last.from;      // «بدون قبو أو ملحق»
+      }
+    }
+    if (state === 'asked' && !kept && low.slice(Math.max(0,start-5),start).trimEnd().endsWith('او')) {
+      const left = wordStart(low, Math.max(0,start-160)), items = SITE_ALTERNATIVES.exec(low.slice(left,start));
+      if (items && !SIZED_NEXT.test(low.slice(end))) {
+        const neg = left + items.indices.groups.neg[0];
+        if (!/(?:ما|لا) *(?:يكون|تكون|يصير|تصير) +$/u.test(low.slice(Math.max(0,neg-24),neg))) {
+          [state, upto, nextAt] = tail(low, end, definite, key);
+          from = neg; to = state === 'ruled' ? end : upto;
+        }
       }
     }
     const mention = {key, start, end, state, from, to, kept};
@@ -2058,7 +2172,9 @@ export function unclearItems(brief) {
   const original = (a, b) => chars.slice(where[a], where[b - 1] + 1).join('').trim();
   const out = [], seen = new Set(), groups = new Map(), mentions = ruledMentions(low);
   const asked = new Set(mentions.filter(m => m.state === 'asked').map(m => m.key));
+  const rear=rearFlatExclusion(low,mentions);
   for (const m of mentions) {
+    if(m===rear)continue;
     if (m.state !== 'unclear' || seen.has(m.key) || asked.has(m.key)) continue;      // decision 13: qualifiedItems
     seen.add(m.key);
     const word = original(low.startsWith('و', m.start) ? m.start + 1 : m.start, m.end);
@@ -2227,10 +2343,17 @@ export function statedRooms(brief) {
   };
   for (const c of roomWords.counts) {
     const qual = `(?!${W})(?<qual>(?:[ \\t]+[^\\s0-9،.؛:()]+){0,3})`;
-    const patterns = [[re(`${TB}[وف]?(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
+    const prefix = c.family === 'bed' ? '[وف]?(?:ب(?=[0-9]))?' : '[وف]?';
+    const patterns = [[re(`${TB}${prefix}(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
     if (c.dual) patterns.push([re(`${TB}[وف]?(?<noun>${jsWords(c.dual)})` + qual, 'gud'), true]);
     for (const [pattern, dual] of patterns) for (const m of low.matchAll(pattern)) {
       const start = m.index, end = start + m[0].length;
+      if (c.family === 'bed' && /^[وف]?ب[0-9]/u.test(m[0])) {
+        const at = Math.max(0,start-64);
+        const subject = /(?<![\p{L}\p{N}_])[وب]?(?:ال)?مستشفي(?:[ \t]+(?:عام|خاص|اهلي|حكومي|مركزي|جامعي|تخصصي|تعليمي|عسكري|الاطفال)){0,2}[ \t]+$/u.exec(low.slice(at,start));
+        const after = low.slice(m.indices.groups.noun[1],m.indices.groups.noun[1]+24);
+        if (!subject || negated(at+subject.index) || /^\s+(?:في\s+كل|لكل)\s/u.test(after)) continue;
+      }
       if (!dual && COMPOUND_BEFORE.test(low.slice(Math.max(0, start - 14), start))) continue;
       const n = dual ? 2 : countOf(m.groups.n);
       if (!n || negated(start) || PER_FLAT.test(low.slice(Math.max(0, start - 30), end + 30))
@@ -2240,9 +2363,21 @@ export function statedRooms(brief) {
   }
   const groups = new Map();
   for (const r of counted) { const key = r.family + '|' + r.level; groups.set(key, [...(groups.get(key) || []), r]); }
+  // Same explicit total and per-courtyard breakdown as acs_brief_check._classroom_breakdown.
+  function classroomBreakdown(kin) {
+    if (kin.length !== 2 || kin[0].family !== 'classroom') return false;
+    const [total,part] = kin;
+    const a=where[total.end-1]+1, b=where[part.start];
+    if (b <= a || b-a > 192 || total.n <= part.n) return false;
+    if (/(?:في\s+كل|لكل)\s+\S+\s*$/u.test(plainMap(chars.slice(Math.max(0,a-56),where[total.start]).join('')).low)) return false;
+    const gap = plainMap(chars.slice(a,b).join('')).low;
+    if (/[.؛!?؟\n]/u.test(gap)) return false;
+    const match = re(String.raw`(?:^|[،,:])\s*([0-9]{1,4}|${COUNT_WORD})\s+افنيه(?:\s+[ء-ي]{2,15}يه)?\s*[،,]\s*(?:في\s+كل|لكل)\s+فناء\s+(?:(?:[0-9]{1,2}|${COUNT_WORD})\s+اضلاع\s+)?(?:(?:فيه|فيها|يضم|تضم)\s+)?$`, 'u').exec(gap);
+    return !!match && countOf(match[1]) * part.n === total.n;
+  }
   for (const r of counted) {
     const kin = groups.get(r.family + '|' + r.level);
-    if (kin[0] !== r || new Set(kin.map(k => k.n)).size > 1) continue;
+    if (kin[0] !== r || (new Set(kin.map(k => k.n)).size > 1 && !classroomBreakdown(kin))) continue;
     add('stated_room_count', r.start, r.end, r.label, String(r.n), r.n, {family: r.family, level: r.level}, true);
   }
   // Rooms and majlis (acs_brief_check._named_rooms): none where a size row holds the room,
@@ -2265,9 +2400,10 @@ export function statedRooms(brief) {
   found ??= [...low.matchAll(wordsRe(roomWords.elements.find(e => e.key === 'elevator').brief))].find(m => !negated(m.index, m.index + m[0].length) && when(m.index + m[0].length) === 'reserved');
   if (found) add('stated_space_present', found.index, found.index + found[0].length, lift.label, WHEN_SHOWN.reserved, 1, {key: lift.key, when: 'reserved'});
   // Capacity (acs_brief_check._capacity): no area per person is assumed.
+  const excludedCapacity = wordsRe(roomWords.capacity.excluded, 'u');
   for (const m of low.matchAll(wordsRe(roomWords.capacity.pattern, 'gud'))) {
-    const n = Number(m[1]), end = m.index + m[0].length;
-    if (!n || negated(m.index, end)) continue;
+    const n = Number(m[1].replace(',', '')), end = m.index + m[0].length;
+    if (!n || negated(m.index, end) || excludedCapacity.test(low.slice(Math.max(0, m.index - 60), m.index))) continue;
     const [s2, e2] = m.indices[2], who = chars.slice(where[s2], throughMarks(where[e2 - 1] + 1)).join('');
     add('stated_capacity', m.index, end, roomWords.capacity.label, n + ' ' + who + ' — ' + NOT_CHECKED, n, {unit: 'people'}, true);
   }
@@ -2454,6 +2590,11 @@ function analyzeOwnText(brief) {
     const groundAfter=/^\s+(?:غير|عدا|ماعدا|بخلاف|فوق)\s+(?:(?:ال)?(?:دور|طابق)\s+)?(?:ال)?ارضي(?![\p{L}\p{N}])/u;
     const groundBefore=/(?:^|[\s،.,])(?:ال)?ارضي\s*(?:\+|و|زائد)\s*$/u;
     const levelCount=(n,match)=>{
+      if (match[0].includes('مصمم')) {
+        const end = match.index + match[0].length;
+        const denied = ENTRY_NEGATED.test(text.slice(Math.max(0, match.index - 18), match.index));
+        if ((denied && !kept(text, match.index, end)) || ENTRY_NOT_NEEDED.test(text.slice(end, end + 30))) return;
+      }
       if(notTheFloors.test(text.slice(Math.max(0,match.index-12),match.index)))return;
       const after=text.slice(match.index+match[0].length).match(groundAfter);
       // «أرضي و7 أدوار»: the «و» may be read with the count.
@@ -2562,6 +2703,16 @@ function analyzeOwnText(brief) {
   // The scan's own guards (a condition, a bound, a compound number) decide a numbered
   // group read alone; this adds what is named beside it, and the bathrooms.
   for(const t of roomTotals(brief)){
+    if(t.flat_scope) {
+      // The quick form accepts a building total or one common value per unit.
+      // Keep unequal counts in the original brief for the per-flat review.
+      for(let i=candidates.length-1;i>=0;i--) {
+        const c=candidates[i];
+        if(c.metric==='room_count'&&c.role===t.family&&c.source_span?.start>=t.source_span.start
+            &&c.source_span.end<=t.source_span.end)candidates.splice(i,1);
+      }
+      continue;
+    }
     if(t.level!==null||t.said||flats.some(f=>f.start<t.at.end&&t.at.start<f.end))continue;
     const role=t.family,own=candidates.filter(c=>c.metric==='room_count'&&c.role===role&&!Number.isInteger(c.level));
     const askedHere=asked.some(([a,b])=>a<t.at.end&&t.at.start<b);
@@ -2688,7 +2839,7 @@ function sizeRow(r, analysis, type) {
 const landRe=(...parts)=>new RegExp(parts.join('').replace(/\[\\w\]|\\w/g,'[\\p{L}\\p{N}_]').replace('[^\\W\\d]','[\\p{L}_]').replace(/\?P</g,'?<'),'gu');
 const LAND_N=String.raw`\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?`;
 const LAND_M2=String.raw`(?:م\s*[2²]|(?:م|متر|مترا)\s*مربع(?:ا|ه)?|مترمربع|m[2²]|sqm)(?!\w)`;
-const LAND_UNIT='(?:'+LAND_M2+String.raw`|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض)))`;
+const LAND_UNIT='(?:'+LAND_M2+String.raw`|(?:متر|مترا|م)(?!\w)(?!\s*(?:[×xX*]|في\s|طول|عرض|واجهه\s*[×xX*])))`;
 const LAND_NOUN=String.raw`(?:(?:ال|لل)ارض|ارض(?:ي|نا)?|(?:ال|لل)قطعه(?:\s+الارض)?|ل?قطعه\s+(?:ال)?ارض|(?:ال|لل)موقع)(?!\w)`;
 const LAND_KIND='(?:ال)?(?:سكنيه|تجاريه|استثماريه|صناعيه|زراعيه|زاويه|ركنيه|مستطيله|مربعه|منتظمه|مستويه|فضاء|بيضاء|خام|صغيره'
   +'|كبيره|واسعه|متوسطه|مطوره|مبدئيه|اوليه|اجماليه|كليه|كامله|حاليه|تقريبيه|متوقعه|مطلوبه|متاحه|متوفره|مقترحه'

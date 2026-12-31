@@ -1190,6 +1190,8 @@ def _lock(job_id):
 # Said in the design's own assumptions, which the review shows beside it, when
 # the session ended before the independent grader confirmed the design.
 UNCONFIRMED = {
+    "brief_review": "لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط. قارن طلبك الأصلي بالغرف والمقاسات والتفاصيل الخاصة قبل الاعتماد. يمكنك تعديل المسودة أولًا.",
+    "brief_changed": "تغيّر التصميم أو الوصف بعد المراجعة، فلم نتأكد من مطابقة هذه النسخة لوصفك. قارنها بطلبك الأصلي قبل الاعتماد.",
     "budget": "توقف المصمم عند حد تكلفة الجلسة قبل أن يكمل المقيّم المستقل مراجعته. "
               "التصميم محفوظ كما كتبه؛ راجعه مع تقرير المصمم ونتائج فحص ACS قبل الاعتماد.",
     "rejected": "لم يعتمد المقيّم المستقل التصميم كاملًا. التصميم محفوظ كما كتبه؛ "
@@ -1291,6 +1293,40 @@ def grader_state(model):
     return None
 
 
+def brief_review_pending(model, requirements, brief):
+    """Check the final layout, not a judgement on an earlier correction.
+
+    A text run can finish without a second reading (including recovery from
+    a saved answer). Keep the drawing as an unconfirmed
+    draft. Never replace a stronger, independent refusal.
+    """
+    import acs_brief_check as BC
+    import acs_brief_judge as JUDGE
+    if grader_state(model) is not None:
+        return False
+    reading = JUDGE.view(model)
+    if (not reading or reading["stale"] or any(d["state"] != "met" for d in reading["demands"])
+            or BC.not_done(requirements, model, brief)):
+        return True
+    # Each accepted demand quotes the owner's own words (JUDGE.result).
+    # A review of just the land can say "met" while omitting a whole room.
+    # Be conservative: uncovered words ask the owner, never roll back the
+    # design, change the brief, select an example or spend another call.
+    original = " ".join(BC.plain(brief).split())
+    rest = list(original)
+    quotes = [" ".join(BC.plain(d["words"]).split()) for d in reading["demands"]]
+    for words in sorted(quotes, key=len, reverse=True):
+        # Prefer an unused occurrence before handling overlapping quotes.
+        pos = "".join(rest).find(words)
+        if pos < 0:
+            pos = original.find(words)
+        if pos >= 0:
+            rest[pos:pos + len(words)] = " " * len(words)
+    filler = {"اريد", "ابغي", "ابي", "لي", "صمم", "تصميم", "من", "فضلك", "علي", "مع", "في", "فيها", "فيه", "و",
+              "please", "design", "a", "an", "the", "on", "and", "with"}
+    return any(word not in filler for word in re.findall(r"\w+", "".join(rest)))
+
+
 def carry_grader(before, candidate):
     """A chat edit keeps the grader's verdict: an edited design is still one it did not accept."""
     state = grader_state(before)
@@ -1301,13 +1337,31 @@ def carry_grader(before, candidate):
         candidate.setdefault("meta", {})
         if isinstance(candidate["meta"], dict):
             candidate["meta"][GRADER_KEY] = state
+    # A changed model may never supply or discard the review of the last version.
+    from acs_brief_judge import KEY, of
+    reviewed = of(before)
+    if reviewed and "match" in reviewed:
+        import copy
+        candidate.setdefault("meta", {})[KEY] = copy.deepcopy(reviewed)
     return candidate
 
 
-def grader_acknowledged(model, command):
-    """Refuse approval of a design the grader did not accept without the owner's
-    explicit acknowledgement of exactly that; returns the verdict acknowledged."""
-    state = grader_state(model)
+def approval_verdict(model, brief="", rows=()):
+    """What he must acknowledge to approve this version: the grader's verdict, or that its match
+    with his whole description was not proved (acs_brief_judge.match_open), or None. A doubt
+    is told and asked once; it never closes approval for good. The one owner of this answer."""
+    from acs_brief_judge import match_open
+    state, still = grader_state(model), match_open(model, brief, rows)
+    if still and (state is None or state["why"] in ("brief_review", "brief_changed")):
+        return grader_verdict("brief_changed" if still == "changed" else "brief_review")
+    return state
+
+
+def grader_acknowledged(model, command, brief="", rows=()):
+    """Refuse approval of a design the grader did not accept, or whose match with his description
+    is not proved, without the owner's explicit acknowledgement of exactly that; returns the
+    verdict acknowledged."""
+    state = approval_verdict(model, brief, rows)
     if state is None:
         return None
     if state["verdict"] == GRADER_REJECTED:
@@ -1586,6 +1640,10 @@ def _without_authority(building):
     if isinstance(meta, dict) and VERSION_KEY in meta:
         del meta[VERSION_KEY]
         dropped.append("meta." + VERSION_KEY)
+    from acs_spatial_review import VERSION_KEY as SPATIAL_VERSION
+    if isinstance(meta, dict) and SPATIAL_VERSION in meta:
+        del meta[SPATIAL_VERSION]
+        dropped.append("meta." + SPATIAL_VERSION)
     if isinstance(meta, dict) and "repairs" in meta:
         del meta["repairs"]             # FB-35: only ACS writes what it repaired (acs_self_heal)
         dropped.append("meta.repairs")
@@ -1627,6 +1685,25 @@ def _chosen_type(command, building):
     return {"building_type": chosen}
 
 
+def _brief_review_mode(row, command, judge=None):
+    """Use the original job's review path on both admission and re-import.
+
+    Uploaded drawings have their own checks. A text judgement requires its
+    evidence. Only an identified managed session may use the independently
+    measured description when no per-room judgement is available.
+    """
+    if command.get("source_id") is not None:
+        return False
+    if by_text(row) or judge is not None:
+        return True
+    if not command.get("require_match"):
+        return False
+    session = row["checkpoint"].get("session_id") if is_designer(row) else None
+    if command["require_match"] is True and isinstance(session, str) and session.strip():
+        return "managed"
+    return True
+
+
 def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
     """Save the design as a revision on the head the owner started from. ``judge``: the AI's
     own reading of the description against it, and ``correct``: one paid correction of what
@@ -1666,7 +1743,9 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         return SERVICE._admit_generated(store, project_id, actor_id, admitted, building, ws, source_receipt=None,
                                         on_progress=None, note=NOTE + SERVICE.adoption_marker(row["id"]),
                                         fresh_defaults=False, gate={},
-                                        **({"correct": correct, "judge": judge}
+                                        spatial=_spatial(command),
+                                        **({"correct": correct, "judge": judge,
+                                            "require_brief_review": _brief_review_mode(row, command, judge)}
                                            if command.get("source_id") is None else {}))
     except PlanError as exc:
         if exc.code != "STALE_REVISION":
@@ -1678,6 +1757,14 @@ def admit(store, project_id, actor_id, row, building, correct=None, judge=None):
         if saved is None:
             raise
         return saved
+
+
+def _spatial(command):
+    """How a design enters the spatial review: one asked for before the review was, is told."""
+    import acs_workspace_service as SERVICE
+    if command.get("action") != "design" or command.get("require_match") is not True:
+        return None
+    return SERVICE.spatial_admission(command)
 
 
 def by_text(row):
@@ -3171,18 +3258,18 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     review = row["checkpoint"].get("review") if isinstance(row["checkpoint"].get("review"), dict) else {}
     why = review.get("unconfirmed")
 
-    def stamped(revision_id):
-        try:
-            return grader_state(ws.get(revision_id).model) if revision_id else None
-        except PlanError:
-            return None
     saved = row.get("revision_id") or (base["revision_id"] if base else None)
+    try:
+        first = ws.get(saved).model if saved else None       # the version saved from these files
+    except PlanError:
+        first = None
+    stamped = grader_state(first) if first is not None else None
     if recoverable(row):
         # Its run saved no review: the verdict of the version already saved from it,
         # else what its run's end recorded, else unknown (never shown as confirmed).
         ended = row["checkpoint"].get(RUN_END)
         if base:
-            why = (stamped(saved) or {}).get("why")
+            why = (stamped or {}).get("why")
         elif ended == CONFIRMED_END:
             why = None
         else:
@@ -3191,7 +3278,7 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     if why in UNCONFIRMED and meta is not None:
         notes = meta.get("assumptions") if isinstance(meta.get("assumptions"), list) else []
         meta["assumptions"] = [UNCONFIRMED[why]] + notes
-        meta[GRADER_KEY] = stamped(saved) or grader_verdict(why)
+        meta[GRADER_KEY] = stamped or grader_verdict(why)
     original = row.get("resume_command") if isinstance(row.get("resume_command"), dict) else {}
     brief = original.get("brief") or ""
     _life_safety_notes(building, brief)
@@ -3209,13 +3296,21 @@ def _imported(store, project_id, actor_id, ws, row, *, expected=None, confirmed=
     import acs_room_dimensions as RD
     RD.proposals(building, admitted["requirements"])
     building = _stair_doors(building, admitted, ws)
+    # The files are held to the checks of the version saved from them, and first saved here, to
+    # those of a new design: importing one again neither drops a check nor adds one to an older design.
+    import acs_door_junction as junction
+    import acs_spatial_review as spatial
+    if original.get("source_id") is None and (first is None or junction.enabled(first)):
+        building = junction.start_review(building)
     head = _comparable(ws.get(expected)) if expected is not None else None
     repeats = (lambda revision: True) if dry else \
         None if head is None else lambda revision: _comparable(revision) == head
     try:
         return base, later, SERVICE._admit_generated(
             store, project_id, actor_id, admitted, building, ws, source_receipt=None, on_progress=None,
-            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={})
+            note=REIMPORT_NOTE + reimport_marker(row["id"]), fresh_defaults=False, unchanged=repeats, gate={},
+            require_brief_review=_brief_review_mode(row, original),
+            spatial=_spatial(original) if first is None or spatial.enabled(first) else None)
     except PlanError as exc:
         raise _arabic_refusal(exc) from None
 

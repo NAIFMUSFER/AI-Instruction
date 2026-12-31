@@ -155,6 +155,7 @@ function heightsScope(mods) {
 
 // What core/viewer.js imports from a leaf that a caller's list may leave out.
 const VIEWER_LEAVES=[
+  ['ZONE_LIB',['core/warehouse-zones.mjs']],
   ['apartmentDoorPairs',['core/apartment-door-pairs.mjs']],
   ['OBJ_AR,OBJ_LIB,PLAN_KINDS,STALL_PAINT,objKind,objMaterial,rampClimb,rampTop,stallLines',['generated/object-library.mjs','core/object-kinds.mjs']],
 ];

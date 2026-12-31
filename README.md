@@ -435,7 +435,7 @@ variable is unset by default and the code treats it as absent.
 | `ACS_RL_GEN_HOUR` | `8` | Generations per visitor per hour. |
 | `ACS_RL_GEN_DAY` | `25` | Generations per visitor per day. |
 | `ACS_RL_EDIT_HOUR` | `30` | Edits per visitor per hour. |
-| `ACS_RL_GLOBAL_DAY` | `400` | Whole-server daily ceiling — the main spend valve. |
+| `ACS_RL_GLOBAL_DAY` | `100` | Up to 100 counted operations across the server per UTC day. A lower API or shared database limit wins. This counts requests, not currency or all provider calls. |
 | `ACS_RATE_LIMIT_BACKEND` | *(empty → memory)* | `memory` or `redis`. |
 | `ACS_REDIS_URL` | *(empty)* | Redis connection URL; required when the backend is `redis`. Never echoed in any health output. |
 | `ACS_RL_FAIL_POLICY` | `closed` | Behaviour when the backend fails: `closed` (reject) or `open`. |

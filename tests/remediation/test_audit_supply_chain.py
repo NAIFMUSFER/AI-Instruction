@@ -25,7 +25,8 @@ sys.path.insert(0, str(ROOT))
 import acs_understand  # noqa: E402
 
 DOCKERFILE = (ROOT / "Dockerfile").read_text(encoding="utf-8")
-WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
+WORKFLOWS = sorted(p for p in (ROOT / ".github" / "workflows").iterdir()
+                   if p.suffix in {".yml", ".yaml"})
 DIGEST = re.compile(r"^FROM\s+\S+@sha256:[0-9a-f]{64}(\s+AS\s+\S+)?\s*$", re.M | re.I)
 
 
@@ -92,6 +93,20 @@ class CodeOwnership(unittest.TestCase):
 
 
 class WorkflowTokens(unittest.TestCase):
+    def test_external_github_actions_and_reusable_workflows_use_full_commits(self):
+        seen = 0
+        for path in WORKFLOWS:
+            jobs = yaml.safe_load(path.read_text(encoding="utf-8"))["jobs"]
+            for job_id, job in jobs.items():
+                for item in (job, *job.get("steps", [])):
+                    ref = item.get("uses")
+                    if not ref or ref.startswith(("./", "docker://")):
+                        continue
+                    with self.subTest(workflow=path.name, job=job_id, ref=ref):
+                        self.assertRegex(ref, r"^[^@\s]+@[0-9a-f]{40}\Z")
+                    seen += 1
+        self.assertGreater(seen, 0)
+
     def test_every_workflow_limits_its_token(self):
         for path in WORKFLOWS:
             with self.subTest(workflow=path.name):

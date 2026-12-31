@@ -220,7 +220,37 @@ async function waysOn(browser,size){
     if(process.env.SHOT)await first.page.screenshot({path:process.env.SHOT+'/why-'+text.length+'-'+size.name+'.png'});};
    for(const [text,why] of [['حط لي شقق ثلاث أدوار ٢٠×٢٥',/./],['خل العمارة 20×25 وكل دور أربع شقق',/ذكرت 4 شقق في الدور، ويرسم المولّد على جهازك شقتين/],['كبّر العمارة إلى 40×50',/فلا يرسم مبنى 40 × 50 م/]]) await toldWhy(text,why);
    await drawnAs('حط لي هنجر على أرض 50×70، المبنى 30×40، وفيه مكتب ومنطقة استلام وتخزين وشحن',50,70,false);
-   await drawnAs('كبّر المستودع إلى 60×80',60,80,true);
+   const customWarehouse=async(w,d,footprint)=>{
+    const building=JSON.parse(await model(first.page)), store=building.meta.acs_warehouse;
+    assert.ok(store&&!store.sample,'a customer program cannot turn into the example');
+    assert.deepEqual([building.site.w,building.site.d],[w,d]);
+    assert.deepEqual(store.building_rect.slice(2),footprint);
+    const rooms=building.floors.ops.rooms;
+    for(const id of ['inventory_office','general_storage','inbound_docks','outbound_docks']){
+     const room=rooms.find(r=>r.id===id);assert.ok(room&&room.rect[2]>0&&room.rect[3]>0,id+' really drawn');
+    }
+    assert.deepEqual(rooms.find(r=>r.id==='envelope').rect,store.building_rect);
+    assert.deepEqual(rooms.filter(r=>r.docks?.length).map(r=>[r.id,r.docks.length]),
+     [['inbound_docks',1],['outbound_docks',1]]);
+    assert.equal(await invited(first.page),0);
+   };
+   await customWarehouse(50,70,[30,40]);
+   const previous=await model(first.page), resize='كبّر المستودع إلى 60×80';
+   const chooseSize=async who=>{
+    await write(first.page,resize);
+    await first.page.locator('#guestConfirm').waitFor({state:'visible'});
+    assert.match(await first.page.locator('#guestConfirmQuestion').innerText(),/60×80 م قياس الأرض أم المبنى/);
+    assert.equal(await model(first.page),previous,'never change the plan before a choice');
+    await first.page.locator('#guestConfirmChoices button').filter({hasText:who}).click();
+   };
+   await chooseSize('المقاس للمبنى');
+   await first.page.waitForFunction(()=>/ما أبعاد الأرض الجديدة/.test(document.getElementById('guestConfirmQuestion')?.textContent));
+   assert.equal(await model(first.page),previous,'do not grow the customer plot to make a footprint fit');
+   await chooseSize('المقاس للأرض');
+   await first.page.waitForFunction(()=>window.ACS.exportModel()?.site?.w===60);
+   await customWarehouse(60,80,[30,40]);
+   await drawnAs('كبّر مبنى المستودع إلى ٣٥×٤٥',60,80,false);
+   await customWarehouse(60,80,[35,45]);
    const stood=await model(first.page);await write(first.page,'عدّل الأرصفة');
    await first.page.waitForFunction(()=>/على الشاشة مستودع، والتعديل المكتوب/.test(document.getElementById('guestFeedback').textContent));
    assert.equal(await model(first.page),stood,at('his warehouse stays'));

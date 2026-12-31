@@ -183,6 +183,95 @@ class Store(unittest.TestCase):
                 self.assertNotRegex(row[key], LATIN, 'plain Arabic only, no ids or codes: ' + row[key])
 
 
+def shut_office():
+    """The office with a safe that stays where it is, inside its only door."""
+    model = office(6)
+    model['meta']['acs_item_anchor'] = 'centre'
+    model['floors']['ground']['rooms'][0]['objects'] = [
+        dict(id='safe', kind='cabinet', x=5, z=5.65, w=.9, d=.5, h=1.8, locked=True)]
+    return model
+
+
+SHUT = 'FURNITURE_IN_DOOR_SWING'
+
+
+class SameChecks(Store):
+    """CLAUDE.md, «Same checks for every path»: what stops the first design stops a later one, a
+    file read again and an edit of it. A version saved before the check is told and goes on."""
+
+    def judged(self, rid):
+        review = self.ws().review(rid)
+        told = [n for n in review.get('advisories') or [] if n['code'] == SHUT]
+        return [i['code'] for i in review['issues']], told, review['can_approve']
+
+    def assert_stopped(self, rid, said):
+        codes, told, can = self.judged(rid)
+        self.assertEqual((codes, told, can), ([SHUT], [], False), said)
+
+    def assert_told(self, rid, said):
+        codes, told, can = self.judged(rid)
+        self.assertEqual((codes, len(told), can), ([], 1, True), said)
+        self.assertEqual(told[0]['severity'], 'advisory')
+        self.assertTrue(told[0]['message'].endswith('هذه ملاحظة لا تمنع الاعتماد. لتصحيحها اكتب التعديل المطلوب.'))
+
+    def quick(self, head):
+        with self.assertRaises(S.PlanNeedsRepair) as stopped:
+            S.generate_and_save(self.store, PROJECT, ACTOR, dict(command(), expected_head=head), runner=Runner(shut_office()))
+        return stopped.exception.revision_id
+
+    def design(self, head, **more):
+        cmd = command()
+        return DW.admit(self.store, PROJECT, ACTOR, {'id': DESIGN_JOB, 'expected_head': head, 'checkpoint': {}, 'resume_command': {
+            'action': 'design', 'require_match': True, 'brief': cmd['brief'], 'requirements': cmd['requirements'], **more}},
+            D.normalise_building(shut_office()))
+
+    def edit(self, head, reply=None):
+        class Edit:
+            def run(self, target, kwargs, **controls):
+                building = copy.deepcopy(reply or kwargs['building'])
+                building['floors']['ground']['rooms'][0]['windows'][0]['offset'] = 4
+                building['meta'].pop('acs_spatial_review', None)        # a reply writes its own meta
+                return building
+        with patch('acs_generation_job.default_runner', return_value=Edit()):
+            return S.chat_and_save(self.store, PROJECT, ACTOR, {
+                'action': 'chat_edit', 'job_id': CHAT_JOB, 'expected_head': head, 'confirmed': True,
+                'max_provider_calls': 3, 'notes': [{'text': 'انقل نافذة المكتب في الدور الأرضي'}]})
+
+    def test_the_first_design_and_a_later_one(self):
+        for make in (self.quick, self.design):
+            with self.subTest(make.__name__):
+                first = make(None)
+                self.assert_stopped(first, 'the first')
+                self.setUp()
+                self.assert_stopped(make(self.old_head(office(6))), 'a later one')
+                self.setUp()
+        first = self.design(None)
+        self.setUp()
+        self.assert_stopped(self.design(self.old_head(office(6)), reference_revision_id=first), 'drawn from an earlier version')
+
+    def test_an_edit_is_held_to_the_checks_of_the_version_it_changes(self):
+        self.assert_stopped(self.edit(self.design(None)), 'the reply did not drop the check')
+        self.setUp()
+        self.assert_told(self.edit(self.old_head(shut_office())), 'no new hold on an older design')
+        self.setUp()
+        self.assert_stopped(self.edit(self.old_head(office(6)), shut_office()), 'the edit itself shut the door')
+
+    def test_a_version_saved_before_the_check_is_told_and_an_approved_one_stays(self):
+        head = self.old_head(shut_office())
+        self.assert_told(head, 'saved before')
+        ws = self.ws()
+        ws.approve(head, expected_head=head, actor_label='المالك', confirmed=True, acknowledge_concept_only=True)
+        review = ws.review(head)
+        self.assertEqual((review['can_approve'], review['issues']), (True, []))
+        self.assertNotIn(SHUT, [n['code'] for n in review.get('advisories') or []], 'its approved packet is as it was')
+
+    def test_his_own_drawing_is_told(self):
+        with patch('acs_plan_sources.read_source', return_value=(SOURCE_ROW, b'synthetic-preview')):
+            rid = S.generate_and_save(self.store, PROJECT, ACTOR, dict(
+                command(), source_id=SOURCE, source_mode='preserve', building_type='office'), runner=Runner(shut_office()))
+        self.assert_told(rid, 'read from his file')
+
+
 class EveryPath(Store):
     """D1-63: the same plan gets the same repair on every path."""
 
@@ -311,6 +400,39 @@ class Reimport(REIMPORT.Base):
             again = self.reimport(confirmed=True, expected_head=v1, later_edits=[])
             self.assertEqual((again.get('unchanged'), len(self.ws().history())), (True, 1),
                              'repaired, the same file repeats the head: nothing is saved')
+
+
+    def test_a_design_read_again_keeps_the_checks_of_its_first_version(self):
+        """Its files are the same: the check that stopped them first stops them again, and one its
+        first version was saved before is told again."""
+        design = shut_office()
+        cmd = command()
+        row = {'id': REIMPORT.JOB, 'project_id': PROJECT, 'created_by': ACTOR, 'state': 'SUCCEEDED', 'expected_head': None,
+               'resume_command': {'action': 'design', 'require_match': True, 'brief': cmd['brief'],
+                                  'requirements': cmd['requirements']},
+               'checkpoint': {'kind': 'designer', 'session_id': REIMPORT.SID}, 'created_at': '2026-12-17T02:25:00+00:00'}
+        for old in (False, True):
+            if old:
+                self.setUp()
+                ws = self.ws()
+                saved = ws.propose(D.normalise_building(copy.deepcopy(design)), brief=cmd['brief'],
+                                   requirements=cmd['requirements'], expected_head=None, note='نسخة سابقة')
+                self.store.save_revision(PROJECT, actor_id=ACTOR, revision=saved, expected_head=None)
+                first = saved.id
+            else:
+                first = DW.admit(self.store, PROJECT, ACTOR, copy.deepcopy(row), D.normalise_building(copy.deepcopy(design)))
+            self.store.jobs.rows[REIMPORT.JOB] = dict(copy.deepcopy(row), revision_id=first)
+            self.keep(json.dumps(design, ensure_ascii=False).encode('utf-8'))
+            ws = self.ws()
+            changed = ws.get(first).model
+            changed['floors']['ground']['rooms'][0]['objects'] = []
+            edit = ws.propose(changed, brief=cmd['brief'], requirements=cmd['requirements'], expected_head=first, note='تعديل')
+            self.store.save_revision(PROJECT, actor_id=ACTOR, revision=edit, expected_head=first)
+            later = [e['revision_id'] for e in self.reimport(preview=True)['reimport']['later_edits']]
+            again = self.reimport(confirmed=True, expected_head=edit.id, later_edits=later)['head']
+            review = self.ws().review(again)
+            stops, told = ([x['code'] for x in review.get(k) or [] if x['code'] == SHUT] for k in ('issues', 'advisories'))
+            self.assertEqual((stops, told), ([], [SHUT]) if old else ([SHUT], []), 'saved before' if old else 'stopped first')
 
 
 class Rounds(unittest.TestCase):

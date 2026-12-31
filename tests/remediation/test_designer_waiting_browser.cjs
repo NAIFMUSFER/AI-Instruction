@@ -35,8 +35,19 @@ async function designer(op){
 }
 const isWorkspace=(request,action)=>request.url().endsWith('/workspace')&&request.method()==='POST'&&request.postDataJSON()?.action===action;
 const statusHas=(page,text,timeout=30000)=>page.waitForFunction(t=>document.querySelector('#cwStatus')?.textContent.includes(t),text,{timeout});
-// The stand-in's design differs from this description in one thing, so the page says where to read it.
-const SAVED='حُفظ المخطط نسخةً جديدة. فيه فرق واحد عن وصفك كما قرأناه';
+// The two requested storeys plus an unrequested annex produce one measured
+// difference, and the match with his description stays unproved: both are told, and wait for his word.
+const SAVED='حُفظ المخطط نسخةً جديدة. فيه فرق واحد عن وصفك كما قرأناه: اقرأه في «اعتماد المخطط»، ثم اعتمده كما هو أو اطلب إصلاحه.';
+async function savedDraft(page){
+ await statusHas(page,SAVED,60000);
+ assert.ok((await page.locator('#cwStatus').textContent()).includes('هذه نسخة مسودة. لم نتأكد من مطابقة كل تفاصيل وصفك للمخطط.'));
+ assert.match(await page.locator('#cwApprovalNote').textContent(),/مطابقة وصفك كاملًا لم تثبت/);
+ assert.equal(await page.locator('#cwGraderAckRow').isVisible(),true);
+ assert.equal(await page.locator('#cwDifferencesTitle').textContent(),'فرق واحد بين وصفك والتصميم');
+ assert.deepEqual(await page.locator('#cwDifferences .cw-diff-said').allTextContents(),
+  ['كتبتَ: «فيلا سكنية من دورين على أرض ٢٠×٣٠ م». فهمنا: دوران. في التصميم: دوران وملحق علوي.']);
+ assert.equal(await page.locator('#cwApprove').isDisabled(),true);
+}
 const phaseIs=(page,phase)=>page.waitForFunction(p=>document.querySelector('#cwJobProgress')?.dataset.phase===p,phase,{timeout:30000});
 
 async function device(browser,options){
@@ -148,7 +159,7 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await designer('finish');
   // Both devices poll automatically. The desktop can finish first and
   // hide its refresh button before the phone has observed completion.
-  await Promise.all([page,other].map(devicePage=>statusHas(devicePage,SAVED,60000)));
+  await Promise.all([page,other].map(savedDraft));
   assert.equal(await other.locator('#designWorkspace').evaluate(n=>n.classList.contains('cw-job-running')),false);
   await other.locator('#cwNewProject').click();
   await other.waitForFunction(()=>!document.querySelector('#cwNewProjectForm button[type=submit]').disabled);
@@ -176,7 +187,7 @@ const inView=(page,selector)=>page.locator(selector).evaluate(n=>{const r=n.getB
   await statusHas(other,'نتحقق من حالة التصميم تلقائيًا');
   await other.waitForFunction(()=>['UNDERSTANDING','LAYOUT','REVIEW'].includes(document.querySelector('#cwJobProgress')?.dataset.phase),null,{timeout:30000});
   await designer('finish');
-  await statusHas(other,SAVED,60000);
+  await savedDraft(other);
   assert.equal(starts,1,'one start only: the lost answer is followed, not sent again');
   assert.deepEqual([...phone.errors,...desk.errors],[]);
   await phone.context.close();await desk.context.close();

@@ -625,7 +625,9 @@ def serialise_ifc(exchange, generated_at=None, extension=None):
     app = f.add("IFCAPPLICATION", "%s,'%s','ACS BIM Exporter','ACS-BIM'"
                 % (org, SPEC["version"]))
     # الطابع الزمني في المالك ثابت عمداً: الجسم يجب أن يبقى متطابقاً بايتاً ببايت
-    owner = f.add("IFCOWNERHISTORY", "%s,%s,$,.ADDED.,$,$,$,0" % (pao, app))
+    # IFC4 IfcOwnerHistory.CorrectChangeAction. We have no modification
+    # history, so omit the optional action along with LastModifiedDate.
+    owner = f.add("IFCOWNERHISTORY", "%s,%s,$,$,$,$,$,0" % (pao, app))
 
     dim = f.add("IFCDIMENSIONALEXPONENTS", "0,0,0,0,0,0,0")
     u_len = f.add("IFCSIUNIT", "*,.LENGTHUNIT.,$,.METRE.")

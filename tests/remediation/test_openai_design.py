@@ -717,5 +717,126 @@ class Design(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.api.sent, [])
 
 
+class TextDesignReview(unittest.TestCase):
+    """Run the normal text reply decoder and persist a real concept approval."""
+
+    def test_managed_entrance_and_annex_require_a_real_geometric_match(self):
+        import acs_agent_designer as designer
+        import acs_brief_judge as judge
+        text = "فيلا سكنية من دورين وملحق علوي على أرض ٢٠×٣٠ م، مجلس رجال قرب المدخل، أربع غرف نوم ومصعد."
+
+        def pending(model, words):
+            rows = designer.requirements_for(model, [], words)
+            result = judge.require_match(model, words, rows, managed=True)
+            return judge.of(result)["match"]["pending"]
+
+        villa = json.loads(fixture.VILLA)
+        self.assertFalse(pending(villa, text))
+        for other in (text.replace("دورين", "ثلاثة أدوار"), text.replace("مجلس رجال", "مطبخ"),
+                      text.replace("قرب", "يفتح على"), text.replace("المدخل", "المدخل وله شرفة")):
+            self.assertTrue(pending(villa, other), other)
+        for change in ("floor", "opening", "distance"):
+            other = json.loads(fixture.VILLA)
+            rooms = judge.indexed_rooms(other)
+            if change == "floor":
+                other["levels"][-1]["name"] = "الدور الثاني"
+            elif change == "opening":
+                hall = rooms["r4"][1]
+                hall["doors"] = [d for d in hall["doors"] if d.get("to") != "exterior"]
+            else:
+                rooms["r1"][1]["rect"][2] -= 1
+            self.assertTrue(pending(other, text), change)
+
+    def test_quoted_phrases_can_overlap_but_they_cannot_swallow_an_exclusion(self):
+        import acs_brief_judge as judge
+        for text, quotes in (
+                ("فيلا على أرض 20×30، مجلس ضيوف ومجلس", ("مجلس", "فيلا", "أرض 20×30", "مجلس ضيوف")),
+                ("فيلا على أرض 20×30 فيها مجلس ضيوف ومسبح", ("فيلا", "أرض 20×30", "مجلس ضيوف", "مسبح")),
+                ("Please design a villa with a recording studio", ("villa", "recording studio"))):
+            demands = [{"words": q, "state": "met"} for q in quotes]
+            result = judge.result(json.dumps({"demands": demands}), text, [])
+            model = judge.stamped(json.loads(fixture.VILLA), result)
+            self.assertFalse(OD.DW.brief_review_pending(model, [], text), text)
+            self.assertTrue(OD.DW.brief_review_pending(model, [], text + "، بدون مصعد"))
+            stale = judge.stamped(model, result, read=False)
+            self.assertTrue(OD.DW.brief_review_pending(stale, [], text))
+
+    def test_one_opening_cannot_prove_another_or_an_extra_request(self):
+        import acs_brief_judge as judge
+        model = json.loads(fixture.VILLA)
+        rooms = judge.indexed_rooms(model)
+        door = {"op": "connects", "ref": "r14", "other": "r15"}
+        wall = {"op": "touches", "ref": "r1", "other": "r4"}
+        kitchen = "المطبخ يفتح على غرفة الخادمة"
+        hall = "مجلس الرجال بجوار بهو المدخل"
+        self.assertTrue(judge._covered(kitchen, [door], rooms, [], set()))
+        self.assertTrue(judge._covered(hall, [wall], rooms, [], set()))
+        for words, proof in ((hall, [door]), (kitchen, [wall]), (kitchen + " وله شرفة", [door]),
+                             ("مجلس الرجال يفتح على بهو المدخل", [dict(wall, op="connects")]),
+                             ("المطبخ بجوار غرفة الخادمة ومجلس الرجال يفتح على بهو المدخل", [door, wall])):
+            self.assertFalse(judge._covered(words, proof, rooms, [], set()))
+        for key in ("typology", "interior_wall_t", "exterior_wall_t"):
+            changed = dict(model, meta=dict(model.get("meta", {}), **{key: 0.47}))
+            self.assertNotEqual(judge._basis(model, hall, []), judge._basis(changed, hall, []))
+
+    def test_unverified_full_design_is_approved_only_with_his_own_acknowledgement(self):
+        # A doubt about the match is told and asked once. It never closes approval for good (30 December 2026).
+        import tempfile
+        import acs_brief_judge as judge
+        for state in ("recovered", "unavailable", "local_failure", "omitted", "unseen", "part", "unmet", "met"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as folder:
+                db = fixture.SQLitePlanStore(Path(folder) / "plan.sqlite3")
+                db.create_project(fixture.PROJECT, owner_id=fixture.ACTOR)
+                store = fixture.SQLitePlanStoreAdapter(db)
+                words = "غرفة تسجيل صوتي بجدران عازلة وممر معلق"
+                brief = "فيلا على أرض 20×30" + ("، " + words if state != "met" else "")
+                row = {"id": fixture.JOB, "project_id": fixture.PROJECT, "created_by": fixture.ACTOR,
+                       "expected_head": None, "resume_command": {"action": "design", "brief": brief},
+                       "checkpoint": {"kind": "designer", "session_id": "oai_local"}}
+
+                def review(model, findings, again=()):
+                    if state == "unavailable":
+                        return None
+                    demands = [{"words": "فيلا على أرض 20×30", "state": "met"}]
+                    if state in ("unseen", "part", "unmet"):
+                        demands.append({"words": words, "state": state, "why": "لم يتضح هذا البند في الرسم."})
+                    return judge.result(json.dumps({"demands": demands}), brief, findings)
+
+                # A reply recovered from storage has no follow-up callbacks.
+                options = {} if state == "recovered" else {"judge": review, "correct": lambda *args: None}
+                from contextlib import nullcontext
+                check = (patch.object(judge, "indexed_rooms", side_effect=ValueError("offline"))
+                         if state == "local_failure" else nullcontext())
+                with check, patch.object(OD, "_update"), patch.object(OD, "_render", return_value={}), patch.object(OD, "_finish"):
+                    OD.deliver(store, row, json.dumps({"building": json.loads(fixture.VILLA)}), **options)
+                view = fixture.S.view(store, fixture.PROJECT, fixture.ACTOR)
+                rid = view["head"]
+                self.assertTrue(rid)
+                self.assertEqual(view["brief"], brief)
+                approval = {"action": "approve", "expected_head": rid, "confirmed": True, "acknowledge_concept_only": True}
+
+                def approve(**extra):
+                    return fixture.execute_persisted_plan_command(
+                        store, fixture.PROJECT, dict(approval, **extra), actor_id=fixture.ACTOR,
+                        verifier=fixture.S.existing_geometry_verifier)
+
+                if state == "met":
+                    self.assertIsNone(view["authority"].get("grader"))
+                    self.assertNotIn("grader_acknowledged", approve()["approval"])
+                else:
+                    self.assertEqual(view["authority"]["grader"]["why"], "brief_review")
+                    self.assertIs(view["brief_judgement"]["unproved"], True)
+                    if state in ("omitted", "local_failure", "recovered", "unavailable"):
+                        self.assertTrue(any(d["state"] == "unseen" and d["words"] == words
+                                            for d in view["brief_judgement"]["demands"]))
+                    for wrong in ({}, {"acknowledge_grader_unfinished": "yes"}):
+                        with self.assertRaises(fixture.PlanError) as refused:
+                            approve(**wrong)
+                        self.assertEqual(refused.exception.code, "GRADER_UNFINISHED_ACKNOWLEDGEMENT_REQUIRED")
+                    self.assertIsNone(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).baseline)
+                    self.assertEqual(approve(acknowledge_grader_unfinished=True)["approval"]["grader_acknowledged"], "unfinished")
+                self.assertTrue(fixture.S.workspace(store, fixture.PROJECT, fixture.ACTOR).approved(rid))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

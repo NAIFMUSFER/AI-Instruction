@@ -426,6 +426,18 @@ function renderJourney(j, dbError) {
   const nodes = [];
   const w = (j && j.writer) || {};
   if (w.message) nodes.push(notice(w.message, w.state === "active" ? "info" : "warn"));
+  const cleanup = w.cleanup;
+  if (cleanup && cleanup.state === "ok") {
+    nodes.push(el("p", "subtle", "آخر تنظيف دوري لخطوات الاستخدام قبل " + count(cleanup.minutes)
+      + " د. عدد السجلات المحذوفة " + count(cleanup.expired) + "."));
+  } else if (cleanup && cleanup.state === "limit") {
+    nodes.push(notice("بلغ التنظيف الدوري حد الدفعات. عدد السجلات المحذوفة " + count(cleanup.expired)
+      + ". ستُفحص السجلات المتبقية في الدورة التالية.", "warn"));
+  } else if (cleanup && cleanup.state === "error") {
+    nodes.push(notice("تعذّر إتمام التنظيف الدوري. تحقّق من اتصال قاعدة البيانات وإعداد مفتاح الكتابة.", "warn"));
+  } else if (cleanup && cleanup.state === "off") {
+    nodes.push(notice("التنظيف الدوري متوقف لعدم اكتمال إعدادات كتابة الرحلة.", "warn"));
+  }
   if (w.sql) {
     nodes.push(el("p", "subtle", "شغّل هذا السطر في محرر SQL في Supabase ثم حدّث الصفحة (فيه بصمة المفتاح لا المفتاح):"));
     nodes.push(sqlBlock(w.sql));
@@ -459,7 +471,7 @@ function renderJourney(j, dbError) {
         : el("p", "subtle", "لا إخفاقات في هذه المدة."));
     }
   }
-  nodes.push(el("p", "subtle", "معرّفات عشوائية يحفظها المتصفح 30 يومًا، لا أسماء ولا أوصاف؛ تُحذف الخطوات بعد 180 يومًا، ولا تُرسل من متصفح يطلب عدم التتبع ولا من متصفح آلي."));
+  nodes.push(el("p", "subtle", "يحفظ المتصفح المعرّف العشوائي 30 يومًا. لا تتضمن الأحداث الأسماء أو الأوصاف. تُحذف الأحداث التي تجاوز عمرها 180 يومًا على دفعات عند تسجيل الأحداث وكل ساعة أثناء تشغيل الخادم وضبط الكتابة. قد يتأخر الحذف عند التعطل أو تراكم السجلات. لا تُرسل الخطوات من متصفح يطلب عدم التتبع أو من متصفح آلي."));
   fill("journey", ...nodes);
 }
 
@@ -521,6 +533,8 @@ function renderSpend(x, dbError) {
 }
 
 function renderSettings(s) {
+  const limits = s.server_limits || {};
+  const scan = {format_only: "فحص بنية الملف فقط", required: "الفحص الخاص إلزامي", unavailable: "الرفع موقوف حتى ضبط الفاحص"};
   const d = s.designer || {}, p = s.photoreal || {};
   fill("settings",
     el("h3", null, "المصمم الذكي"),
@@ -541,6 +555,13 @@ function renderSettings(s) {
       ["فيديو لكل حساب يوميًا", count(p.videos_per_account_daily)],
       ["السقف اليومي", dollars(p.daily_cap_usd)],
     ]),
+    el("h3", null, "إعدادات الخادم"),
+    stats([
+      ["سقف الطلبات اليومي في التطبيق", count(limits.daily_requests)],
+      ["إرسال تصاميم مكتبة المراجع", limits.library_references == null ? "غير معلوم" : yes(limits.library_references)],
+      ["سياسة فحص المخططات", scan[limits.plan_scan] || "غير معلومة"],
+    ]),
+    el("p", "subtle", "قد يفرض العداد المشترك سقفًا أقل. تعرض هذه القيم الإعدادات فقط، ويحتاج توفر الفاحص إلى اختبار رفع."),
     el("h3", null, "هذه الصفحة"),
     stats([
       ["مفتاح Admin مضبوط", yes(s.admin_key_set)],

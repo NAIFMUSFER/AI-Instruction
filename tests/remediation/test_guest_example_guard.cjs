@@ -8,6 +8,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const guestReview = require('../lib/guest_review.js');
 const { stripModuleSyntax } = require('../lib/app_source.js');
 // Run the imported review inside the same simulated DOM as the guest page.
 const source = ['brief-decisions.mjs','guest-workspace.js'].map(file =>
@@ -28,7 +29,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
     const listeners = {};
     const node = {
       id, value: '', dataset: {}, classList: { add() {}, remove() {} }, open: false, returnValue: '',
-      setAttribute() {}, before() {}, after() {}, append() {}, replaceChildren() {},
+      setAttribute() {}, removeAttribute() {}, remove() { nodes.delete(id); }, before() {}, after() {}, append() {}, replaceChildren() {},
       focus() {},
       closest(selector) { return selector.split(',').includes('#' + id) ? node : null; },
       getBoundingClientRect: () => ({ left: 0, right: 1e4, top: 0, bottom: 1e4 }),
@@ -86,7 +87,7 @@ async function guest({ recovery, scope = 'acs_guest_project_v2', projectId = nul
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
   // What a refused change is answered with (review 2026-12-29); the buttons themselves are the browser suites'.
   const ways = { ...await import('../../public/app/core/written-change.mjs'), ...await import('../../public/app/ui/guest-confirm-card.mjs') };
-  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, ...await guestReview(document), showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener() {}, ACS, ACS_AUTH: { storageScope: () => scope, guestProjectId: projectId } }, innerWidth: 1440, setTimeout, clearTimeout,
     journey: () => false, CHANGES_HERE: 'ما غيّرته هنا لم يُحفظ بعد.' });   // core/journey.mjs, an import of the module
   const ready = boot();
   release(recovery);

@@ -38,6 +38,7 @@ AUTH_UNAVAILABLE_CODE = "ACS_AUTH_UNAVAILABLE"
 REQUEST_ID_HEADER = b"x-request-id"
 _MAX_USERINFO_BYTES = 32768
 _CACHE = {}
+_SIGNED_OUT = {}  # short-lived digests, scoped to the device token presented at logout
 _CACHE_LOCK = threading.Lock()
 
 
@@ -88,10 +89,10 @@ def _timeout_s():
 
 def _cache_ttl_s():
     try:
-        value = int(_env("ACS_AUTH_CACHE_TTL_S", "30"))
+        value = int(_env("ACS_AUTH_CACHE_TTL_S", "5"))
     except ValueError:
-        value = 30
-    return min(300, max(0, value))
+        value = 5
+    return min(30, max(0, value))
 
 
 def _https_url(raw, *, allow_path=True):
@@ -205,6 +206,42 @@ async def _send_error(scope, send, status, code, message):
                 "body": _error_body(code, message, rid), "more_body": False})
 
 
+def end_local_session(token):
+    """Forget this device's verification and reject its exact token locally.
+
+    Provider logout still owns session revocation. This bounded guard covers
+    late verification replies and does not store or invalidate other devices.
+    """
+    key = hashlib.sha256(token.encode("utf-8")).digest()
+    expires, _ = token_times(token)
+    now = time.monotonic()
+    ttl = min(3600, max(30, expires - time.time())) if expires else 300
+    with _CACHE_LOCK:
+        _CACHE.pop(key, None)
+        if len(_SIGNED_OUT) >= 1024:
+            for old in [k for k, until in _SIGNED_OUT.items() if until <= now]:
+                del _SIGNED_OUT[old]
+            if len(_SIGNED_OUT) >= 1024:
+                _SIGNED_OUT.pop(next(iter(_SIGNED_OUT)))
+        _SIGNED_OUT[key] = now + ttl
+
+
+def signed_out(token):
+    key = hashlib.sha256(token.encode("utf-8")).digest()
+    with _CACHE_LOCK:
+        if _SIGNED_OUT.get(key, 0) > time.monotonic():
+            return True
+        _SIGNED_OUT.pop(key, None)
+        return False
+
+
+def forget_subject(subject):
+    """After account changes, require fresh verification on every device."""
+    with _CACHE_LOCK:
+        for key in [k for k, (_, actor) in _CACHE.items() if actor == subject]:
+            del _CACHE[key]
+
+
 def _cached_subject(token):
     ttl = _cache_ttl_s()
     if ttl <= 0:
@@ -222,11 +259,18 @@ def _cached_subject(token):
 
 def _cache_subject(token, subject):
     ttl = _cache_ttl_s()
-    if ttl <= 0:
-        return
+    expires, _ = token_times(token)
+    if expires:
+        ttl = min(ttl, expires - time.time())
     key = hashlib.sha256(token.encode("utf-8")).digest()
     now = time.monotonic()
     with _CACHE_LOCK:
+        # A successful logout while the provider was answering wins, even
+        # when verification caching is disabled.
+        if _SIGNED_OUT.get(key, 0) > now:
+            raise AuthRejected()
+        if ttl <= 0:
+            return
         if len(_CACHE) >= 1024:
             expired = [k for k, v in _CACHE.items() if v[0] <= now]
             for k in expired[:512]:
@@ -291,13 +335,22 @@ def _verify_oidc_userinfo(token):
 
 
 async def _verify(token, mode, scope=None):
-    cached = _cached_subject(token)
-    if cached:
-        return cached
+    if signed_out(token):
+        raise AuthRejected()
+    # Never reuse ordinary workspace verification for the owner's panel.
+    if not (scope or {}).get("path", "").startswith("/admin/"):
+        cached = _cached_subject(token)
+        if cached:
+            return cached
     if mode == "test":
         subject = _verify_test_token(token)
     elif mode == "oidc":
-        subject = await ADMISSION.run(scope or {}, _verify_oidc_userinfo, token)
+        try:
+            subject = await ADMISSION.run(scope or {}, _verify_oidc_userinfo, token)
+        except AuthRejected:
+            with _CACHE_LOCK:
+                _CACHE.pop(hashlib.sha256(token.encode("utf-8")).digest(), None)
+            raise
     else:
         raise AuthUnavailable()
     _cache_subject(token, subject)

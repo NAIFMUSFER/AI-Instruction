@@ -10,7 +10,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from tools.pillow_scope import eligible
+from tools.pillow_scope import eligible, reviewed_locks
 
 WORKFLOWS = ROOT / ".github" / "workflows"
 AUDIT = yaml.safe_load((WORKFLOWS / "ci.yml").read_text())["jobs"]["dependency-audit"]
@@ -23,7 +23,7 @@ CVE = "CVE-2026-137940"
 class ImageScope(unittest.TestCase):
     def setUp(self):
         self.item = dict(id="GHSA-rr9w-vmjp-9cg9", aliases=[CVE], fixed_in=[], withdrawn=None)
-        self.release = dict(info=dict(version="13.0.0"), vulnerabilities=[self.item])
+        self.release = dict(info=dict(name="pillow", version="13.0.0"), vulnerabilities=[self.item])
 
     def test_only_the_reviewed_pin_until_expiry(self):
         self.assertTrue(eligible(NOW, PIN, self.release))
@@ -33,10 +33,28 @@ class ImageScope(unittest.TestCase):
         self.assertFalse(eligible(expiry, PIN, self.release))
 
     def test_new_release_or_advisory_change_disables_exception(self):
-        self.assertFalse(eligible(NOW, PIN, dict(self.release, info=dict(version="13.1.0"))))
+        for name, version in (("pillow", "13.1.0"), ("other", "13.0.0")):
+            self.assertFalse(eligible(NOW, PIN, dict(self.release, info=dict(name=name, version=version))))
         for changes in (dict(fixed_in=["13.1.0"]), dict(aliases=[]), dict(id="other"), dict(withdrawn="today")):
             release = dict(self.release, vulnerabilities=[dict(self.item, **changes)])
             self.assertFalse(eligible(NOW, PIN, release))
+
+    def test_incomplete_or_conflicting_advisories_keep_the_full_scan(self):
+        for items in (None, [], [None], [{}], [dict(self.item, aliases=CVE)], [self.item, self.item],
+                      [dict(self.item, id="other", fixed_in=["13.1.0"]), self.item],
+                      [{k: v for k, v in self.item.items() if k != "withdrawn"}]):
+            self.assertFalse(eligible(NOW, PIN, dict(self.release, vulnerabilities=items)))
+
+    def test_both_lock_copies_and_direct_dependency_must_agree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("requirements.in", "requirements.txt", "requirements.lock"):
+                (root / name).write_text(PIN)
+            self.assertTrue(eligible(NOW, reviewed_locks(root), self.release))
+            for name in ("requirements.in", "requirements.txt", "requirements.lock"):
+                (root / name).write_text("pillow==13.1.0")
+                self.assertFalse(eligible(NOW, reviewed_locks(root), self.release))
+                (root / name).write_text(PIN)
 
     def test_only_successful_image_job_can_supply_evidence(self):
         self.assertEqual(AUDIT["needs"], "docker-build")

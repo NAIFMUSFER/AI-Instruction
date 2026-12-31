@@ -123,3 +123,6 @@ echo "▶ verifying the inline import-map CSP hash (page ≡ sidecar ≡ netlify
 python3 tools/check_csp_hash.py || exit 1
 
 echo "✓ build verification complete"
+
+# Only the designated staging branch receives an offline guest shell.
+python3 tools/isolate-preview.py || exit 1

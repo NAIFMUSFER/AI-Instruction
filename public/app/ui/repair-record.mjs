@@ -75,7 +75,9 @@ export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل �
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
-  return ['قرأ الذكاء الاصطناعي وصفك كاملًا وقارنه بالتصميم: '+n('met')+' من '+list.length+' موجودة كما طلبت.',
+  const intro=judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
+    'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
+  return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
     missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
 }
 
@@ -104,7 +106,7 @@ export function fillRequest(anchor,judged){
     return li;
   };
   const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
-  lead.textContent=requestLead({demands:list,stale:judged.stale});
+  lead.textContent=requestLead({demands:list,stale:judged.stale,unproved:judged.unproved});
   open.replaceChildren(...of('unmet','part','recheck','unseen').map(item));
   fold.hidden=!met.length;
   fold.children[0].textContent='الموجود في التصميم ('+met.length+')';

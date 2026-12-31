@@ -277,6 +277,38 @@ class PublicProbe(unittest.TestCase):
 
 
 @unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "GNU date on Ubuntu")
+class ScheduleInterval(unittest.TestCase):
+    def run_step(self, value, status=0):
+        workflow = (ROOT / ".github/workflows/uptime-alert.yml").read_text(encoding="utf-8")
+        script = workflow.split("id: cadence", 1)[1].split("run: |", 1)[1].split("\n      - name:", 1)[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            gh = Path(tmp, "gh")
+            gh.write_text('#!/bin/bash\nprintf "%s" "$*" > request\nprintf "%s" "$STAMP"\nexit "$RC"\n')
+            gh.chmod(0o700)
+            summary = Path(tmp, "summary")
+            result = subprocess.run(["bash", "-ec", textwrap.dedent(script)], cwd=tmp, check=True,
+                                    capture_output=True, text=True, timeout=20,
+                                    env=dict(PATH=tmp + ":" + os.environ["PATH"], HOME=tmp, STAMP=value,
+                                             RC=str(status), GH_REPO="o/r", GITHUB_STEP_SUMMARY=str(summary)))
+            self.assertIn("?event=schedule&status=success&per_page=1", Path(tmp, "request").read_text())
+            return result.stdout + result.stderr + summary.read_text()
+
+    def test_measure_a_gap_without_opening_an_outage_issue(self):
+        for minutes in (10, 30, 270):
+            stamp = datetime.fromtimestamp(time.time() - minutes * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            result = self.run_step(stamp)
+            self.assertIn(str(minutes) + " minutes", result)
+            self.assertEqual("::warning::Monitoring gap" in result, minutes >= 30)
+
+    def test_unavailable_history_is_unknown_and_does_not_leak_a_response(self):
+        for value, status in (("", 0), ("PRIVATE\n::error::PRIVATE", 0),
+                              ("2026-99-99T00:00:00Z", 0), ("2026-12-01T00:00:00Z", 1)):
+            result = self.run_step(value, status)
+            self.assertIn("::warning::Scheduled check interval unknown", result)
+            self.assertNotIn("PRIVATE", result)
+
+
+@unittest.skipUnless(sys.platform.startswith("linux") and shutil.which("bash"), "GNU date on Ubuntu")
 class IssueStep(unittest.TestCase):
     """The workflow's own issue step with a stand-in ``gh``: an open issue does not silence what lasts."""
 

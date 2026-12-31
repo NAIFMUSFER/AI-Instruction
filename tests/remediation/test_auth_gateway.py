@@ -190,7 +190,7 @@ class AuthGatewayTests(unittest.TestCase):
     def test_the_api_names_every_allowed_origin_as_official_for_sign_in(self):
         src = (Path(__file__).resolve().parents[2] / 'acs_understand_api.py').read_text(encoding='utf-8')
         self.assertIn('AUTH_GATEWAY.set_official_origins(_origins)', src)
-        self.assertLess(src.index('_origins = [o.strip()'), src.index('AUTH_GATEWAY.set_official_origins(_origins)'))
+        self.assertLess(src.index('_origins = _cors_origins()'), src.index('AUTH_GATEWAY.set_official_origins(_origins)'))
 
     def test_default_email_callback_is_the_exact_production_root(self):
         # The owner's domain is the site's primary address.
@@ -1027,6 +1027,28 @@ class SignupLimitTests(unittest.TestCase):
         for n in range(8):
             self.assertNotEqual(self._signup('weak%d@example.test' % n, reply=weak)[0], 429)
         self.assertEqual(self._signup('good@example.test')[0], 200)
+
+    def test_leaked_password_refusal_uses_a_local_message_and_never_echoes_details(self):
+        weak = {'error_code': 'weak_password', 'msg': 'private detail', 'weak_password':
+                {'reasons': ['length', 'pwned'], 'message': 'another private detail'}}
+        status, code, sent, body = self._signup('p@example.test', reply=(422, weak))
+        self.assertEqual((status, code, sent), (422, 'weak_password', 1))
+        self.assertIn('تسريب سابق', body['error']['message'])
+        self.assertNotIn('private', json.dumps(body))
+        for detail in (None, 'pwned', {}, {'reasons': 'pwned'}, {'reasons': ['length']}):
+            with self.subTest(detail=detail):
+                _, body = G._safe_auth_error(422, dict(weak, weak_password=detail))
+                self.assertNotIn('تسريب', body['error']['message'])
+                self.assertIn('8 أحرف', body['error']['message'])
+        # A successful login may include the provider's optional advisory.
+        self.assertEqual(G._session_result(200, dict(SESSION, weak_password=weak['weak_password'])),
+                         (200, SESSION))
+
+    def test_additional_identity_check_is_not_reported_as_a_bad_password(self):
+        status, body = G._safe_auth_error(403, {"error_code": "insufficient_aal", "msg": "private"})
+        self.assertEqual(status, 403)
+        self.assertIn("تحققًا إضافيًا", body["error"]["message"])
+        self.assertNotIn("private", json.dumps(body))
 
     def test_the_day_has_a_ceiling_for_all_and_the_owner_hears_of_it(self):
         with patch.dict('os.environ', {'ACS_SIGNUPS_DAY': '3'}):

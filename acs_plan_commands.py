@@ -210,8 +210,9 @@ def _semantic_diff(workspace: PlanLockWorkspace, reference_revision_id: str,
 
 
 def _grader(workspace: PlanLockWorkspace, revision_id: str) -> dict | None:
-    from acs_designer_workspace import grader_state
-    return grader_state(workspace.get(revision_id).model)
+    from acs_designer_workspace import approval_verdict
+    revision = workspace.get(revision_id)
+    return approval_verdict(revision.model, revision.brief, json.loads(revision.requirements_json))
 
 
 def _view_result(workspace: PlanLockWorkspace, action: str, revision_id: str,
@@ -402,7 +403,9 @@ def execute_plan_command(workspace: PlanLockWorkspace, command: dict, *,
         # Review 2026-12-01 (#2): the independent grader's verdict is read here,
         # by the server, whatever the page sent.
         from acs_designer_workspace import grader_acknowledged
-        grader = grader_acknowledged(workspace.get(expected).model, command)
+        revision = workspace.get(expected)
+        grader = grader_acknowledged(revision.model, command, revision.brief,
+                                     json.loads(revision.requirements_json))
         receipt = workspace.approve(
             expected, expected_head=expected, actor_label=actor,
             confirmed=command.get("confirmed"),

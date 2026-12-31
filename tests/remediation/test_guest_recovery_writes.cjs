@@ -4,6 +4,7 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
+const guestReview = require('../lib/guest_review.js');
 const { stripModuleSyntax } = require('../lib/app_source.js');
 // Run the imported review inside the same simulated DOM as the guest page.
 const source = ['brief-decisions.mjs','guest-workspace.js'].map(file =>
@@ -22,7 +23,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
       value: '', append() {}, replaceChildren() {}, dataset: {}, classList: { add() {}, remove() {} },
       // Safari on an iPhone or iPad says it opens rel="ar" links (Apple's AR Quick Look).
       relList: { supports: rel => device.ar && rel === 'ar' },
-      setAttribute() {}, closest() { return null; }, before() {}, after() {}, focus() {},
+      setAttribute() {}, removeAttribute() {}, remove() { nodes.delete(id); }, closest() { return null; }, before() {}, after() {}, focus() {},
       addEventListener(name, fn) { listeners[name] = fn; },
       dispatch(name, event) { listeners[name]?.(event); },
       click() { this.dispatch('click'); },
@@ -32,6 +33,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   }
   const document = {
     readyState: 'loading',
+    createTreeWalker: () => ({ nextNode: () => null }), // No text nodes in this DOM.
     body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); }, prepend(banner) { nodes.set(banner.id, banner); } },
     // Each created element is its own node (the guest card and building fields are created too).
     createElement: () => element('created-' + nodes.size),
@@ -65,7 +67,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   const { decide, reviewBrief, splitDecisions } = await import('../../public/app/core/brief-decisions.mjs');
   // What a refused change is answered with (review 2026-12-29); the buttons themselves are the browser suites'.
   const ways = { ...await import('../../public/app/core/written-change.mjs'), ...await import('../../public/app/ui/guest-confirm-card.mjs') };
-  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
+  vm.runInNewContext(source, { document, CHANGE_SCOPE: '', ...ways, ...await guestReview(document), showSteps() {}, installBackStep() {}, installConfirmCard: () => ({ hide() {}, edit() {}, confirm() {}, ask() {}, askConflict() {}, open: false }), carryGuestBrief, returnGuestBrief, decide, reviewBrief, splitDecisions, window: { history: {state:null}, addEventListener: (name, callback) => events.set(name, callback), ACS, ACS_AUTH: { storageScope: () => scope } }, navigator: device, innerWidth: 1440, setTimeout, clearTimeout, journey: () => false, OTHER_BUILDING, closedRequest, closedMessage, CHANGES_HERE: '' });
   const ready = boot();
   if (interact) ACS.guestWorkspace.sample('warehouse');
   release(recovery);
@@ -104,6 +106,20 @@ function verifyWarehouseSelection() {
     ACS.guestWorkspace.sample('residential');
     element('genText').click();
     assert.equal(ACS.guestAutosaveReady, false, 'a subsequent edit cannot rearm autosave');
+  }
+  // A recovered west-core draft and the sample use different edit flows.
+  // Switching between them must not re-enable writes after a failed read.
+  {
+    const { ACS, element } = await guest({ ok: false, code: 'STORAGE_UNAVAILABLE' }, false);
+    const { apartmentFromBrief } = await import('../../public/app/core/local-apartment.mjs');
+    const draft = apartmentFromBrief(fs.readFileSync('tests/fixtures/briefs/west-core-apartment-ar.txt', 'utf8'));
+    assert.equal(draft.meta.acs_apartment.variant, 'west_core');
+    ACS.setModel(draft);
+    assert.equal(element('guestReviseExisting').textContent, 'تعديل الوصف');
+    assert.equal(ACS.guestAutosaveReady, false);
+    ACS.guestWorkspace.sample('residential');
+    assert.equal(element('guestReviseExisting').textContent, 'تعديل التصميم الحالي');
+    assert.equal(ACS.guestAutosaveReady, false);
   }
   // A click or rejected build must not relabel the existing sample as generated.
   const studio = await guest({ ok: false, code: 'NO_RECORDS' }, false, 'acs_guest_apartment_20x25_v2');

@@ -101,4 +101,22 @@ check('the "not saved" figure names the unsigned workspace steps in it', () => {
   assert.equal(plain, 'منذ آخر تشغيل للخادم: حُفظت 5 خطوة، ولم تُحفظ 1.');
 });
 
+check('the retention notice distinguishes the threshold from deletion time', () => {
+  const lines = render({ since: SINCE, excluded: 1, windows, writer: {} });
+  const note = lines.find(t => t.includes('180 يومًا'));
+  assert.ok(note && note.includes('دفعات') && note.includes('قد يتأخر'), note);
+});
+
+check('maintenance has its own result and older reports need no such field', () => {
+  const lines = state => render({ writer: { cleanup: { state, expired: 3, minutes: 7 } } }).join(' ');
+  assert.match(lines('ok'), /قبل 7 د.*السجلات المحذوفة 3/);
+  assert.match(lines('limit'), /حد الدفعات.*الدورة التالية/);
+  assert.match(lines('error'), /تعذّر إتمام التنظيف الدوري/);
+  assert.match(lines('off'), /متوقف/);
+  for (const state of ['idle', 'unknown', 'off', 'error', 'limit']) {
+    assert.ok(!lines(state).includes('آخر تنظيف دوري'));
+  }
+  assert.ok(!render({ writer: {} }).join(' ').includes('آخر تنظيف دوري'));
+});
+
 console.log(`ADMIN JOURNEY LINE: ${passed} passed, 0 failed`);

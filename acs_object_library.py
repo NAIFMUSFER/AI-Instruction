@@ -187,6 +187,14 @@ def obj_kind(o):
     return _kind_of(str(o.get("kind") or o.get("name") or "").strip().lower())
 
 
+def arabic_name(o, unknown="قطعة أثاث"):
+    """What a message calls a piece: its own Arabic name, else the library's one word for its kind."""
+    said = next((str(o[k]).strip() for k in ("label", "name") if _ARABIC.search(str(o.get(k) or ""))), "")
+    kind = obj_kind(o)
+    return said[:60] or next((word for table in (OBJ_AR, LIBRARY_WORDS) for k in (kind, str(kind).split("_")[0])
+                              for word, of in table.items() if of == k and _ARABIC.search(word) and " " not in word), unknown)
+
+
 def obj_material(o, kind):
     """The material an element is drawn in: the one its design states, else its kind's, else
     grey. Twin of objMaterial in public/app/core/object-kinds.mjs."""

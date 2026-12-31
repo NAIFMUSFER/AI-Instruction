@@ -206,6 +206,67 @@ def _refuse_dwg(media, name, raw):
         raise U.UploadRejected("DWG_NOT_SUPPORTED", DXF.DWG_MESSAGE, "dwg upload")
 
 
+def scan_mode():
+    """Report configuration only. Never disclose a socket path or promise health."""
+    import os
+    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "").strip()
+    # A setting saved blank, or as «false», is one nobody turned on: it must not refuse every upload.
+    if not path and os.environ.get("ACS_PLAN_SCAN_REQUIRED", "0").strip().lower() in ("", "0", "false", "no", "off"):
+        return "format_only"
+    return "required" if path.startswith("/") else "unavailable"
+
+
+def scan_private(raw):
+    """Fail closed when scanning is enabled. No files, names or public endpoints.
+    Called on worker threads/processes only. Keep one deadline for the whole scan.
+    """
+    import os
+    import socket
+    import struct
+    import time
+
+    path = os.environ.get("ACS_PLAN_SCAN_SOCKET", "").strip()
+    if scan_mode() == "format_only":
+        return
+    unavailable = PlanError("PLAN_SOURCE_UNAVAILABLE", "تعذّر فحص الملف الآن. حاول مرة أخرى بعد قليل.")
+    if not path.startswith("/") or not hasattr(socket, "AF_UNIX"):
+        raise unavailable
+    deadline = time.monotonic() + 4
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError
+        return seconds
+
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as conn:
+            conn.settimeout(remaining())
+            conn.connect(path)
+            conn.settimeout(remaining())
+            conn.sendall(b"zINSTREAM\0")
+            for pos in range(0, len(raw), 65536):
+                chunk = raw[pos:pos + 65536]
+                conn.settimeout(remaining())
+                conn.sendall(struct.pack("!I", len(chunk)) + chunk)
+            conn.settimeout(remaining())
+            conn.sendall(b"\0" * 4)
+            reply = bytearray()
+            while b"\0" not in reply and len(reply) < 1024:
+                conn.settimeout(remaining())
+                chunk = conn.recv(1024 - len(reply))
+                if not chunk:
+                    break
+                reply.extend(chunk)
+    except (OSError, ValueError):
+        raise unavailable from None
+    if reply == b"stream: OK\0":
+        return
+    if reply.startswith(b"stream: ") and reply.endswith(b" FOUND\0"):
+        raise PlanError("INVALID_PLAN_SOURCE", "لم يجتز الملف فحص السلامة. استخدم نسخة سليمة من المصدر.")
+    raise unavailable
+
+
 def validate_upload(command):
     """CPU worker: inspect real bytes, bound decoding and strip image metadata."""
     import acs_upload_security as U
@@ -215,6 +276,7 @@ def validate_upload(command):
             raise PlanError("INVALID_PLAN_SOURCE", "طلب الرفع غير صالح.")
         source_id = identity(command.get("source_id"))
         raw = decode(command.get("data_base64"), MAX_FILE)
+        scan_private(raw)
         name = _name(command.get("name"))
         media = command.get("media_type")
         page = command.get("page", 1)
@@ -233,7 +295,9 @@ def validate_upload(command):
             pages = checked["pages"]
             if type(page) is not int or not 1 <= page <= pages:
                 raise PlanError("INVALID_PLAN_SOURCE", "اختر صفحة موجودة في ملف PDF.")
-            preview = U.validate_image(decode(command.get("preview_base64"), MAX_PREVIEW), "image/jpeg",
+            preview_bytes = decode(command.get("preview_base64"), MAX_PREVIEW)
+            scan_private(preview_bytes)
+            preview = U.validate_image(preview_bytes, "image/jpeg",
                                        max_side=U.VISION_MAX_SIDE)
         elif media in {"image/png", "image/jpeg", "image/webp"}:
             if page != 1 or command.get("preview_base64"):
@@ -270,6 +334,7 @@ def inspect_upload(command):
         if not isinstance(command, dict) or set(command) - allowed or command.get("action") != "inspect":
             raise PlanError("INVALID_PLAN_SOURCE", "طلب فحص الملف غير صالح.")
         raw = decode(command.get("data_base64"), MAX_FILE)
+        scan_private(raw)
         name, media = _name(command.get("name")), command.get("media_type")
         _refuse_dwg(media, name, raw)
         if media != "image/vnd.dxf":
@@ -356,6 +421,9 @@ def save_source(store, project_id, actor_id, checked):
     if _upload_day_reached(store, actor_id):
         raise PlanError("PLAN_SOURCE_DAILY_LIMIT", "بلغت حد اليوم لرفع المخططات (100 ملف في 24 ساعة). يمكنك الرفع مجددًا غدًا.")
     row = dict(checked["row"], project_id=identity(project_id), created_by=identity(actor_id))
+    # Check the final transformed pair before writing either object.
+    scan_private(checked["original"])
+    scan_private(checked["preview"])
     # One stored copy per identical file in a project (every page of a PDF, a
     # file saved twice); each page keeps its own preview.
     object_request(store, "POST", project_id, content_id(row["sha256"]), "original", checked["original"], row["media_type"])
@@ -380,6 +448,7 @@ def read_source(store, project_id, source_id, part="original"):
     expected = row["sha256" if part == "original" else "preview_sha256"]
     if sha(raw) != expected:
         raise PlanError("INVALID_PLAN_SOURCE", "بصمة الملف لا تطابق النسخة المحفوظة.")
+    scan_private(raw)
     return row, raw
 
 

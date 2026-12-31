@@ -107,8 +107,10 @@ CHECK_FILES = (
     "acs_storey_geometry.py",
     # The roof a plan does not draw, as the approved files give it.
     "acs_roof.py",
+    # What a piece is and how high it stands: the drawing kit marks what is in a door's way.
+    "acs_object_library.py",
     # The words and numbers told with the brief, and the pack the review picks for a type, which it reads.
-    "acs_design_rules.py", "acs_type_review.py",
+    "acs_design_rules.py", "acs_type_review.py", "acs_spatial_intent.py", "acs_service_path.py",
 )
 # Data a check module reads beside it, mounted with the modules: acs_brief_check reads
 # the everyday room words, counts and capacity words from acs_room_words.json (G-33);
@@ -357,10 +359,13 @@ Add this folder to sys.path, then import the module that fits the building:
 | (shared) | acs_room_shape | module docstring (bays and chamfers: their fields and clear sizes) | check_room(room, wall_t), bounds(room), area_parts(room, t): acs_validate's helper |
 | (shared) | acs_programs | module docstring (building types and their words, read from acs_programs.json beside it) | program(type_id): acs_residential_access's helper |
 | (shared) | acs_design_rules | text(brief, chosen) | the "What ACS measures" lines sent with the brief: the role words and numbers the review reads for this kind of building |
+| (shared) | acs_service_path | connected(model, rooms, brief) | Check a continuous service strip between two door thresholds. |
+| (shared) | acs_spatial_intent | evaluate(model, brief) | Verify requested spatial connections and privacy on real rooms, openings and separate buildings before delivery. |
 | (shared) | acs_type_review | - | which pack reviews a building type: acs_design_rules's helper |
 | (shared) | acs_api_errors | module docstring | ar_count(n, one, two, few, many): the Arabic count helper the checks use |
 | (shared) | acs_storey_geometry | module docstring (how each door opens, the levels of slabs, walls and roofs, the openings of a slab) | what ACS's drawings and 3D read |
 | (shared) | acs_roof | module docstring (the roof of a plan that draws none) | what ACS's drawings and 3D read |
+| (shared) | acs_object_library | module docstring (the kinds of pieces and their usual sizes) | what ACS's drawings and 3D read |
 
 Read a module's docstrings before using it: signatures and options vary. A
 blocking finding is a defect to fix in building.json, not to explain away.
@@ -431,6 +436,13 @@ script that builds building.json, report.md, program.json, checks.json alike).
    reduce a stated size silently. A curved or angled shape the brief asks for
    («مجلس بواجهة نصف دائرية», «جدار مائل») is drawn as a rectangle at its stated
    size: invent no other shape, and ACS tells the owner.
+   First group rooms by the building they serve. Detach only where the brief
+   or drawing calls for it. Privacy, a separate entrance or a list item alone
+   does not imply a separate building. Align rect edges into one envelope and
+   roof per building. Trace internal doors from its shared entry to each room
+   and its WC. Respect explicit outdoor access, privacy and required exits.
+   Link detached buildings by outdoor paths and size each by programme within
+   site limits. The full-width rule below applies only to a single building.
    Size the footprint the same way every time. When neither the brief nor the
    owner's drawing states the building's size, it is the whole buildable
    width and the whole depth from the front setback line back to the rear
@@ -858,7 +870,10 @@ RUBRIC = """# ACS design rubric (each criterion passes or fails on its own)
    pass-through; the master bedroom has an en-suite and another bathroom serves
    the other bedrooms. acs_dwelling_zoning.check(building, brief) returns no
    blocking finding.
-13. The footprint is sized by the rule of step 4: where neither the brief nor
+13. The footprint is sized by the rule of step 4: verify the grouping the brief
+   or drawing requires, continuous envelopes and roofs, interior door routes
+   to dependent rooms and WCs, requested outdoor access and paths between
+   detached buildings. For one building, where neither the brief nor
    the owner's drawing states the building's size, it spans the whole
    buildable width and the whole depth from the front setback line to the
    rear yard the brief asks for (a yard asked without a size as deep as the
@@ -1170,8 +1185,8 @@ def _plan_block(plan, paths):
 
 
 def _task(brief, plan=None, paths=(), references=None, doubts=None, chosen=None):
-    """``references``: the library's reference designs (acs_design_library.designer_block),
-    sent only while ACS_DESIGN_REFERENCES is "1"; without them the task is unchanged.
+    """``references``: the matched parts of the Saudi comparison library or None.
+    The design route supplies no complete example or drawings from another owner.
     ``doubts``: what ACS's reader doubted in a description the owner starts on as written.
     ``chosen``: the building type he picked on the page (building_type), or None."""
     import acs_design_rules

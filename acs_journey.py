@@ -69,6 +69,9 @@ RECORD_RPC = "acs_journey_record"
 MIGRATION = "supabase/migrations/20261208120000_acs_journey_events.sql"
 UNKNOWN_CODE = "UNKNOWN"
 WRITE_TIMEOUT_S = 4.0
+CLEANUP_INTERVAL_S = 3600
+CLEANUP_BATCH = 64         # SQL acs_journey_record calls acs_journey_expire(64)
+CLEANUP_MAX_BATCHES = 16  # cap each run at 1,024 removals per server
 _CODE = re.compile(r"^[A-Z][A-Z0-9_]{1,63}$")
 
 # Same gate, same client identity as sign-in, its own budget: a page sends at
@@ -190,6 +193,10 @@ def configured():
 
 def supabase_writer(anon, account, events):
     """Calls public.acs_journey_record; the number of rows stored."""
+    return _record(anon, account, events)["stored"]
+
+
+def _record(anon, account, events):
     key = write_key()
     base, publishable = _store_target()
     if key is None or base is None:
@@ -210,8 +217,8 @@ def supabase_writer(anon, account, events):
         doc = json.loads(raw.decode("utf-8")) if raw else None
     except (ValueError, UnicodeDecodeError):
         doc = None
-    if 200 <= status < 300 and isinstance(doc, dict) and isinstance(doc.get("stored"), int):
-        return doc["stored"]
+    if 200 <= status < 300 and isinstance(doc, dict) and type(doc.get("stored")) is int:
+        return doc
     marker = doc.get("message") if isinstance(doc, dict) else None
     code = doc.get("code") if isinstance(doc, dict) else None
     if status == 404 or code == "PGRST202":
@@ -224,6 +231,58 @@ def supabase_writer(anon, account, events):
 # ── what this process saw (the admin page) ──────────────────────────────────
 _LOCK = threading.Lock()
 _STATUS = {"state": "idle", "since": None, "stored": 0, "dropped": 0, "unsigned": 0}
+
+
+_CLEANUP = {"state": "idle", "attempted": None, "expired": 0}
+
+
+def cleanup_status():
+    with _LOCK:
+        out = dict(_CLEANUP)
+    stamp = out.pop("attempted")
+    out["minutes"] = None if stamp is None else int(max(0, time.monotonic() - stamp) // 60)
+    return out
+
+
+async def cleanup_once():
+    """Expire old steps without a visit or a fabricated user. No service key.
+
+    The existing RPC verifies the same writer key before each bounded batch,
+    skips locked rows, then returns without inserting when p_anon is null.
+    Never count maintenance as a real visit or a successful event write.
+    """
+    removed = 0
+    state = "off"
+    try:
+        if configured():
+            for _ in range(CLEANUP_MAX_BATCHES):
+                doc = await asyncio.to_thread(_record, None, None, [])
+                expired = doc.get("expired")
+                if doc["stored"] != 0 or type(expired) is not int or not 0 <= expired <= CLEANUP_BATCH:
+                    raise WriteError("JOURNEY_UNAVAILABLE")
+                removed += expired
+                if expired < CLEANUP_BATCH:
+                    state = "ok"
+                    break
+            else:
+                state = "limit"
+    except Exception:
+        # A bad response or outage must not stop the next cycle. Never log
+        # provider errors, keys, request bodies or identifiers.
+        state = "error"
+    with _LOCK:
+        previous = _CLEANUP["state"]
+        _CLEANUP.update(state=state, expired=removed, attempted=time.monotonic())
+    if state != previous and state in ("error", "off", "limit"):
+        import acs_logging as LOGGING
+        LOGGING.LOG.warn("journey_cleanup_" + state)
+
+
+async def cleanup_loop():
+    """One cycle at startup and then hourly, independent of client traffic."""
+    while True:
+        await cleanup_once()
+        await asyncio.sleep(CLEANUP_INTERVAL_S)
 
 
 def _note_unsigned(count):
@@ -261,6 +320,7 @@ def status():
 def reset_status():
     with _LOCK:
         _STATUS.update(state="idle", since=None, stored=0, dropped=0, unsigned=0)
+        _CLEANUP.update(state="idle", attempted=None, expired=0)
 
 
 async def handle(scope, receive, *, allowed_origins=(), writer=None):

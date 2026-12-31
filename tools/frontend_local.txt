@@ -5,6 +5,7 @@ core/apartment-door-pairs.mjs
 core/context-details.mjs
 generated/object-library.mjs
 core/object-kinds.mjs
+core/warehouse-zones.mjs
 core/viewer.js
 core/standards.js
 core/roof.mjs

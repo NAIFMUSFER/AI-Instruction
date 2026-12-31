@@ -78,6 +78,17 @@ async function measure(browser, entrySource) {
         ok: document.getElementById(panelId).contains(document.activeElement),
         actual: document.activeElement.id,
       }), [ns, panelId]));
+      // These four generated panels are named non-modal dialogs. The HTML
+      // aside element cannot take role=dialog, even when its focus is correct.
+      if (['pbr', 'render', 'bim', 'docs'].includes(ns)) {
+        rows.push(await page.evaluate(([ns, id]) => {
+          const panel = document.getElementById(id);
+          return { check: ns + ' uses a named dialog on a compatible element',
+            ok: panel.localName === 'div' && panel.getAttribute('role') === 'dialog'
+              && !!panel.getAttribute('aria-label')?.trim(),
+            actual: panel.localName };
+        }, [ns, panelId]));
+      }
       if (ns === 'archdetail') rows.push(...await page.evaluate(() => {
         const panel = document.getElementById('adPanel');
         const fields = ['adDetail', 'adFacade', 'adContext', 'adStaging', 'adCamera'];
