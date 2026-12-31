@@ -615,6 +615,7 @@ _ENDS = r"(?=[^\S\n]*(?:$|[^\w\s]|\n|(?:الحين|هالحين|الان|حال�
 # («المسبح ما يلزمنا له تدفئة» refuses the heating)
 _AFTER = re.compile(r"(?<!\w)(?:" + BC.NOT_NEEDED + r"|ما\s?(?:بي|ي|ب|بت)?لزم(?:نا|ني)" + _ENDS + "|" + _any(SPEC["refusals"]["after"]) + r")(?!\w)")     # «المسبح ما له داعي»
 _NO_NEED, _NO_NEED_ENDS = re.compile(r"(?<!\w)ما\s?(?:بي|ي|ب|بت)?لزم(?:نا|ني)\s*$"), re.compile(_ENDS)
+_ANOTHER_BETWEEN = re.compile(r"[،,.؛:\n]|(?<!\w)و(?!لا(?!\w))\w")      # «بدنا مصعد، القبو ما بيلزمنا»
 _NO = (re.compile(r"(?:^|(?<=\s))(?:" + BC.NEGATION + r"|دون|غير)(?!\w)"), _AFTER,
        re.compile(r"(?<!\w)" + _any(SPEC["refusals"]["before"]).replace(" ", r"\s") + r"(?!\w)"))
 _LIMITS = (re.compile(BC._LAND_TOP), re.compile(BC._LAND_LOW), BC._GROUND_AFTER,
@@ -779,7 +780,7 @@ def _next_side(text, fact):
         wide = [("عرض" in x.group(0), values) for x, values in ((one, said_[0][2]), (two, side[2]))]
         before = him[max(0, a - 90):a + one.start()]
         land = max((x.end() for x in _HIS_LAND.finditer(before)), default=-1)
-        if {w for w, _ in wide} == {True, False} and all(fact["w" if w else "d"] in values for w, values in wide) \
+        if {w for w, _ in wide} == {True, False} and all(fact["w" if w else "d"] == max(values) for w, values in wide) \
                 and land > max((x.end() for x in _NOT_THE_LAND.finditer(before)), default=-1):
             return low + him[b:side[1]]
     return None
@@ -1127,19 +1128,25 @@ def _given_up(low, thing, sure=False):
     return False
 
 
+def _of_another(low, thing, a, b):
+    """«بدنا مصعد، القبو ما بيلزمنا»: the words at ``a`` refuse what stands beside them."""
+    return bool(_NO_NEED.fullmatch(low[a:b]) and _ANOTHER_BETWEEN.search(low, thing.end(), a))
+
+
 def _refuses(low, thing):
     """Do his words rule something out, and when they name the ``thing`` itself, that one, without a doubt?
     «لا تخلون المسبح مكشوف»، «ما نبي المسبح كبير» and «القبو بدون مواقف» rule out no pool and no basement."""
     if not thing:
         return bool(refusals(low) or _GIVEN_UP.search(low) or _DONT.search(low))
-    if _given_up(low, thing, True) or any(not _SOMEWHERE.match(low, m.end()) for m in _AFTER.finditer(low, thing.end())):
+    if _given_up(low, thing, True) or any(
+            not _SOMEWHERE.match(low, m.end()) and not _of_another(low, thing, *m.span()) for m in _AFTER.finditer(low, thing.end())):
         return True
     known = low[max(0, thing.start() - 3):thing.start()].endswith("ال") or thing.group(0).startswith("ال")      # «المسبح», the one he has spoken of
     for a, b in [*refusals(low), *(m.span() for m in _DONT.finditer(low))]:
         verb = _DO_NOT.match(low, a) or _DONT.match(low, a)
         end = max(verb.end() if verb else b, thing.end())
         if a > thing.start():
-            if not _LACKING.match(low, a) and not _SOMEWHERE.match(low, b):
+            if not _LACKING.match(low, a) and not _SOMEWHERE.match(low, b) and not _of_another(low, thing, a, b):
                 return True                                # not «القبو بدون مواقف», nor «المصعد ما نبيه جنب الغرفة»
         elif not known and a < thing.start() or _THAT_IS_ALL.match(low, end) or _AFTER.match(low, _SPACE.match(low, end).end()):
             return True

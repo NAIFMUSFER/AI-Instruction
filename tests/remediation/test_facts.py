@@ -1347,7 +1347,7 @@ class NeedlessQuestions(unittest.TestCase):
                    ("أرضي عرضها ١٠ متر وعرض الشارع ١٥", one("عرضها ١٠ متر", 10, 15)), ("الأرض عرضها ١٠ وعرضها من ورا ١٢", one("عرضها ١٠", 10, 12)),
                    ("الأرض عرضها ١٠ متر وطولها ٢٥", one("عرضها ١٠ متر", 25, 10)), ("المسبح عرضه ٤ وطوله ٨", one("عرضه ٤", 4, 8)),
                    ("الأرض ٦٠٠ متر والمجلس عرضه ٥ وطوله ٨", one("عرضه ٥", 5, 8)), ("أرض الجيران عرضها ١٥ وطولها ٢٥", one("عرضها ١٥", 15, 25)),
-                   ("الأرض عرضها ١٥ وطولها ٢٥ أو ٣٠ ما أدري", one("عرضها ١٥", 15, 25)), ("الأرض عرضها ١٥ وطولها ٢٥ من جهة", one("عرضها ١٥", 15, 25))], "ask")
+                   ("الأرض عرضها ١٥ وطولها ٢٥ أو ٣٠ ما أدري", one("عرضها ١٥", 15, 25)), ("الأرض عرضها ١٥ وطولها ٢٥ من جهة", one("عرضها ١٥", 15, 25)), ("الأرض عرضها ١٥ وطولها ٢٥ ونص", one("عرضها ١٥", 15, 25))], "ask")
 
     def test_not_now_and_never(self):
         lift = lambda quote, **more: fact("element", quote, role="lift", when="later", **more)
@@ -1408,7 +1408,7 @@ class NeedlessQuestions(unittest.TestCase):
 
     def test_words_that_refuse_another_thing(self):
         pool, lift = (lambda quote, state, role=role: fact("element", quote, role=role, state=state) for role in ("pool", "lift"))
-        self.told([(t, pool(t, "ruled_out")) for t in ("المسبح ما يلزمنا له تدفئة",)] + [(t, lift(t, "ruled_out")) for t in ("المصعد ما يلزمنا سريع",)]
+        self.told([(t, pool(t, "ruled_out")) for t in ("المسبح ما يلزمنا له تدفئة",)] + [(t, lift(t, "ruled_out")) for t in ("المصعد ما يلزمنا سريع", "مصعد، القبو ما بيلزمنا", "مصعد وقبو ما بيلزمنا")]
                   + [("الكافتيريا مو ضرورية أبداً", fact("rooms", "الكافتيريا مو ضرورية أبداً", role="cafeteria", value=1, when="optional"))], "ask")
         self.told([("بدنا مسبح ما بيلزمنا قبو", pool("بدنا مسبح", "asked")), ("المسبح ما بيلزمنا هلق", pool("المسبح ما بيلزمنا هلق", "asked") | {"when": "later"}),
                    ("ما نبي مصعد الحين ولا مسبح", lift("ما نبي مصعد الحين", "asked") | {"when": "later"})], "read")
