@@ -416,8 +416,8 @@ def said(text):
 def _whole(low, a, b):
     """Whole words: only a joined «و/ب/ل/ال» of his may stand before, and nothing after: «3 غرف» does
     not stand in «13 غرف», nor «حمام» in «حمامين»."""
-    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a)) or low[a].isdigit() and bool(_JOINED.search(low, 0, a))
-    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()) or low[b].isdigit() and bool(_WHERE.search(low, 0, b)))
+    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a)) or low[a].isdigit() and bool(_JOINED.search(low, max(0, a - 3), a))
+    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()) or low[b].isdigit() and bool(_WHERE.search(low, max(0, b - 5), b)))
 
 
 # «وفوق٤ غرف»: the number is written onto the word before it. «٣٠٠م٢ غرف» counts no two rooms, and «مواقف2» loses its number
@@ -611,7 +611,9 @@ def _list_marks(low):
 
 
 # ── his refusals ─────────────────────────────────────────────────────────────
-_AFTER = re.compile(r"(?<!\w)(?:" + BC.NOT_NEEDED + r"|ما\s?(?:بي|ي|ب|بت)?لزم(?:نا|ني)(?!\s+[يت]كون)|" + _any(SPEC["refusals"]["after"]) + r")(?!\w)")     # «المسبح ما له داعي»
+_ENDS = r"(?=[^\S\n]*(?:$|[^\w\s]|\n|(?:الحين|هالحين|الان|حاليا|دلوقتي?|هلا|هلق|ابدا?|خالص|نهائيا?|بالمره|كلش|اطلاقا|صراحه|بالبيت|بالفيلا)(?!\w)))"
+# («المسبح ما يلزمنا له تدفئة» refuses the heating)
+_AFTER = re.compile(r"(?<!\w)(?:" + BC.NOT_NEEDED + r"|ما\s?(?:بي|ي|ب|بت)?لزم(?:نا|ني)" + _ENDS + "|" + _any(SPEC["refusals"]["after"]) + r")(?!\w)")     # «المسبح ما له داعي»
 _NO = (re.compile(r"(?:^|(?<=\s))(?:" + BC.NEGATION + r"|دون|غير)(?!\w)"), _AFTER,
        re.compile(r"(?<!\w)" + _any(SPEC["refusals"]["before"]).replace(" ", r"\s") + r"(?!\w)"))
 _LIMITS = (re.compile(BC._LAND_TOP), re.compile(BC._LAND_LOW), BC._GROUND_AFTER,
@@ -1018,7 +1020,7 @@ def g4(text, fact):
     thing = own and own.search(low)                        # «مصعد بدون غرفة ماكينة» does not refuse the lift
     if fact.get("role") == "separate_entrance" and not refused(fact) and _NO_OTHER_DOOR.search(low):
         return True                                        # «ما نبي باب غير باب الشارع»
-    others = _ANOTHER_DOOR.sub(lambda m: m.group(0).replace("غير", "عن  "), low) if fact.get("role") == "separate_entrance" else low
+    others = _ANOTHER_DOOR.sub(lambda m: m.group(0).replace("غير", "عن "), low) if fact.get("role") == "separate_entrance" else low
     if refused(fact):
         if others != low and not refusals(others):
             return True                                    # «مدخل العيادة غير مدخل السكن» refuses no door
@@ -1048,7 +1050,7 @@ def g4(text, fact):
 
 _ANOTHER_DOOR = re.compile(r"(?<!\w)[وبل]?(?:(?:ال)?(?:مدخل|باب|بوابه)\s+(?:ال|لل)\w+|(?:مدخل|باب|بوابت)(?:ه|ها|هم|نا))\s+(?:يكون\s+)?غير\s+(?:عن\s+)?" + _DOORS.pattern.replace("(?P<name>", "(?:"))
 _NO_OTHER_DOOR = re.compile(r"(?<!\w)(?:ما|لا|مو|بدون)\s[^،,.\n]*(?:باب|مدخل)\s+غير(?!\w)")
-_NOT_A_MUST = re.compile(r"(?<!\w)(?:غير|مو|مب|مش|موب|مهو|ليس|ليست)\s+(?:ضروري|لازم|شرط|مهم)(?:ه|ين)?(?!\w)")
+_NOT_A_MUST = re.compile(r"(?<!\w)(?:غير|مو|مب|مش|موب|مهو|ليس|ليست)\s+(?:ضروري|لازم|شرط|مهم)(?:ه|ين)?(?!\w)(?!\s+(?:ابدا?|خالص|نهائيا?|بالمره|كلش|اطلاقا|[يت]كون|[يت]بقي|كبير|صغير|فيها?|لها?)(?!\w))")
 _BUT_WANTS_ONE = re.compile(r"[^\n.]{0,40}?(?<!\w)و(?:ن|ا)?ب[يغ]\w*\s+(?:واحد|وحده|(?:نركب|نضيف|نسوي|نحط|نبني)(?:ه|ها)?(?!\w)(?=\s*(?:$|[^\w\s]|واحد|وحده)))")
 _ITS_NAME = re.compile(r"\s*\w+")
 
@@ -1056,6 +1058,8 @@ _ITS_NAME = re.compile(r"\s*\w+")
 def _refused_beside(text, fact):
     """Does a word that rules it out stand right before his quote, or right after it, wherever he writes it?"""
     low, spots = said(text).low, places(text, fact["quote"])
+    if fact.get("role") == "separate_entrance":            # «ما نبي مدخل الضيوف غير مدخل العائلة» is no «nothing but»
+        low = _ANOTHER_DOOR.sub(lambda m: m.group(0).replace("غير", "عن "), low)
 
     def ruled(a, b):
         for x, y in refusals(low):
@@ -1133,7 +1137,8 @@ _WITHOUT = re.compile(r"(?P<before>\s*\w+(?: \w+)*?) و?(?:بدون|دون|بل�
 _A_SPACE = re.compile(r"(?<!\w)(?:و|ال|ب)*(?:مساحه|مساحات|منطقه|مكان|ركن|قاعه)(?!\w)")      # what an open room may be called
 _NOT_NOW = re.compile(r"(?<!\w)(?:الحين|هالحين|ذلحين|الان|حاليا|دلوقتي?|هلا|هلق|بعدين|لاحقا|مستقبلا)(?!\w)"
                       r"|(?<!\w)[وف]?(?:اترك|خل)\w*\s+(?:له\s+|لها\s+)?مكان(?:ه|ها)?(?:\s+(?:فاضي|محجوز|يمكن|احتياط)\w*|\s*(?:[،,.؛\n]|$))")
-_NEVER = re.compile(r"(?<!\w)(?:الحين|هالحين|ذلحين|الان|حاليا|دلوقتي?|هلا|هلق)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
+_NOW = r"(?:الحين|هالحين|ذلحين|الان|حاليا|دلوقتي?|هلا|هلق)"
+_NEVER = re.compile(r"(?<!\w)(?:لا\s+" + _NOW + r"\s+ولا(?!\w)|" + _NOW + r"\s+ولا\s+(?:بعد|عقب|لاحقا|قدام|مستقبلا|(?:في|ب)\s?المستقبل))")      # «لا الحين ولا بعدين»
 
 
 def _none_here(fact, low):
@@ -1191,6 +1196,13 @@ def _his_storeys(text, found):
     return tuple("storey:%d" % (int(s[7:]) - 1) if s.startswith("storey:") and s != "storey:0" else s for s in found)
 
 
+# «بيت دورين، الأرضي لنا والثاني ...»: the count of all of them, said before the ground one and joined to nothing under it
+_COUNT_OF_THEM = re.compile(r"(?<!\w)\w{0,2}(?:دورين|دوران|طابقين|طابقان|ادوار|طوابق)(?!\w)"
+                            r"(?P<between>(?:(?!(?<!\w)و?(?:فوق|تحت|غير|مع|علي|زياده|عدا|بالاضافه)(?:ه|ها|هم)?(?!\w))(?s:.)){0,300}?)(?<!\w)\w{0,3}ارضي(?!\w)")
+_COUNT_OVER = re.compile(r"(?<!\w)[وي]?(?:فوق|علي|علو)\w{0,2}\s+(?:\w+\s+)?(?:دورين|دوران|طابقين|طابقان|\w+\s+(?:ادوار|طوابق))(?!\w)")
+_AND_GROUND = re.compile(r"(?<!\w)و(?:ال)?(?:(?:دور|طابق)\s+(?:ال)?)?ارضي$")
+
+
 @functools.lru_cache(maxsize=512)
 def _from_one(low):
     """«فيلا دورين، الدور الأول مجلس والدور الثاني 4 غرف نوم»: with no ground storey named, and as many
@@ -1199,7 +1211,8 @@ def _from_one(low):
     if BC._levels_said(low) != {max(named, default=0)}:
         return False
     if re.search(r"(?<!\w)\w{0,3}ارضي(?!\w)", low):       # «دورين، الأرضي لنا والثاني نأجره»: no third storey stands there
-        return max(named) > 1 and 1 not in named
+        m = _COUNT_OF_THEM.search(low)                     # «الأرضي محلات وفوقه دورين»: they stand over it
+        return max(named) > 1 and 1 not in named and bool(m) and not _COUNT_OVER.search(low) and not (_AND_GROUND.search(m.group(0)) and not _STOREYS.search(m.group("between")))
     return bool(_STOREY_SAID.search(low))
 
 
@@ -1678,7 +1691,7 @@ def _word_at(low, at):
 def _part(him, a, b, at):
     """(his words from ``a`` to ``b``, or of long ones the part that holds the place ``at``; where they end). A
     word that a quote begins or ends inside («البيت» of the quote «بيت») is left whole to the quote."""
-    a, b = _word_at(him.low, a)[1], max(_word_at(him.low, b)[0], at + 1)
+    a, b = a if him.low[a:a + 1].isdigit() else _word_at(him.low, a)[1], max(_word_at(him.low, b)[0], at + 1)     # «وفوق٤» of the quote «وفوق»
     x, y = him.span(a, b)
     if y - x > QUOTE and him.where[at] - x > QUOTE // 3:
         x = him.text.rfind(" ", x, him.where[at] - QUOTE // 3) + 1 or x

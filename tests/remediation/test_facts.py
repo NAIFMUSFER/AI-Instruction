@@ -1386,6 +1386,29 @@ class NeedlessQuestions(unittest.TestCase):
         self.told([(text, rooms("storey:0")), ("ثلاث أدوار، الأرضي محلات والأول مكاتب والثاني أربع غرف", rooms("storey:1")),
                    ("الأرضي لنا والثاني أربع غرف", rooms("storey:1"))], "ask")
 
+    def test_two_storeys_over_the_ground_one_are_counted_from_it(self):
+        beds = lambda scope: fact("rooms", "أربع غرف نوم", role="bedroom", value=4, scope=scope, scope_quote="الدور الثاني")
+        for start in ("الدور الأرضي محلات وفوقه دورين سكن،", "عمارة دورين فوق الأرضي،", "عمارة دورين غير الأرضي،", "بيت أرضي وفوقه دورين،", "البيت أرضي ونبي نزيد عليه دورين،",
+                      "الدور الأرضي معرض يعلوه طابقان،", "عمارة دورين والأرضي مواقف،"):
+            text = start + " الدور الثاني أربع غرف نوم"
+            self.told([(text, beds("storey:2"))], "read")
+            self.told([(text, beds("storey:1"))], "ask")
+
+    def test_a_number_nobody_read_is_never_lost_at_the_word_it_is_written_onto(self):
+        F.check("نبي بيت دورين، غرف النوم فوق٤", F.parse(raw([fact("rooms", "غرف النوم فوق", role="bedroom")], "villa", "بيت", [])), None)       # no crash
+        for text in ("بيت تحت مجلس وفوق٤ غرف ومطبخ", "بيت تحت مجلس وفوق٤ ومطبخ"):
+            reading = read(text, fact("rooms", "مجلس", role="majlis", scope="storey:0", scope_quote="تحت"), fact("rooms", "ومطبخ", role="kitchen", scope="storey:1", scope_quote="وفوق"))
+            self.assertTrue(any("٤" in x["quote"] for x in reading["mentioned"]) or any(line["state"] == "ask" for line in reading["lines"]), text)
+
+    def test_words_that_refuse_another_thing(self):
+        pool, lift = (lambda quote, state, role=role: fact("element", quote, role=role, state=state) for role in ("pool", "lift"))
+        self.told([(t, pool(t, "ruled_out")) for t in ("المسبح ما يلزمنا له تدفئة",)] + [(t, lift(t, "ruled_out")) for t in ("المصعد ما يلزمنا سريع",)]
+                  + [("الكافتيريا مو ضرورية أبداً", fact("rooms", "الكافتيريا مو ضرورية أبداً", role="cafeteria", value=1, when="optional"))], "ask")
+        self.told([("بدنا مسبح ما بيلزمنا قبو", pool("بدنا مسبح", "asked")), ("المسبح ما بيلزمنا هلق", pool("المسبح ما بيلزمنا هلق", "asked") | {"when": "later"}),
+                   ("ما نبي مصعد الحين ولا مسبح", lift("ما نبي مصعد الحين", "asked") | {"when": "later"})], "read")
+        door = "مدخل الضيوف غير مدخل العائلة"
+        self.told([(no + " " + door + "، مدخل واحد يكفي", fact("element", door, role="separate_entrance", only="الضيوف")) for no in ("ما نبي", "ما نحتاج", "ما بدنا", "بدون", "بلاش")], "ask")
+
     def test_the_land_he_moves_to(self):
         self.told([("بنقل الورشة لأرض سبعمية متر على شارعين", fact("plot", "لأرض سبعمية متر", area=700))], "read")
         self.told([("المبنى لأرض ٧٠٠ متر", fact("building", "لأرض ٧٠٠ متر", area=700, what="footprint"))], "ask")
