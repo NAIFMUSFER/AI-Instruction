@@ -138,6 +138,8 @@ def _fact(item):
     known = _one_of(item.get("kind"), KINDS)
     if known and item["kind"] != "setback" and _one_of(item.get("side"), _NEAR) and _NEAR[item["side"]].search(said(_words(item.get("quote"))).low):
         item = {**item, "side": None}                      # «رصيفين من الخلف»: no compass side, and his quote keeps the words
+    if known and item["kind"] == "entrance" and item.get("side") is None and item.get("value") == _doors_of(said(_words(item.get("quote"))).low) != None:
+        item = {**item, "value": None}                     # «المداخل اثنين»: _door takes the number from his words
     fact, bad = {"kind": item["kind"] if known else "unclear", "quote": _words(item.get("quote"))}, not known
     for name, value in item.items() if known else ():
         value = None if name in fact or value is None else _field(fact["kind"], name, value)
@@ -147,8 +149,8 @@ def _fact(item):
             fact[name] = value
     if fact.get("scope") == "building" and "scope_quote" not in fact or (fact["kind"], fact.get("scope")) in _NO_SCOPE:
         fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}
-    if fact["kind"] == "entrance" and fact.get("role") == "guest" and "side" not in fact and _ALONE_OF.search(said(fact["quote"]).low):
-        fact.update(kind="element", role="separate_entrance")   # «مدخل الضيوف لحاله»
+    if fact["kind"] == "entrance" and "side" not in fact and not bad:
+        fact = _door(fact)
     if "name" in fact and not places(fact["quote"], fact["name"]) and _of_his_words(fact["name"], fact["quote"]):
         fact["name"] = re.sub(r"(?s)^(.{1,40})(?!\w).*", r"\1", _FILLER.sub("", fact["quote"])).strip()[:40]   # «فرن» for «فيها فرنين»: his own words name it
     if not fact["quote"]:
@@ -165,8 +167,72 @@ _NEAR = {side: re.compile(r"(?<!\w)(?:" + words + r")(?!\w)") for side, words in
     ("front", r"[وب]?(?:ال)?(?:امامي|اماميه)|(?:من|في)\s+(?:ال)?امام|[وفب]?قدام"),
     ("back", r"[وب]?(?:ال)?(?:خلف|خلفي|خلفيه)|[وفب]?ورا"),
     ("sides", r"[وب]?(?:ال)?(?:جانبين|جانبي|جانبيه|جوانب)"), ("all", r"(?:كل|جميع)\s+(?:الجهات|الجوانب)"))}
-_ALONE_OF = re.compile(r"(?<!\w)(?:ال)?(?:منفصل|مستقل|خاص|لحال)(?:ه|هم|ها)?(?!\w)")
 _NO_SCOPE = {("height", "floor"), ("coverage", "storey:0")}     # the height of every storey, the share of the land under the ground one
+
+
+def _door(fact):
+    """A door without a compass side: somebody's own («باب للموظفين»، «مدخل الضيوف لحاله»), a number of doors
+    («المداخل اثنين»), one for later or of each flat, or else his whole words as a wish («المدخل على شارع ١٥»).
+    Where they do say a side, or refuse the door, or give no such number, the fact has lost it."""
+    low, more = said(fact["quote"]).low, {k: v for k, v in fact.items() if k not in ("kind", "role")}
+    his, doors = _DOORS.search(low), _doors_of(low)
+    if _SIDES.search(low) or his and _no_door(low, his) or fact.get("value") not in (None, doors, None if doors else 1):
+        return fact
+    if not his and numbers(low):
+        return fact                                        # «المكتب ٤ في ٥» is no door
+    if doors:
+        more["value"] = doors
+    if his and _own_door(low, fact, doors) and not any(v not in (1.0, doors) for _, _, values in numbers(low) for v in values):
+        return {**more, "kind": "element", "role": "separate_entrance"}
+    if his and more.keys() & {"value", "when", "scope", "bound"}:
+        a, b = said(fact["quote"]).span(his.start("name"), his.end("name"))
+        return {**more, "kind": "element", "role": "other", "name": fact["quote"][a:b] if doors or len(fact["quote"]) > 40 else fact["quote"]}
+    return {"kind": "wish", "quote": fact["quote"]}
+
+
+_SIDES = re.compile("|".join(r"(?<!\w)\w{0,3}" + word for word in BC._SIDE_KEY) + r"|(?<!\w)(?:north|south|east|west|(?:ال)?قبل(?:ه|ي)|(?:ال)?بحري)")
+_DOORS = re.compile(r"(?<!\w)[وبل]?(?P<name>(?:ال)?(?:مدخل|مداخل|باب|ابواب|بوابه|بوابات|مدخلين|بابين|بوابتين)(?:ه|ها|هم|هن|نا)?)(?!\w)")
+_MANY_DOORS = re.compile(r"\s+(?:مداخل|ابواب|بوابات)(?!\w)")
+_DOORS_ARE = re.compile(r"(?:مداخل|ابواب|بوابات)(?:ها|هم|نا)?\s*(?:عددها\s*)?[:=]?\s*$")
+_TWO_DOORS = re.compile(r"(?<!\w)[وبل]?(?:ال)?(?:مدخلين|بابين|بوابتين)(?!\w)")
+_ALONE_WORD = r"(?:ال)?(?:منفصل|مستقل|خاص|لحال|لوحد)(?:ا|ه|هم|ها|ين)?(?!\w)"
+_INSIDE = re.compile(r"(?<!\w)(?:ال)?(?:داخلي\w?|داخل|جوا|جوه)(?!\w)")
+_ONE_DOOR = re.compile(r"(?<!\w)(?:نفس\w{0,2}|(?:ال)?مشترك\w{0,2}|(?:ال)?موحد|سوا|مع بعض|واحده?)(?!\w)")
+_SOMEBODY = (r"(?:و|ال|لل|ل)*(?:ضيوف|ضيف|رجال|رجاجيل|حريم|نسا|نسوان|سيدات|عائل|عايل|عوائل|عوايل|اهل|عيال|خدم|خادم|شغال|عمال|عامل|موظف|ستاف|زوار|زبون|زبا[ئي]ن|عملا|"
+             r"مرضي|مريض|مراجع|طلاب|طالب|معلم|مدرسين|مدرسات|سكان|نزلا|مستاجر|سواق|مصلين|مصليات|امام|خطيب|اطبا|دكاتر|مندوب|جمهور|بضاع|بضا[ئي]ع|توريد|شاحن|سيار|اسعاف|طوارئ|طواري|خدمه|خدمات)")
+_HIS_DOOR = re.compile(_DOORS.pattern + r"\s+(?:(?:" + _SOMEBODY + r"\w*|يكون|تكون|له|لها|لهم|صغير\w?|كبير\w?|ثاني\w?|خارجي\w?)\s+){0,2}" + _ALONE_WORD)
+_DOOR_FOR = re.compile(_DOORS.pattern + r"\s+(?:(?:صغير|كبير|ثاني|خلفي|جانبي|خارجي|واسع|عريض|اخر|اضافي)\w?\s+)?(?P<who>" + _SOMEBODY + r"\w*)")
+_THEY_HAVE = re.compile(r"(?P<who>" + _SOMEBODY + r"\w*)\s+(?:يكون\s+)?(?:ل(?:ه|ها|هم)\s+)ب?" + _DOORS.pattern.replace("(?P<name>", "(?:"))
+_ITS_DOOR = re.compile(r"(?<!\w)(?:و|ف)?(?:ل\w+|كل \w+)\s+ب?(?:مدخل|باب|بوابت)(?:ه|ها|هم)(?!\w)")      # «وللعيادة مدخلها»، «كل واحد بمدخله»
+_NOT_HERE = re.compile(r"(?<!\w)[وف]?(?:ما|لا|مو|مب|مش|محد|ما(?:له|لها|لهم|ن?بي|يب|ي?حتاج)\w*|بدون|بلا|بلاش|دون|ممنوع|no|not|without)(?!\w)")
+_LACKS = re.compile(r"(?<!\w)(?:بدون|بلا|دون|من غير|ما (?:يفتح|تفتح|يطل|تطل|يكون|تكون|يمر|تمر|يشوف|يكشف))(?!\w)")
+
+
+def _no_door(low, his):
+    """Is the door itself refused? «باب الحمام ما يفتح على المجلس» and «مدخل بدون عتبة» refuse another thing."""
+    return any(m.start() < his.start("name") or not _LACKS.match(low, m.start()) for m in _NOT_HERE.finditer(low)) \
+        or bool(re.search(r"(?<!\w)(?:زايد|زايده|بدل|ليه|ليش)(?!\w)", low) or _AFTER.search(low) or _GIVEN_UP.search(low) or _DONT.search(low))
+
+
+def _own_door(low, fact, doors):
+    """A door of somebody's own: «له باب لحاله»، «باب صغير للزباين». «مدخل واحد للضيوف والعائلة» is shared."""
+    if _INSIDE.search(low) or _ONE_DOOR.search(low) or len(_DOORS.findall(low)) != 1:
+        return False
+    if fact.get("role") == "main":
+        return False
+    alone = _HIS_DOOR.search(low)
+    people = {re.sub(r"^(?:و|ال|لل|ل)+", "", w) for w in re.findall(r"(?<!\w)" + _SOMEBODY + r"\w*", low)}
+    return bool(alone or "only" in fact and (_ITS_DOOR.search(low) or len(people) == 1 and (_DOOR_FOR.search(low) or _THEY_HAVE.search(low))))
+
+
+def _doors_of(low):
+    """The number that his words give to the doors themselves, or None: «ثلاثة مداخل»، «الأبواب ثلاثة»، «مدخلين»;
+    not the street of «المدخل على شارع ١٥» nor the flats of «مدخل واحد لثلاث شقق»."""
+    got = {v for a, b, values in counts(low) for v in values if 1 < v == int(v) and (_MANY_DOORS.match(low, b) or _DOORS_ARE.search(low[:a]) and not re.match(r"\s+(?!كبار|صغار|فقط|بس)\w", low[b:]))}
+    got |= {2.0} if _TWO_DOORS.search(low) else set()
+    if re.search(r"(?<!\w)\w{0,3}(?:كبت|دولاب|ثلاج|سياره|شبابيك)", low):
+        return None                                        # «الكبت ثلاث أبواب»
+    return int(got.pop()) if len(got) == 1 else None
 
 
 def _of_his_words(name, quote):
@@ -283,12 +349,63 @@ class Said:
             word = word if not word.isspace() else "\n" if "\n" in word else " "
             out.append(word)
             self.where += where[gap.start():gap.start() + len(word)]
-        self.low = "".join(out)
+        self.low, self.where = _numbers_plain("".join(out), self.where)
         self.flat = self.low.replace("\n", " ")
 
     def span(self, a, b):
         """low[a:b] as a slice of his text."""
         return self.where[a], self.where[b - 1] + 1
+
+
+# The number words of the dialects, and the storeys named in English, are a closed list, unlike his sentences:
+# each is read as the plain word the readers know: «تلات غرف»، «اتناشر»، «تلتميه»، «دورواحد».
+_DIALECT = {"تلات": "ثلاث", "تلاته": "ثلاثه", "اتنين": "اثنين", "تنين": "اثنين", "ثنين": "اثنين", "تنتين": "ثنتين", "تمان": "ثمان", "تماني": "ثماني",
+            "تمانيه": "ثمانيه", "تلاتين": "ثلاثين", "تمانين": "ثمانين",
+            "مائتا": "مئتين", "مئتا": "مئتين", "الفا": "الفين", "تلاف": "الاف", "two floors": "دورين", "three floors": "ثلاث ادوار", "four floors": "اربع ادوار",
+            "ground floor": "دور ارضي", "first floor": "دور اول", "second floor": "دور ثاني", "third floor": "دور ثالث", "above ground": "فوق الارض", "ground": "ارضي", "upstairs": "فوق", "فوقاني": "علوي", "فوقانيه": "علويه"}
+_STEMS = {"احد|حد": "احد", "اثنا?|اتنا?|ا?طن|[تث]ن(?=ا)": "اثن", "[تث]لا?[تثط]": "ثلث", "ا?ربع": "اربع", "خمس": "خمس", "ست?": "ست", "سبع": "سبع",
+          "[تث]ما?ن": "ثمن", "تسع": "تسع"}
+_STEM = "(?:" + "|".join(_STEMS) + ")"
+_TEENS_OF = {"احد": "احدعش", "اثن": "اثنعش", "ثلث": "ثلطعش", "اربع": "اربعطعش", "خمس": "خمسطعش", "ست": "ستطعش", "سبع": "سبعطعش", "ثمن": "ثمنطعش", "تسع": "تسعطعش"}
+_WHOLE_OF = {"ثلث": "ثلاث", "ثمن": "ثمان"}
+_DIALECT_SAID = re.compile(r"(?<!\w)(?P<lead>[وف]?(?:ال ?|لل|[بلك])?)(?:(?P<word>" + "|".join(sorted(_DIALECT, key=len, reverse=True)) + ")"
+                           r"|(?P<teen>" + _STEM + r")[تط]?(?:ا?عشر?|اشر)|(?P<hundred>(?!سم)" + _STEM + r")(?P<mark>ميه|ميت|مئه|مايه|مائه)"
+                           r"|(?P<few>[تث]لت|(?<!كم )(?<!اعرف )[تث]من(?=\s+(?:غرف|اوض|ادوار|طوابق|شقق|محلات|مكاتب|فصول|مواقف|سنين|اسره)))(?=\s+(?!ال|مساح)(?:غرف|اوض|حجر|ادوار|طوابق|شقق|مجالس|محلات|مكاتب|فصول|مواقف|امتار|مطابخ|مخازن|مصاعد|مداخل|ابواب|ملاعب|معارض|دكاكين|فلل|بيوت|اجنحه|عيال|اولاد|اسره|\w{2,}ات)(?!\w|\s+ال))"
+                           r"|(?P<head>(?!(?:ال|لل)?واحد)\w{3,}?)(?P<one>واحده?))(?!\w)")
+
+
+def _stem(words):
+    return next(plain for pattern, plain in _STEMS.items() if re.fullmatch(pattern.replace("(?=ا)", ""), words))
+
+
+def _numbers_plain(low, where):
+    """``low`` with those words in their plain form, and the place of each character in his text."""
+    out, places_, at = [], [], 0
+    for m in _DIALECT_SAID.finditer(low):
+        a, b = m.end("lead"), m.end()
+        if m.group("word"):
+            word = _DIALECT[m.group("word")] if m.group("word") != "الفا" or low[b:].lstrip().startswith("متر") else None      # «مخطط ألفا»
+        elif m.group("teen"):
+            word = _TEENS_OF.get(_stem(m.group("teen"))) if low[a:b] not in _NO_TEEN else None
+        elif m.group("hundred"):
+            stem = _stem(m.group("hundred"))
+            word = _WHOLE_OF.get(stem, stem) + m.group("mark") if stem not in ("احد", "اثن") else None
+        elif m.group("few"):
+            word = _WHOLE_OF[_stem(m.group("few"))]
+        else:
+            word = m.group("head") + " " + m.group("one") if not _LEAD_ONLY.fullmatch(m.group("lead") + m.group("head")) else None
+        if not word or word == low[a:b]:
+            continue
+        out.append(low[at:a] + word)
+        cut = len(m.group("head") or "")                   # «دورواحد»: a blank is put in, and every letter keeps its place
+        places_ += where[at:a] + (where[a:a + cut] + where[a + cut:a + cut + 1] + where[a + cut:b] if cut else
+                                  [where[min(a + i, b - 1)] for i in range(len(word) - 1)] + [where[b - 1]])
+        at = b
+    return ("".join(out) + low[at:], places_ + where[at:]) if out else (low, where)
+
+
+_NO_TEEN = {"تنعش", "ثنعش"}                               # «حديقة تنعش المكان»
+_LEAD_ONLY = re.compile(r"[وفبلك]*(?:ال|لل)?")
 
 
 @functools.lru_cache(maxsize=512)
@@ -342,7 +459,8 @@ _BELOW_1000 = "(?:" + _HUNDREDS + "(?:" + _AND + _BELOW_100 + r")?(?!\w)|" + _BE
 _BIG = re.compile("(?:(?P<two>" + _any(_MORE["two_thousand"]) + ")|(?:(?P<k>" + _BELOW_1000 + r")\s+)?" + _any(_MORE["thousand"])
                   + r"(?!\w))(?:" + _AND + "(?P<rest>" + _BELOW_1000 + r"))?(?!\w)|(?P<below>" + _BELOW_1000 + ")")
 _METRE = re.compile(r"(?:(?P<n>(?<!\d)" + BC.NUM + r"|(?!\d)" + BC._PLOT_DIM + r")\s*" + _any(_MORE["metre"]) + "|(?P<two>" + _any(_MORE["two_metres"])
-                    + ")|(?P<one>متر))(?:" + _AND + "(?P<half>" + _any(BC._HALF) + r"))?(?!\w)")
+                    + ")|(?P<one>متر))(?:" + _AND + "(?:(?P<half>" + _any(BC._HALF) + ")|(?P<cm>(?:" + _any(_UNITS) + _AND + ")?" + BC._TENS
+                    + r")(?=\s*(?:$|[^\w\s]|و(?!حد|حيد)|في(?!\w)|x|ضرب|من|علي|(?:عرض|طول|ارتفاع|عمق)(?!\w)|سم(?!\w)|سنت|سانت|لكل|بالطول|بالعرض|بس|فقط|تقريب))))?(?!\w)")
 
 
 def _below_100(words):
@@ -367,6 +485,19 @@ def _word_starts(low, a):
     return bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a))
 
 
+_AND_HALF = re.compile(_AND + "(" + _any(BC._HALF) + r")(?!\w)")
+
+
+def _and_half(low, end, value):
+    """(to, values) of a number of words that ends there: «سبعة وعشرين ونص» is 27.5, or 27 and half of another
+    thing. «ألف ونص» is 1500: the half is of the last word."""
+    half = _AND_HALF.match(low, end)
+    if half and re.match(r"\s+(?:من(?:ه|ها)?|(?:ال)?(?:ارض|مساحه))(?!\w)", low[half.end():]):
+        return end, (value,)                               # «ألف ونص منها مزرعة»
+    unit = next((u for u in (1000, 100) if value >= u and value % u == 0), 1)
+    return (half.end(), (value, value + BC._HALF[half.group(1)] * unit)) if half else (end, (value,))
+
+
 def _big_words(low):
     """«خمسة عشر»، «ثلاثمية وخمسين»، «ألفين»: the number words acs_brief_check gives no value."""
     for m in _BIG.finditer(low):
@@ -377,15 +508,21 @@ def _big_words(low):
         else:
             value = 1000 * (2 if m.group("two") else _below_1000(m.group("k")) if m.group("k") else 1)
             value += _below_1000(m.group("rest")) if m.group("rest") else 0
-        yield m.start(), m.end(), (float(value),)
+        yield (m.start(), *_and_half(low, m.end(), float(value)))
 
 
 def _half_metres(low):
     """«خمسة متر ونص»، «مترين»: the half after the unit, and two metres in one word."""
     for m in _METRE.finditer(low):
-        if (m.group("half") or m.group("two")) and _word_starts(low, m.start()):
-            base = 2 if m.group("two") else 1 if m.group("one") else BC._plot_value(m.group("n"))
-            yield m.start(), m.end(), (float(base) + BC._HALF.get(m.group("half"), 0),)
+        if (m.group("half") or m.group("two") or m.group("cm")) and _word_starts(low, m.start()):
+            base = float(2 if m.group("two") else 1 if m.group("one") else BC._plot_value(m.group("n")))
+            if m.group("cm") and base >= 10 and not re.match(r"\s*(?:سم|سنت|سانت)", low[m.end():]):
+                continue                                   # «ثلاثين متر وعشرين»: two sides, or two things
+            if m.group("cm"):                              # «متر وعشرين» is 1.20, or a metre and twenty of another thing
+                cm = _below_100(m.group("cm"))
+                yield m.start(), m.end(), (base, base + cm / 100, float(cm))
+            else:
+                yield m.start(), m.end(), (base + BC._HALF.get(m.group("half"), 0),)
 
 
 _AND_CM = re.compile(r"(?:(?<![\d.])(?P<n>\d{1,3})\s*(?:امتار|مترا|متر|م)|مترين|متران)\s+و\s*(?P<cm>\d{1,2})\s*(?:سم|سنتي?|سانتي?)(?:متر)?(?!\w)"
@@ -435,8 +572,10 @@ def _small_words(low):
         if low[a].isdigit() or not _word_starts(low, a):
             continue
         side = _SIDE.match(low, a)
-        longer = side and side.end() > b
-        yield a, side.end() if longer else b, (_side(side.group(0)) if longer else float(BC._plot_value(m.group(0))),)
+        if side and side.end() > b:
+            yield a, side.end(), (_side(side.group(0)),)
+        else:
+            yield (a, *_and_half(low, b, float(BC._plot_value(m.group(0)))))
 
 
 @functools.lru_cache(maxsize=2048)
@@ -618,16 +757,21 @@ def _pairs(low):
     return [low[m.start():max([m.end()] + [b for a, b, _ in numbers(low) if a < m.end()])] for m in _PAIR.finditer(low)]
 
 
+_SQUARE = re.compile(r"(?<!مو )(?<!مش )(?<!\w)(?:ال)?مربعه?\s+(?:و?طول\s+)?(?:ال)?(?:ضلع|طول|عرض)\w{0,2}\s")
+
+
 def _unsaid(kind, quote, wanted):
     low = said(quote).low
     got = _said_for(kind, quote)
+    if len(wanted) == 2 and wanted[0] == wanted[1] and _SQUARE.search(low):
+        wanted = wanted[:1]                                # «مربعة طول ضلعها ١٨»
     for n in wanted:
         times = sum(n in values or n * 100 in values for _, _, values in numbers(low))
         if wanted.count(n) > max(1, times):
             return True
         if not any(abs(n - v) < 0.005 for v in got) and not (n == 0 and refusals(low)) \
                 and not (n == 2 and kind in _NAMED and _dual(low) and not counts(low)) \
-                and not (n == 2 and kind == "capacity" and _FOR_TWO.search(low) and not numbers(low)):
+                and not (n == 2 and kind == "capacity" and (_FOR_TWO.search(low) or _TWO_BEDS.search(low)) and not numbers(low)):
             return True
     return False
 
@@ -644,6 +788,8 @@ def _said_for(kind, quote):
     if kind in _LENGTHS:
         whole = _THOUSANDS.sub(lambda m: m.group(0).replace(",", ""), low)               # «1,200 م²» is not 200
         found |= {float(v) for v in BC._numbers_said(whole)} if not shares else set()    # «850 سم» is 8.5
+    if kind in _NAMED and _TWO_DOORS.search(low):
+        found.add(2.0)                                     # «مدخلين واحد للرجال وواحد للحريم»
     if kind == "docks":
         docks = WP.brief_docks(quote)
         found |= {float(n) for n in ((docks["total"], docks["stated_total"], *docks["by_use"].values()) if docks else ()) if n}
@@ -661,14 +807,91 @@ _FOR_TWO = re.compile(r"(?<!\w)(?:ل|(?:[تي]كفي|[تي]ت?سع|توقف)\s+(
                       r"(?!\s+(?:و|او\s)\s?\w)")
 
 
+_TWO_BEDS = re.compile(r"(?<!\w)[وبل]?(?:سرير|شخص|نزيل|مريض)(?:ين|ان)(?!\w)(?!\s+(?:و|او\s)\s?\w)")
+
+
 def _dual(low):
     """A word of his that ends as a dual and is no number word itself («مصعدين», not «اربعين»)."""
     return any(not any(a < m.end() and m.start() < b for a, b, _ in numbers(low)) for m in _DUAL_WORD.finditer(low))
 
 
-_GROUND_ONLY = re.compile(r"(?<!\w)(?:كل\w{0,2}|بس|فقط)\s+(?:ال)?ارضي(?!\w)|(?<!\w)(?:ال)?ارضي\s+(?:بس|فقط)(?!\w)")
+_GROUND_ONLY = re.compile(r"(?<!\w)(?:كل\w{0,2}|بس|فقط)\s+(?:شي\s+)?(?:(?:علي|في|ب)\s+)?(?:(?:ال|ب|بال)?دور\s+)?(?:ال)?ارضي(?!\w)|(?<!\w)(?:ال)?ارضي\s+(?:بس|فقط)(?!\w)")
 _ALONE = re.compile(r"^\s*و?(?:ال)?(" + BC._ORDINALS + r")\s*$")        # a line's heading: «الأول: شقتين إيجار»
 _ONE_ABOVE = re.compile(r"(?<!\w)(?:و|ال|لل|ب)?(?:دور|طابق)\s+(?:ال)?علوي(?!\w)")
+# «فوق» alone, and nothing it is over: «واللي فوق»، «وفوقهم شقتين»، «غرف العيال فوق», not «مكتب فوق صالة العرض»
+_UPSTAIRS = re.compile(r"(?<!\w)[وب]?(?:فوق(?:ه|ها|هم|نا)(?!\w)(?!\s+(?:ال|لل))|فوق(?!\w)(?!\s+(?!(?:و|كل|ل(?!وبي|يوان))\w|(?:في|مع|علي|عشان|بس|فقط|شقق|شقه|شقتين|غرف|غرفه|غرفتين|اوض|اوضه|اوضتين|جناح|جناحين|مكاتب|سكن|دور|(?!مليون|الف|مت|\w+(?:ين|ون)\s|\d\d)\w+ (?:شقق|شقه|غرف|غرفه|مكاتب|ادوار|طوابق))(?!\w))\w)"
+                       r"|(?:ال)?علوي(?:ه)?(?!\w)|(?:ال)?دور\s+(?:ال)?اول(?!\w))")
+_TWO_ABOVE = re.compile(r"(?<!\w)[وب]?(?:فوق(?:ه|ها|هم|نا)?\s+(?:دورين|طابقين)|(?:دورين|طابقين)\s+(?:فوق|علوي))")
+_THE_UPPER = re.compile(r"(?<!\w)[وب]?(?:العلوي|دور\s+فوق|(?:ال)?فوق)(?!\w)")
+_UNDER_IT = re.compile(r"(?<!\w)(?:و|ال)?تحت(?!\w)(?!\s+(?:ال|لل))")
+# who or what stands there, or nothing said at all: a tank, a seat or a pool up there is no storey
+_LIVED_IN = re.compile(r"(?<!\w)(?:و|ال|لل|ب|ل)*(?:عيال|ولد|اولاد|بنت|بنات|شباب|اهل|عائل|عايل|عوائل|عوايل|ضيوف|حريم|نسا|رجال|والد|امي|ابوي|سكن|سكان|شقه|شقق|شقتين|غرف(?!ه|تين|\s+ال(?!نوم|عيال|اولاد|بنات|ضيوف|عائل|عايل))|غرف(?:ه|تين)\s+(?:ال)?(?:نوم|عيال|ولد|اولاد|بنات|ضيوف|فوق|والد)|نوم|صاله|صالات|مجلس|مجالس|مكتب|مكاتب|"
+                       r"عياد|فصول|استوديو|نزلا|مرضي|اداره|موظف|عمال|طلاب|طالبات)")
+_THEN_ROOMS = re.compile(r"فوق(?:ه|ها|هم|نا)?\s+(?:\w+\s+)?(?:غرف|اوض|جناح)")
+_ONLY_THAT = re.compile(r"(?:(?:و|ف|ال|ب)*(?:فوق(?:ه|ها|هم|نا)?|علوي(?:ه)?|دور|طابق|اول|اللي|هو|يكون|بس|واحد)(?!\w)|[\W_])+")
+_ONLY_UP = re.compile(r"\W*[وب]?(?:فوق|(?:ال)?علوي(?:ه)?)\W*")
+_ON_ROOF = re.compile(r"(?<!\w)(?:و|ال|لل|ب|ل)*(?:سطح|سطوح|روف|ملحق|خزان|تانك|تنك|مكيف|جلس|غسيل|منشر|مسبح|حوش|حديق|مشب|شوا|رف(?!\w)|رفوف|دولاب|دواليب|خزاين|خزائن|شباك|شبابيك|نافذ|نوافذ|اضاء|ميزانين|معلق|سخان|سرير|الواح|مولد|مضخ|طلمب|كهربا)\w*|فوق\s+بعض|من\s+فوق")
+_NEVER_UP = re.compile(r"(?<!\w)[وف]?(?:ما|لا|مو|مب|مش|محد|ما?ن?بي|بدون|بلا|بلاش|دون|من غير|ممنوع|no|not|without)(?!\w)")
+
+
+def _storeys_over(text, fact, low):
+    """«محلات وفوقها أربع أدوار»: over something that stands on the ground. Over a basement or the land they are all."""
+    m = _STOREYS_OVER.search(low)
+    if not m:
+        return False
+    before = low[:m.start()] if low[:m.start()].strip() else next(iter(_before(text, fact, 40)), "")
+    found = list(_WHAT_IS_BELOW.finditer(before)) or [m for m in [_UNDER_IT.search(before)] if m]
+    return bool(found) and not any(p.search(before[found[-1].start():] if len(before) > 25 else before) for p in (_LAND_OR_BASEMENT, _CARS_BELOW))
+
+
+_LAND_OR_BASEMENT = re.compile(NAMES.BASEMENT_NOUN + r"|تسويه|بيزم|(?<!\w)(?:و|ال|ب|ل|ع)*ارض(?:نا|ها)?(?!\w)")
+_CARS_BELOW = re.compile(r"موقف|مواقف|كراج|باركن")
+
+
+def _on_roof(text, fact, low):
+    """«غرفة خادمة فوق» and then «بالسطوح»; and where he is quoted «فوق» alone, what the rest of the clause puts there."""
+    full = said(text).low
+    bare = bool(_ONLY_THAT.fullmatch(low))
+    return _ON_ROOF.search(low) or any(re.match(r"\s+(?:(?:علي|في)\s+)?" + _ON_ROOF.pattern, full[b:]) or bare and (
+        _ONLY_UP.fullmatch(low) and not _LIVED_IN.search(full[BC._clause_start(full, a):BC._clause_end(full, b)]) or _ON_ROOF.search(" ".join(full[BC._clause_start(full, a):a].split()[-2:]))
+                                       or "فوق" in low and not _UPSTAIRS.search(full, a, BC._clause_end(full, b))) for a, b in places(text, fact["quote"]))
+
+
+_THE_HOUSE = re.compile(r"(?:و|ال|لل|ب)*(?:بيت|فيلا|فله|منزل|مبني|عماره|مدرسه|حضانه|روضه|مسجد|مطعم|مستوصف|عياده|مكتب|شقه|استراحه|شاليه|يكون|شي|ابي|نبي|ابيه|نبيه|ابيها|نبيها|ابغاه|خلوه|خليه|هو|هي)")
+
+
+def _above_refused(text, fact, at):
+    """«ما نبي دور فوق», the refusal in his quote or before it in the clause."""
+    low = said(text).low
+    if _NEVER_UP.search(said(fact["quote"]).low[:at]):
+        return True
+    for a, _ in places(text, fact["quote"]):
+        before = low[BC._clause_start(low, a):a]
+        last = max((m.end() for m in _NEVER_UP.finditer(before)), default=None)
+        if last is not None and len(before[last:].split()) < 6 and not re.search(r"(?<!\w)(?:بس|لكن|انما|و\w+)(?!\w)", before[last:]):
+            return True
+    return False
+
+
+_ONE_MORE = re.compile(r"(?<!\w)\w{0,2}(?:زيد|زود|ضيف|علي|اضاف)\w{0,2}\s+(?:دور|طابق)(?!\w)(?!\s+(?:ال)?(?:" + BC._ORDINALS + r")(?!\w))")
+_IN_YEARS = re.compile(r"(?<!\w)(?:بعد|خلال|عقب)\s+[^،,.\n]{0,40}?(?:سنه|سنتين|سنين|سنوات|شهر|شهور|اشهر)(?!\w)")
+_STOREY_WORD = re.compile(r"(?<!\w)\w{0,3}(?:دور|ادوار|طابق|طوابق|floor)")
+
+
+def _other_number(low):
+    """Is a number there that may count storeys? «وفوقهم شقتين» counts flats, «فوقهم ثلاثة» does not say."""
+    return any(_STOREY_WORD.search(low) or not (_dual(low[a:b]) or re.match(r"\s+\w", low[b:]) or re.fullmatch(r"\w+تين", low[a:b])) for a, b, _ in counts(low))
+
+
+_STOREY_ABOVE = re.compile(r"(?<!كل )(?<!\w)(?:و|ب)?(?:دور\s+فوق(?:ه|ها|هم)?|فوق(?:ه|ها|هم)?\s+دور)(?!\w)")
+# «ثلاث أدوار فوق المحلات» stand on a ground storey; what is under «المواقف» he does not say, and «فوق الأرض» counts them all
+_OVER_IT = re.compile(r"(?:دور|دورين|ادوار|طابق|طابقين|طوابق)(?:\s+\w+)?\s+فوق\s+ال(?:ارضي|محل|محال|معرض|معارض|مكتب|مكاتب|مطعم|مطاعم|عياد|استقبال|صال|ورش|مستودع|مخزن|مخازن|تجاري|بقال|صيدلي|مقهي|كافيه|سوق|اسواق|لوبي|بهو|شقه|بنك|مدرس|حضان)\w*(?!\s+(?:اللي\s+)?تحت\s+الارض)")
+_OVER_LAND = re.compile(r"فوق\s+(?:ال)?(?:ارض(?!ي)|" + NAMES.BASEMENT_NOUN + r"|تسويه|بيزم|ملج)\w*")
+_G_PLUS = re.compile(r"(?<!\w)g\s*\+\s*(\d{1,2})(?!\d)")
+_STOREYS_OVER = re.compile(r"(?<!\w)[وب]?فوق(?:ه|ها|هم)\s+(?:\w+\s+){0,2}?(?:ادوار|دورين|طوابق|طابقين|دور|طابق)(?!\w)")
+_ANOTHER_STOREY = re.compile(r"(?<!\w)(?:و|ال|ب|ل|لل)*(?:اول|ثاني|زائد|ميزانين|هدم|قديم|حالي|فوق|علوي|دورين|ادوار|طابقين|طوابق|(?:دور|طابق)\s+(?:ال)?(?:" + BC._ORDINALS + r"|ثاني|علوي|فوق))")
+_GROUND_HOUSE = re.compile(r"(?<!\w)(?:ال)?(?:بيت|فيلا|فله|منزل|مبني|استراحه|شاليه|حوش)\s+ارضي(?!\w)(?!\s*(?:\+|و))")
+_ORDINAL = re.compile(r"(?<!\w)(?:و|ب)?(?:ال)?(" + BC._ORDINALS + r")(?!\w)")
 _NO_UPPER = re.compile(r"(?:ادوار|دور|طوابق)\s+(?:علوي|علويه|فوق)(?!\w)")
 _ONE_STOREY, _TWO_STOREYS = (re.compile(r"(?<!\w)\w{0,2}(?:دور|طابق)" + end + r"(?!\w)") for end in ("", "(?:ين|ان)"))
 
@@ -694,6 +917,31 @@ def _named_storeys(low):
     return {float(_order(m.group("o"))) for m in _STOREYS.finditer(low)} - {0.0} | {float(_order(m)) for m in _ALONE.findall(low)}
 
 
+def _before(text, fact, size):
+    """What stands before his quote, at each place of it."""
+    low = said(text).low
+    return [low[max(0, a - size):a] for a, _ in places(text, fact["quote"])]
+
+
+def _told_above(text, fact, low, n):
+    """Is ``n`` the number of the storeys above the ground one? «أربع أدوار، الأرضي محلات» are four in all."""
+    if _STOREYS_OVER.search(low) and not _storeys_over(text, fact, low):
+        return False                                       # «قبو وفوقه ثلاث أدوار», «أرض ٦٠٠ متر أبي فوقها أربع طوابق»
+    if _ABOVE_SAID.search(low) or fact.get("bound") == "min":
+        return True
+    at = min((a for a, _, values in counts(low) if n in values), default=None)
+    ground = _GROUND.search(low) or _UNDER_IT.search(low)
+    if at is None or ground and ground.start() < at:
+        return True
+    return not ground and any(_LOWER_SAID.search(before) for before in _before(text, fact, 90))
+
+
+_ABOVE_SAID = re.compile(r"فوق|علوي|متكرر|\+|اضاف|زياد|غير\s+(?:ال)?ارضي|upper|above|more")
+_LOWER_SAID = re.compile(r"(?<!\w)(?:و|ال|ب)*(?:ارضي|تحت|ميزانين)(?!\w)|فوق")
+_WHAT_IS_BELOW = re.compile(r"(?<!\w)(?:و|ال|ب|ل)*(?:ارضي|محل|محال|معرض|معارض|مكتب|مكاتب|مطعم|مطاعم|عياد|استقبال|صال|ورش|مستودع|مخزن|مخازن|تجاري|بقال|صيدلي|مقهي|كافيه|سوق|اسواق|لوبي|بهو|بنك|مدرس|حضان|مجلس|مجالس|شقه)")
+_NOT_THAT_MANY = re.compile(r"(?<!\w)(?:مو|مب|مش|ليس|بدون|لا|not|no)\s+$")
+
+
 def _storeys_unsaid(text, fact):
     """«أرضي + 3» holds ground 1 and above 3, «أرضي وأول» above 1, «دور» alone one storey, «بدورين» two,
     «بدون أدوار علوية» one, and «الدور الثاني» two above the ground when that is the least. The ground
@@ -704,9 +952,40 @@ def _storeys_unsaid(text, fact):
     named = _named_storeys(low) if fact.get("bound") == "min" else set()
     if total == 1 and "ground" not in fact and _NO_UPPER.search(low) and refusals(low):
         return False
+    if m := _G_PLUS.search(low):
+        return (total or 1 + (above or 0)) != 1 + int(m.group(1)) or bool(_NEVER_UP.search(low[:m.start()]) or re.search(r"مسموح|يسمح", low + " ".join(_before(text, fact, 20)))) or _above_refused(text, fact, 0)
+    if total and (said_ := [a for a, _, values in counts(low) if total in values]) and all(_NOT_THAT_MANY.search(low[:a]) for a in said_) \
+            or total and (befores := _before(text, fact, 8)) and all(_NOT_THAT_MANY.search(before) for before in befores):
+        return True                                        # «مو دورين، دور واحد»
+    if above == 1 and (up := _ONE_ABOVE.search(low) or _UPSTAIRS.search(low)) and (_above_refused(text, fact, up.start()) or _refused_after(low, up.end())
+                                                                                       or any(_refused_after(said(text).low, b) for _, b in places(text, fact["quote"]))):
+        return True                                        # «ما نبي دور فوق»
     if above == 1 and _ONE_ABOVE.search(low):
         return "ground" in fact and not _GROUND.search(said(text).low)
-    return "ground" in fact and not _GROUND.search(low) and not (above and _GROUND.search(said(text).low)) \
+    if above == 1 and _TWO_ABOVE.search(low):
+        return True                                        # «وفوقهم دورين»
+    if above == 1 and _STOREYS_OVER.search(low) and not _storeys_over(text, fact, low) and _LAND_OR_BASEMENT.search(" ".join([low, *_before(text, fact, 40)])):
+        return True                                        # «قبو وفوقه دور»: the ground one
+    if above == 1 and total is None and not totals - ({1.0} if _GROUND.search(low) else set()) and _UPSTAIRS.search(low) and not _on_roof(text, fact, low) and not _other_number(low) \
+            and (_LIVED_IN.search(low) or _THEN_ROOMS.search(low) or _STOREY_ABOVE.search(low) or _GROUND.search(low) or _ONLY_THAT.fullmatch(low)):
+        both = (_GROUND.search(low) or _UNDER_IT.search(low)) and _THE_UPPER.search(low)       # «الأرضي لي والعلوي لولدي»
+        return fact.get("bound") != "min" and not _STOREY_ABOVE.search(low) and not both     # «والعائلات فوق»: one above at least
+    if above == 1 and "when" in fact and (more := _ONE_MORE.search(low)) and not got and not _above_refused(text, fact, more.start()):
+        return False                                       # «ممكن بعدين نزيد دور»
+    if fact.get("when") in ("later", "optional") and not _storeys_said(_IN_YEARS.sub(" ", low))[0] | totals:
+        orders = {float(_order(m)) for m in _ORDINAL.findall(low)}               # «طابق رابع بعد خمس سنوات»
+        return not orders or max(orders) not in {total, above, above and above + 1} or bool(_NEVER_UP.search(low))
+    if above and _OVER_LAND.search(low):
+        return above + 1 not in got | totals               # «ثلاثة أدوار فوق الأرض» are three in all
+    if total == 1 and _GROUND_HOUSE.search(low):           # «بيت أرضي», and no other storey anywhere
+        return bool(_ANOTHER_STOREY.search(said(text).low))
+    if total == 1 and _GROUND_ONLY.search(low) and not _ONE_STOREY.search(_GROUND_ONLY.sub(" ", low)):
+        whose = re.search(r"(\w+)\s+(?:كل\w*|بس|فقط)\s", " ".join(before.split("\n")[-1] for before in _before(text, fact, 20)[:1]) + low)
+        if whose and not _THE_HOUSE.fullmatch(whose.group(1)) and not re.search(r"(?<!\w)كل\s+(?:شي|حاجه)(?!\w)", low):
+            return True                                    # «المواقف كلها في الأرضي»
+    if above and total is None and above in got and above + 1 not in totals and not _told_above(text, fact, low, above):
+        return True                                        # «عمارة أربع أدوار، الأرضي محلات»
+    return "ground" in fact and not _GROUND.search(low) and not (above and (_OVER_IT.search(low) and not re.search(r"ارتفاع|يطلع", low) or _GROUND.search(said(text).low) or _storeys_over(text, fact, low))) \
         or above is not None and above not in got | named and above + 1 not in totals \
         or total is not None and total not in got | totals and not (total == 1 and (_ONE_STOREY.search(low) or _GROUND_ONLY.search(low)))
 
@@ -714,25 +993,123 @@ def _storeys_unsaid(text, fact):
 def g4(text, fact):
     """A thing asked for in words that refuse it, or refused in words that do not."""
     low = said(fact["quote"]).low
+    own = _own_words(fact)
+    thing = own and own.search(low)                        # «مصعد بدون غرفة ماكينة» does not refuse the lift
     if refused(fact):
-        return not refusals(low) and not _GIVEN_UP.search(low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
-    found = refusals(low)
+        if any(_BUT_WANTS_ONE.match(said(text).low, a) for a, _ in places(text, fact["quote"])):
+            return True                                    # «بيتنا الحالي ما عندنا مصعد ونبي واحد»
+        return not _refuses(low, thing) and not _none_here(fact, low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
+    found = refusals(low) or tuple(m.span() for words in (_HAS_NO, _DONT) for m in words.finditer(low))
     if fact.get("when") == "later" and _NOT_NOW.search(low) and not _NEVER.search(low):
         return False                                       # «ماله داعي الحين، بس اتركوا مكانه»
+    if fact["kind"] not in ("storeys", "wish", "unclear") and _refused_beside(text, fact):
+        return True                                        # «البيت بدون مسبح», quoted «مسبح»
+    if not own and (first := _ITS_NAME.match(low)) and _given_up(low, first):
+        return True                                        # «البلكونات شلناها»: a thing we have no words of our own for
+    if thing and (_given_up(low, thing) or "when" not in fact and _PUT_OFF.match(low, thing.end())):
+        return True                                        # «المسبح شلناه»، «المصعد أجلناه»
     if not found or fact["kind"] in ("storeys", "wish", "unclear") or "bound" in fact:
         return False                                       # «شقتين لا أكثر»: the word is the bound
-    thing = _own_words(fact)
-    thing = thing and thing.search(low)                    # «مصعد بدون غرفة ماكينة» does not refuse the lift
+    if not own and (without := _WITHOUT.match(low)):       # «مساحة مفتوحة دون قواطع»: what stands after it is refused
+        name = [w.removeprefix("ال") for w in said(fact.get("name") or ROLES.get(fact.get("role"), {}).get("ar", "")).flat.split()]
+        return any(w in without.group("after") for w in name) or bool(_DOORS.search(without.group("after"))) \
+            or "role" in fact and not any(w in without.group("before") for w in name) and not _A_SPACE.search(without.group("before"))     # «البيت بدون حوش» asks for no garden
     return not thing or found[0][0] < thing.start() or bool(_AFTER.search(low, thing.end())) \
         or any(m[3] in ("ruled", "unclear") for m in BC.ruled_mentions(low))
 
 
+_BUT_WANTS_ONE = re.compile(r"[^\n.]{0,40}?(?<!\w)و(?:ن|ا)?ب[يغ]\w*\s+(?:واحد|وحده|(?:نركب|نضيف|نسوي|نحط|نبني)(?:ه|ها)?(?!\w)(?=\s*(?:$|[^\w\s]|واحد|وحده)))")
+_ITS_NAME = re.compile(r"\s*\w+")
+
+
+def _refused_beside(text, fact):
+    """Does a word that rules it out stand right before his quote, or right after it, wherever he writes it?"""
+    low, spots = said(text).low, places(text, fact["quote"])
+
+    def ruled(a, b):
+        for x, y in refusals(low):
+            if y <= a and _BETWEEN.fullmatch(low, y, a) and low[x:y].strip() != "غير" and not (_BUT_FOR.match(low, x) and _MEASURED.search(low[BC._clause_start(low, x):x])):
+                return True
+        return _refused_after(low, b)
+    return bool(spots) and all(ruled(a, b) for a, b in spots)
+
+
+def _refused_after(low, at):
+    """«الدور العلوي ما نبيه», «المصعد ماله داعي», «القبو: لا»: the word that rules it out right after it."""
+    at = _SPACE.match(low, at).end()
+    m = _GIVEN_UP.match(low, at)
+    return bool(_AFTER.match(low, at) or m and not _MOVED.match(low, m.end()) or _NOT_WANTED.match(low, at) or _ANSWER_NO.match(low, at))
+
+
+_BETWEEN = re.compile(r"[^\S\n]*(?:(?:اي|فيه|فيها|لي|لنا|الي|عندي|عندنا|حتي)[^\S\n]+)*")     # «القبو: لا» and the next line are two answers
+_SPACE = re.compile(r"[^\S\n]*")
+_ANSWER_NO = re.compile(r"[:؟?][^\S\n]*لا(?!\w)")
+_BUT_FOR = re.compile(r"و?ب?دون")
+_MEASURED = re.compile(r"مساح|اجمالي|متر|عدد")            # «مساحة البناء دون القبوين»
+_NOT_WANTED = re.compile(r"و?(?:ما|لا)\s?(?:ن|ا)?(?:ب[يغ]\w{0,3}|ريد\w{0,2}|حتاج\w{0,2})(?!\w)(?=\s*(?:$|[^\w\s]|و|لان|عشان))")
+
+
+def _given_up(low, thing, sure=False):
+    """Do these words give up that very thing? «نبي قبو والملحق شلناه» gives up another, «شيلوه من الحوش وحطوه
+    بالسطح» moves it. ``sure``: and leave no doubt of it («شلناه من الحوش» may)."""
+    for m in _GIVEN_UP.finditer(low):
+        if _MOVED.match(low, m.end()) or sure and _FROM_THERE.match(low, m.end()):
+            continue
+        after = m.start() >= thing.end()
+        between = low[thing.end():m.start()] if after else low[m.end():thing.start()]
+        words = between.split()
+        its_own = len(words) == 1 and words[0].startswith("ال") and thing.group(0).lstrip("وبل").startswith("ال")      # «المسبح الخارجي شلناه»
+        other = words and (words[-1].startswith("ال") and not its_own) or re.search(r"(?<!\w)وال\w", between) \
+            or any(known.search(between) for known in _KNOWN.values())
+        if after and not other or m.end() <= thing.start() and all(w in ("فكره", "موضوع", "ال", "عن", "من") for w in words) and not re.search(r"(?:ه|ها|هم)$", m.group(0)):
+            return True
+    return False
+
+
+def _refuses(low, thing):
+    """Do his words rule something out, and when they name the ``thing`` itself, that one, without a doubt?
+    «لا تخلون المسبح مكشوف»، «ما نبي المسبح كبير» and «القبو بدون مواقف» rule out no pool and no basement."""
+    if not thing:
+        return bool(refusals(low) or _GIVEN_UP.search(low) or _DONT.search(low))
+    if _given_up(low, thing, True) or any(not _SOMEWHERE.match(low, m.end()) for m in _AFTER.finditer(low, thing.end())):
+        return True
+    known = low[max(0, thing.start() - 3):thing.start()].endswith("ال") or thing.group(0).startswith("ال")      # «المسبح», the one he has spoken of
+    for a, b in [*refusals(low), *(m.span() for m in _DONT.finditer(low))]:
+        verb = _DO_NOT.match(low, a) or _DONT.match(low, a)
+        end = max(verb.end() if verb else b, thing.end())
+        if a > thing.start():
+            if not _LACKING.match(low, a) and not _SOMEWHERE.match(low, b):
+                return True                                # not «القبو بدون مواقف», nor «المصعد ما نبيه جنب الغرفة»
+        elif not known and a < thing.start() or _THAT_IS_ALL.match(low, end) or _AFTER.match(low, _SPACE.match(low, end).end()):
+            return True
+    return False
+
+
 # «كنت أبي مسبح وبطلت», and the few verbs that refuse with «ما» written onto them. «المسبح مايكون مكشوف» refuses no pool
-_GIVEN_UP = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مهب )(?<!وب )(?<!منب )(?<!هو )(?<!هي )و?(?:بطلت|بطلنا|هونت|هونا|تنازل(?:ت|نا)?|استغني(?:ت|نا)"
-                       r"|الغي(?:ت|نا)\w{0,2}|ملغي\w{0,2})(?!\w)|(?<!\w)و?ماي(?:كون\s+(?:فيه|فيها|له|لها)|بي(?:ه|ها|هم|له|لها|لنا|لهم)?|لزم\w{0,2})(?!\w)")
+_GIVEN_UP = re.compile(r"(?<!\w)(?<!ما )(?<!لا )(?<!مو )(?<!مب )(?<!مهب )(?<!وب )(?<!منب )(?<!هو )(?<!هي )[وف]?(?:بطلت|بطلنا|هونت|هونا|تنازل(?:ت|نا)?|استغني(?:ت|نا)"
+                       r"|ا?ل?غي(?:ت|نا)\w{0,2}|تراجع(?:ت|نا)\s+عن|[نا]لغي\w{0,2}|ملغي\w{0,2}|شل(?:ت|نا)(?:ه|ها|هم)|(?:انس|احذف|الغ|شيل)(?:و|وا)?(?:ه|ها|هم)|انس(?:و|وا|ي)|[تك]?كنسل(?:ت|نا|و|وا)?(?:ه|ها|هم)?|(?:طنش|شيل)(?:و|وا)?(?:ه|ها|هم)|شلنا(?=\s+ال)|بلاها|وقفنا\s+فكره|صرف(?:ت|نا)\s+النظر)(?!\w)|(?<!\w)و?ماي(?:كون\s+(?:فيه|فيها|له|لها)|بي(?:ه|ها|هم|له|لها|لنا|لهم)?|لزم\w{0,2})(?!\w)"
+                       r"|(?<!\w)و?ما?\s?(?:(?<=ما )(?:له|لها|لهم)\s+(?:لزمه|لازمه)|(?<=ما)(?:له|لها|لهم)\s+(?:لزمه|لازمه)|لوش\s+(?:لزمه|لازمه|داعي|لزوم))(?!\s+[يت]كون)|(?<!\w)و?ما\s?(?:عاد\s+\w{0,2}ب[يغ]\w*|ت(?:حط|عمل|ضيف)\w*ش)(?!\w)")
+_MOVED = re.compile(r"(?:\s*من\s+\w+(?:\s+(?!و)\w+)?)?\s*[،,]?\s*[وف]?(?:بعدين\s+)?(?:رجع\w*(?:ه|ها|هم)|(?:حط|خل|انقل|نقل)\w*(?:ه|ها|هم))(?!\w)(?!\s+(?:مكان|بدال|محل))")
+_FROM_THERE = re.compile(r"\s*من\s+(?!(?:ال)?(?:مخطط|تصميم|خطه|حسبه|حساب|مشروع|طلب|قائمه|بيت|فيلا|راس|بال))")
+_SOMEWHERE = re.compile(r"\s*(?:جنب|عند|قدام|ورا|خلف|داخل|خارج|برا|بين|مقابل|علي|في|بال\w+|قريب\w?|مكشوف\w?|كبير\w?|صغير\w?|عميق\w?|سور|سقف|شباك|اوضه|غرف\w*)(?!\w)(?!\s+(?:ال)?(?:بيت|فيلا|مبني|مشروع|هالبيت))")
+_LACKING = re.compile(r"و?(?:بدون|دون|بلا|من\s+غير|غير)(?!\w)")
+_PUT_OFF = re.compile(r"\s*(?:اجل(?:ت|نا)|ماجل|موجل)\w{0,2}(?!\w)")
+_DO_NOT = re.compile(r"(?<!\w)و?لا\s+ت(?:حط|سو|ضيف|خل|رسم|عمل|بن)\w{0,4}(?!\w)")
+_THAT_IS_ALL = re.compile(r"\s*(?:$|[^\w\s]|و(?!اسع|سط|را)|لان|عشان|لو|ابد|نهائي|ولا|اصلا|خالص|بالمره|الله|رجاء|من فضلك|من\s+(?:ال)?(?:مخطط|تصميم|خطه|حسبه|مشروع|طلب|بيت|فيلا)|لي(?!\w)|لنا(?!\w)|عندي|عندنا)")
+_DONT = re.compile(r"(?<!\w)و?لات(?:حط|سو|ضيف|خل|رسم|عمل|بن)\w{0,4}(?!\w)")      # «ولاتحطون بلكونات», one word
+_HAS_NO = re.compile(r"(?<!\w)و?ما\s?ل(?:ه|ها|هم)\s+(?!الا(?!\w))")     # «الموظفين ما لهم باب»
+_WITHOUT = re.compile(r"(?P<before>\s*\w+(?: \w+)*?) و?(?:بدون|دون|بلا|من غير) (?P<after>.*\w)")
+_A_SPACE = re.compile(r"(?<!\w)(?:و|ال|ب)*(?:مساحه|مساحات|منطقه|مكان|ركن|قاعه)(?!\w)")      # what an open room may be called
 _NOT_NOW = re.compile(r"(?<!\w)(?:الحين|الان|حاليا|بعدين|لاحقا|مستقبلا)(?!\w)"
                       r"|(?<!\w)[وف]?(?:اترك|خل)\w*\s+(?:له\s+|لها\s+)?مكان(?:ه|ها)?(?:\s+(?:فاضي|محجوز|يمكن|احتياط)\w*|\s*(?:[،,.؛\n]|$))")
 _NEVER = re.compile(r"(?<!\w)لا\s+(?:الحين|الان|حاليا)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
+
+
+def _none_here(fact, low):
+    """«ما عندنا ولادة»: of the very thing he names."""
+    m = re.match(r"\s*و?ما\s?عند(?:نا|ي|هم)\s+(?P<thing>.*\w)", low)
+    own = m and (_own_words(fact) or fact.get("name") and re.compile(re.escape(said(fact["name"]).flat.strip())))
+    return bool(own and own.match(m.group("thing")))
 
 
 def _zero(low):
@@ -875,6 +1252,8 @@ def g9(text, fact):
     if kind == "flats":
         return not _homes(low) and not (_SORT.match(said(fact.get("only") or "").low) and _of_a_sort(text, fact)) \
             and any(words.search(low) for words in _KNOWN.values())
+    if kind == "capacity" and "role" not in fact:
+        return not _HOLDS.search(low)                      # «عمر البيت ٣٠ سنة» holds nobody
     if kind == "height":
         return fact["what"] == "floor" and bool(re.search(r"(?<!\w)(?:ال)?صافي", low))
     if kind == "coverage":                                 # «٤٠ بالمية من الأرض حديقة» is the garden's share
@@ -889,11 +1268,53 @@ def g9(text, fact):
             and any(words.match(m.group("next")) for words in _KNOWN.values()):
         return False                                       # «شقة: غرفة وصالة وحمام»
     own = _own_words(fact) if kind in ("rooms", "element", "room_size", "room_area") else None
+    if own and not own.search(low) and (fact["role"] in _TOLD_OF and _described(low) or _hall_of(text, fact, own)):
+        return False
+    if fact.get("role") == "guest_room" and _HOTEL.search(said(text).low) and _KNOWN["bedroom"].search(low) \
+            and not any(_FOR_STAFF.search(full[a:BC._clause_end(full, b)]) or _HIS_FLAT.search(full[max(0, a - 25):a]) for full in (said(text).low,) for a, b in places(text, fact["quote"])):
+        return False                                       # «غرفتين نوم في الأرضي» of a hotel, not those of its workers
     if fact.get("role") != "living":
         low = _HALL_FOR.sub(" ", low)                      # «صالة بيع» is no living room
     if fact.get("role") == "dining" and "صاله" in low and _EATS.search(said(text).low):
         return False                                       # «صالة رجال» of a restaurant is where they eat
     return bool(own) and not own.search(low) and any(words.search(low) for words in _KNOWN.values())
+
+
+_HEAD = re.compile(r"\s*[وب]?(?:ال)?(?:غرفه|غرفتين|غرف|اوضه|اوضتين|اوض|حجره|حجرتين|قاعه|قاعتين|مكان|ركن|مساحه|صاله)(?!\w)")
+
+
+_HOLDS = re.compile(r"(?<!\w)(?:و|ال|لل|ب|ل)*(?:شخص|اشخاص|نفر|فرد|افراد|ناس|طالب|طلاب|تلميذ|طفل|اطفال|موظف|عامل|عمال|ضيف|ضيوف|رجال|رجل|حرمه|حريم|كرسي|كراسي|مقعد|مقاعد|سرير|اسره|مريض|مرضي|مراجع|مصلي|مصلين|زبون|"
+                    r"زبا[ئي]ن|عميل|عملا|نزيل|نزلا|سيار|حافل|شاحن|راس|حصان|خيل|خادم|سواق|معلم|مدرس|دكتور|اطبا|معزوم|مدعو|لاعب|متفرج|حاله|حالات|عيال|بنت|بنات|ولد|اولاد|سعه|[تي]ت?سع|[تي]كفي|[تي]وسع|[تي]ستوعب|"
+                    r"[تين]ستقبل|[تي]وقف|people|persons?|seats?|beds?|guests?|students?|cars?)")
+_TOLD_OF = {"bedroom", "guest_room", "break_room", "staff_room", "workers_room"}     # rooms people describe more than name
+_HOTEL = re.compile(r"(?<!\w)(?:\w{0,3}(?:فندق|فنادق|منتجع|موتيل)|(?:و|ب|ل|ال|لل)*نزل(?!\w))")
+_HIS_FLAT = re.compile(r"(?<!\w)(?:و|ال|لل|ب|ل)*(?:شقه|شقتي|سكن|بيت|فيلا)(?!\w)")
+_FOR_STAFF = re.compile(r"(?<!\w)(?:لل|ل|ال)(?:موظف|عمال|عامل|خدم|حراس|سواق|طاقم|اطبا|مهندس|ممرض|مناوب|مشرف|مدير)\w*")
+_REST = re.compile(r"[يتن]+(?:ريح|رتاح|ستريح|جلس|قعد|نام|نتظر)\w*")
+_OF_A_ROOM = re.compile(r"(?:ال)?(?:حمام|دوره|دورات|بلكون|شباك|شرف|دريسنق)")
+
+
+def _described(low):
+    """«وأوضة تانية يريّح فيها السواقين»، «الغرفة حول ٢٨ متر مع حمامها»: a room by no name, and the known thing stands
+    in what he tells of it. «غرفة غسيل» names it, «غرفة جنب المطبخ للخدامة» says whose it is, «غرفة فيها مضخات» what for."""
+    head = _HEAD.match(low)
+    first = head and min((m.start() for words in _KNOWN.values() for m in [words.search(low)] if m), default=None)
+    if not head or first is None or first < head.end() or re.search(r"(?<!\w)(?:لل?(?!ام|وال|جد)\w{3,}|حق\w{0,2}|تبع\w{0,2}|بتاع\w{0,2}|عشان|علشان|[نا](?:حط|خزن)\w*)(?!\w)", low[head.end():]) or re.search(r"(?<!\w)فيها?(?!\w)", low[first:]):
+        return False
+    between = low[head.end():first].split()
+    if low[first - 1] == "ب" and _OF_A_ROOM.match(low, first) and not set(between) - {"ب", "كبيره", "واسعه", "صغيره", "ثانيه", "وحده", "نوم"}:
+        return True                                        # «غرفة بحمامها»
+    if set(between) & {"فيها", "فيه", "مع", "معها"}:
+        return any(map(_REST.fullmatch, between)) or bool(re.match(r"\w{0,3}" + _OF_A_ROOM.pattern, low[first:]))
+    return bool(set(between) & {"حول", "جنب", "عند", "قدام", "ورا", "خلف", "بين", "قريبه"})
+
+
+def _hall_of(text, fact, own):
+    """«صالة ١٤ في ٢٥» of a gym: his word begins the thing's own name, and he has named the thing before."""
+    first = said(ROLES[fact["role"]]["ar"]).flat.split()[0] if fact.get("role") in ROLES else ""
+    low = said(fact["quote"]).low
+    full = said(text).low
+    return first == "صاله" and bool(re.match(r"\s*ب?(?:ال)?صاله(?!\w)(?!\s+[^\W\d])", low)) and any(own.search(full[:a]) for a, _ in places(text, fact["quote"]))
 
 
 _OPEN_LAND = re.compile(r"(?<!\w)\w{0,3}(?:حديق|حدائق|حوش|احواش|فناء|تشجير|مزروع|مسطحات|مواقف|فاضي)")
@@ -1525,6 +1946,8 @@ def _count(metric, label=None):
 
 
 def _capacity(text, f, read):
+    if "role" not in f:
+        return None                                        # «لثمانين طفلًا»: of no room, so it is told in his words
     return {"metric": "stated_capacity", "expected": f["value"], "label": "سعة " + _name(text, f, the=True), "shown": BC._f(f["value"]) + _bound(f),
             **_selector(f)}
 

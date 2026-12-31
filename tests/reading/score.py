@@ -10,6 +10,7 @@ import collections
 import functools
 import json
 import math
+import re
 
 import acs_facts as F
 import labels as L
@@ -48,9 +49,27 @@ def _same(label, line, home):
         role, theirs = ("guest_bedroom" if r == "guest_room" else r for r in (role, theirs))
     if role == theirs != "other":
         return 1
+    if kind_is(label, line, "capacity") and theirs is None:   # «لثمانين طفلًا»: his words name no room, and the form asks a label for one
+        return 0 if _names_its_room(label) else 2
+    if {role, theirs} == {"other", "separate_entrance"} and all(_A_DOOR.match(F.said(f.get("name") or f["quote"]).low) for f in (label, line) if f.get("role") == "other"):
+        return 2                                           # «مدخل البضائع», by his word or as a door of its own
     if role == theirs:                                     # a label without a name takes his own words for one
         return int(not label.get("name") or bool((_stems(label["name"]) | _stems(label.get("quote"))) & _stems(line.get("name"))))
     return 2 if any({role, theirs} == near for near in NEAR + _NEAR_AT_HOME * home) else 0
+
+
+def kind_is(label, line, kind):
+    return label["kind"] == line["kind"] == kind
+
+
+def _names_its_room(label):
+    """«قاعة تتسع ٣٠٠», not «لستين طفل»: a reading without the room has lost it."""
+    own, low = F._own_words(label), F.said(label["quote"]).low
+    return bool(own and own.search(low) or _stems(F.ROLES.get(label.get("role"), {}).get("ar")) & _stems(label["quote"]) or _A_ROOM.search(low))
+
+
+_A_ROOM = re.compile(r"(?<!\w)(?:و|ال|لل|ب|ل)*(?:قاع|غرف|صال|فصل|فصول|عنبر|جناح|مجلس|مكتب|مصلي|مطعم|كافتيري|انتظار)")
+_A_DOOR = re.compile(r"(?:(?:و|ف)?(?:له|لها|لهم|فيه|فيها|مع|ابغي|نبي|ابي|كل \w+|لكل \w+)\s+)*" + F._DOORS.pattern.replace("(?P<name>", "(?:"))
 
 
 def _stems(words):
@@ -101,6 +120,9 @@ def _measure_of(fact, levels):
 def _same_part(label, line):
     """Do both speak of all, or of the same part? One may name it in fewer words; «شقة أ» is not «شقة ب»."""
     only, theirs = label.get("only"), line.get("only")
+    if line.get("role") == "separate_entrance" and not only:
+        named = {w for w in _stems(label["quote"]) if re.match(F._SOMEBODY, w)} | _stems(" ".join(re.findall(r"(?<!\w)لل\w+", F.said(label["quote"]).low)))
+        return not theirs or not named or bool(named & _stems(theirs))      # whose door it is: more than the label says, or another's door
     if not only or not theirs or only is True:             # True: its words do not matter (corrections.py)
         return bool(only) == bool(theirs)
     only, theirs = _stems(only), _stems(theirs)

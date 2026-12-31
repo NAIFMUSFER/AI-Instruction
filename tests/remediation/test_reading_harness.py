@@ -322,6 +322,28 @@ class TheVerdict(unittest.TestCase):
         self.assertEqual([s for s in states if s[2] != "right"], [])
         self.assertEqual(judged.more, [])
 
+    def test_what_the_form_cannot_say_of_a_door_or_of_people(self):
+        """A label must give people a room and has no field for whose door it is: a reading that says either is not wrong."""
+        text = "حضانة لستين طفل، وباب للعمال من ورا، والقاعة تتسع ٤٠"
+        row = {"id": "own-4", "type": "kindergarten", "text": text, "not_requests": [], "facts": [
+            {"kind": "capacity", "role": "classroom", "value": 60, "quote": "لستين طفل"}, {"kind": "element", "role": "separate_entrance", "quote": "وباب للعمال من ورا"},
+            {"kind": "capacity", "role": "majlis", "value": 40, "quote": "والقاعة تتسع ٤٠"}]}
+        states = lambda people, door, hall=40: [one["state"] for one in S.Judged(row, item(row, reply([
+            {"kind": "capacity", "value": people, "quote": "لستين طفل"}, {"kind": "entrance", "quote": "وباب للعمال من ورا", **door},
+            {"kind": "capacity", "role": "majlis", "value": hall, "quote": "والقاعة تتسع ٤٠"}], None))["reading"]).facts]
+        self.assertEqual(states(60, {"only": "للعمال"}), ["right"] * 3)
+        self.assertEqual(states(70, {"side": "N"})[:2], ["asked", "wrong"])
+        other = {**row, "facts": [{**row["facts"][1], "role": "other", "name": "باب"}]}
+        judged = S.Judged(other, item(other, reply([{"kind": "entrance", "quote": "وباب للعمال من ورا", "only": "للعمال"}], None))["reading"])
+        self.assertEqual((judged.facts[0]["state"], judged.facts[0]["near"], judged.more), ("right", True, []))
+        doors = {"id": "own-5", "type": "office", "text": "باب خاص للمكتب وباب للشقة", "not_requests": [], "facts": [{"kind": "element", "role": "separate_entrance", "quote": "باب خاص للمكتب"}]}
+        for quote, whose, right in (("باب خاص للمكتب", "للمكتب", True), ("باب خاص للمكتب وباب للشقة", "للشقة", False)):
+            judged = S.Judged(doors, item(doors, reply([{"kind": "element", "role": "separate_entrance", "quote": quote, "only": whose}], None))["reading"])
+            self.assertEqual(judged.facts[0]["state"] == "right", right, "another's door is not his")
+        named = {**row, "facts": [{"kind": "capacity", "role": "majlis", "value": 40, "quote": "مجلس يتسع ٤٠"}], "text": "بيت فيه مجلس يتسع ٤٠"}
+        judged = S.Judged(named, item(named, reply([{"kind": "capacity", "value": 40, "quote": "يتسع ٤٠"}], None))["reading"])
+        self.assertNotEqual(judged.facts[0]["state"], "right", "he names the room, and the reading lost it")
+
     def test_the_type(self):
         for quote, state in (("عمارة سكنية", "asked"), ("نريدها", "wrong")):    # his words name another type; they name none
             self.assertEqual(scored(ROW, reply(ALL, "hotel", quote))["by_kind"]["type"][state], 1, quote)

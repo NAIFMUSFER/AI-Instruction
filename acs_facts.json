@@ -16,7 +16,7 @@
     "flats": {"ar": "عدد الشقق", "alone": "وحدة سكنية", "homes": "عدد الوحدات السكنية", "forms": ["وحدة سكنية واحدة", "وحدتان سكنيتان", "وحدات سكنية", "وحدة سكنية"], "thing": "flat", "group": "building", "counts": {"value": [0, 10000]}, "codes": {"state": ["asked", "ruled_out"]}, "scopes": ["floor", "upper", "storey"]},
     "parking": {"ar": "المواقف", "alone": "موقف سيارات", "thing": "parking", "group": "rooms", "counts": {"value": [0, 100000]}, "codes": {"state": ["asked", "ruled_out"]}, "scopes": ["flat"]},
     "docks": {"ar": "أرصفة التحميل", "alone": "رصيف تحميل", "group": "rooms", "counts": {"value": [0, 1000]}, "codes": {"side": ["N", "S", "E", "W"]}},
-    "capacity": {"ar": "السعة", "group": "rooms", "measures": {"value": [1, 10000000]}, "needs": [["role"], ["value"]]},
+    "capacity": {"ar": "السعة", "group": "rooms", "measures": {"value": [1, 10000000]}, "needs": [["value"]]},
     "room_size": {"ar": "مقاس غرفة", "group": "rooms", "measures": {"w": [0.5, 500], "d": [0.5, 500]}, "needs": [["role"], ["w", "d"]], "scopes": ["floor", "upper", "flat", "storey", "basement", "annex"]},
     "room_area": {"ar": "مساحة غرفة", "group": "rooms", "measures": {"value": [1, 1000000]}, "needs": [["role"], ["value"]], "scopes": ["floor", "upper", "flat", "storey", "basement", "annex"]},
     "height": {"ar": "الارتفاع", "group": "building", "measures": {"value": [1, 300]}, "codes": {"what": ["clear", "floor", "building"]}, "needs": [["what"], ["value"]], "scopes": ["storey"]},
