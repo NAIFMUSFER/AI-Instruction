@@ -3544,7 +3544,7 @@ def _cap_asked(rows, whole):
     count) marked as asked about (GM 2026-12-15, round 3: a conflict, never silent): the review
     notes both and does not hold the design to the cap (_measure, cap_note)."""
     counts = [r for r in whole if _his_count(r)] if isinstance(whole, list) else []
-    if not counts:
+    if not counts or read_by_ai(whole):
         return rows
     out = []
     for row in rows:
@@ -4873,6 +4873,7 @@ def not_done(rows, model=None, brief="", drawing=False):
     With ``brief``, the sizes and areas no row read follow (unread_items)."""
     out = _not_done(rows, model, brief, drawing)
     missing, judged = _missing_demands(model)
+    brief = "" if read_by_ai(rows) else brief              # what no line of his list held was named to him there
     seen = {plain(r["label"]) for r in out}
     for item in missing:
         if plain(item["label"]) not in seen and len(out) < 16:
@@ -5192,7 +5193,7 @@ def setback_sides(row, model, brief=""):
         return ["N", "S", "E", "W"]
     if side in ("N", "S", "E", "W"):
         return [side]
-    front = _street(model, brief)
+    front = row.get("street") or _street(model, "" if read_by_ai([row]) else brief)
     if front is None:
         return None
     return [front] if side == "front" else [_OPPOSITE[front]] if side == "back" else list(_AROUND[front])
@@ -5203,7 +5204,7 @@ def stated_setbacks(model, brief="", requirements=()):
     stated_setback_m rows, else from the brief's own (a project whose stored
     requirements predate them still keeps them)."""
     rows = [r for r in requirements or () if isinstance(r, dict) and r.get("metric") == "stated_setback_m"]
-    if not rows and brief:
+    if not rows and brief and not read_by_ai(requirements):
         rows = [r for r in extract(brief) if r.get("metric") == "stated_setback_m"]
     need = {}
     for row in rows:
@@ -5629,7 +5630,7 @@ _COUNTED_BEFORE = re.compile(r"(?:عدد|دور|ادوار|طوابق|مواقف
 def _several_said(brief, row):
     """Do his words say more than one of a thing whose number is not read («مصعدين»، «3 مصاعد»)?"""
     span, said = row.get("source_span"), row.get("evidence")
-    if row.get("metric") != "stated_space_present" or not isinstance(brief, str) or not isinstance(span, dict) or not said \
+    if read_by_ai([row]) or row.get("metric") != "stated_space_present" or not isinstance(brief, str) or not isinstance(span, dict) or not said \
             or type(span.get("start")) is not int or brief[span["start"]:span["start"] + len(said)] != said:
         return False
     a = span["start"]
@@ -5859,8 +5860,10 @@ def design_value(model, row, brief="", rows=()):
         return None
 
 
-def _mandatory_clearance(model, brief):
+def _mandatory_clearance(model, brief, row=None):
     local = isinstance(model.get("meta"), dict) and model["meta"].get("source") == "local-from-text"
+    if row and read_by_ai([row]):
+        return local or row.get("bound") == "min"
     mandatory = re.search(r"(?:الزامي|لا يقل عن|حد ادني|minimum|required).{0,16}(?:ارتفاع|clear height)"
                           r"|(?:ارتفاع|clear height)[^\n،,؛]{0,28}(?:الزامي|لا يقل عن|حد ادني|minimum|required)",
                           plain(brief or ""))
@@ -5997,6 +6000,8 @@ def _measured(model, row, used, brief):
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
         return "ok", "", None
+    if row.get("told") is True:       # a line of his list that no measure holds yet (acs_facts.start_rows)
+        return "note", "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % row.get("label"), None
     if metric == SHAPE_METRIC and shape_drawn_of(row):
         # Stage 4: a curved or angled wall, a cut corner or a bay window is drawn on an
         # outside wall of its room (acs_shape_apply); said when it is not, or in part.
@@ -6200,7 +6205,7 @@ def _measured(model, row, used, brief):
             return "mismatch", "طلبت ارتفاعًا صافيًا %s. %s %s م فقط." % (row.get("shown"), label, _f(top)), None, _told(
                 row, "ارتفاع الجدار %s م" % _f(top), "أقبل ارتفاع %s م بدل %s م" % (_f(top), _f(expected)))
         lower = " ومخازن أخرى في المخطط أخفض من المطلوب: %s." % lower if lower else ""
-        if not _mandatory_clearance(model, brief):
+        if not _mandatory_clearance(model, brief, row):
             return "note", ("الارتفاع الصافي المطلوب %s: ارتفاع الجدار في التصميم %s م، وعمق الإنشاء تحت السقف غير محدد، "
                             "فلم يُتحقق من الصافي؛ أكّده مع المصمم الإنشائي.%s" % (row.get("shown"), _f(top), lower)), None
         return "note", ("تعذّر التحقق من الارتفاع الصافي المطلوب %s. ارتفاع الجدار %s م. يلزم قياس الخلوص من "
@@ -6391,10 +6396,19 @@ def evidence_values(row):
     return said or None
 
 
+def read_by_ai(rows):
+    """Did an AI read this version's brief (acs_facts.start_rows)? Then its rows are the whole reading and stand as
+    stored: no pattern of this file or of another reads the brief again, adds a row or changes one. Every row of such
+    a version says so (``read_by``), whoever changed it later."""
+    return any(isinstance(r, dict) and READ_MARK in (r.get("source_id"), r.get("read_by")) for r in rows or ())
+
+
 def held_to_its_words(row):
     """``row``, or for a row read from the brief whose number is not one its own
     words state, that row read again from them (None when they state several)."""
     if not isinstance(row, dict) or row.get("source") != "requested" or row.get("source_id") not in BRIEF_SOURCES:
+        return row
+    if read_by_ai([row]):
         return row
     said = evidence_values(row)
     expected = row.get("expected")
@@ -6429,6 +6443,8 @@ def with_absent(rows, brief, whole=None):
     order caps (cap_rows) are held the same way, unless ``whole`` (the revision's whole
     requirements, ``rows`` by default) holds a storey count of his at or under it; one above it
     is asked about (_cap_asked, round 3)."""
+    if read_by_ai(rows) or read_by_ai(whole):
+        return rows
     return _cap_asked(_with_absent(rows, brief, whole), rows if whole is None else whole)
 
 
@@ -6460,6 +6476,8 @@ def _with_absent(rows, brief, whole):
 
 def _current_rows(requirements, brief):
     rows = list(requirements) if isinstance(requirements, list) else []
+    if read_by_ai(rows):
+        return rows
     if any(held_to_its_words(r) is not r for r in rows):
         rows = [kept for kept in (held_to_its_words(r) for r in rows) if kept is not None]
     stale = {r.get("metric") for r in rows if isinstance(r, dict) and r.get("source_id") == SOURCE_ID
@@ -6735,7 +6753,7 @@ def judged_key(row, message=None):
     in a later version is the same, and a number the owner changes is judged afresh. None for
     what no reading settles (_READ_METRICS), and for what he said later himself (an edit, a
     decision in the review)."""
-    if not isinstance(row, dict) or row.get("source_id", SOURCE_ID) != SOURCE_ID \
+    if not isinstance(row, dict) or row.get("source_id", SOURCE_ID) not in (SOURCE_ID, READ_MARK) \
             or row.get("metric") not in _READ_METRICS and row.get("id") != FLEET_ID:
         return None
     kept = {k: row[k] for k in _JUDGED_FIELDS if row.get(k) is not None}
@@ -6749,7 +6767,7 @@ def from_words(row):
     if not isinstance(row, dict):
         return False
     source = row.get("source_id")
-    return source in (SOURCE_ID, CHAT_SOURCE) or source is None and row.get("metric") in METRICS
+    return source in (SOURCE_ID, READ_MARK, CHAT_SOURCE) or source is None and row.get("metric") in METRICS
 
 
 def finding_key(row, issue):
@@ -6807,7 +6825,8 @@ def check(model, requirements, brief, absent=True):
     rows = rows_for(requirements if isinstance(requirements, list) else [], brief, absent)
     blocking, advisory, used = [], [], set()
     settled = misread(model)
-    if absent:  # a full review, never a decision about a different individual row
+    patterns = absent and not read_by_ai(requirements)
+    if patterns:  # a full review, never a decision about a different individual row
         issues, notes = _single_sides(model, brief)
         blocking.extend(issues)
         advisory.extend(notes)
@@ -6825,6 +6844,9 @@ def check(model, requirements, brief, absent=True):
             state, message, _, *told = _measured(model, row, used, brief)
         except (KeyError, TypeError, ValueError, IndexError):
             state, message, told = "note", "تعذّر على ACS مقارنة %s بالتصميم." % _quote(row), []
+        if state == "ok" and row.get("unmeasured"):        # «مسبحان»، «مصلى في الدور الأول»: found, and no more than that
+            state, message = "note", "«%s»: موجود في المخطط، ولم يتحقق ACS من %s؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
+                understood(row), row["unmeasured"])
         # What rests on words a machine read is asked about once; his box, press or decision holds.
         asked = {"ask": ask_row(row, told[0] if told else _told(row, "غير ذلك"), brief)} \
             if from_words(row) and told[:1] != [HOLDS] else {}
@@ -6846,17 +6868,19 @@ def check(model, requirements, brief, absent=True):
             # Older imported plans without clearance evidence retain their
             # review note. A local provisional hall or a mandatory minimum
             # must not pass as measured while the soffit is unknown.
-            if row.get("metric") == "stated_clear_height_m" and _mandatory_clearance(model, brief):
+            if row.get("metric") == "stated_clear_height_m" and _mandatory_clearance(model, brief, row):
                 blocking.append(dict(finding, severity="error", **asked))
                 continue
             advisory.append(finding)
-    if absent:
+    if patterns:
         # GM 2026-12-15: what the owner's words leave unclear is said, on every path.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
                          "message": unclear_note(item)[:1000]} for item in unclear_items(brief))
+    if absent:
         # FB-04 round 6 (decision 10): what an edit left unclear is said too, never nothing.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": "chat-unclear-%d" % n, "severity": "advisory",
                          "message": note[:1000]} for n, note in enumerate(edit_notes(brief), 1))
+    if patterns:
         # Decision 13: an item asked for, with words of his elsewhere about where or how it goes.
         advisory.extend({"code": UNCLEAR_CODE, "requirement_id": item[0], "severity": "advisory",
                          "message": qualified_note(item)[:1000]} for item in qualified_items(brief))
@@ -7480,6 +7504,10 @@ def follow_chat_request(before, candidate, brief, requirements, text):
             continue
         same = [r for r in rows if isinstance(r, dict) and _subject(r) == _subject(row)]
         found = [r for r in asked if _subject(r) == _subject(row)]
+        if row.get("read_by") == READ_MARK:                # a list has a line for each storey: the request meets the one it names
+            found = [r for r in found if r.get("level") in (None, row.get("level"))]
+            if any(type(r.get("level")) is int for r in found):
+                same = [r for r in same if r.get("level") == row.get("level")]
         value = shown_now = uses = bound = None
         if found and len(same) == 1 and len({_value_of(r) for r in found}) == 1:
             new = found[0]
@@ -7552,6 +7580,10 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     brief = _follow_absence(rows, read, low, brief, changes)
     brief = _follow_level_cap(rows, said, low, read, brief, changes)
     brief = _new_chat_rows(rows, asked, read, said, brief)
+    # A line of his list that was only told gives way to his newer word of the same thing.
+    newer = [r for r in rows if isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE]
+    rows[:] = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("about"), dict) and any(
+        _subject(r["about"]) == _subject(a) and a.get("level") in (None, r["about"].get("level")) for a in newer))]
     for note in _edit_unclear(said, low):
         brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
@@ -7574,4 +7606,6 @@ def follow_chat_request(before, candidate, brief, requirements, text):
         ids.add(rid)
         rows.append(dict(shape, id=rid, source_id=CHAT_SOURCE, evidence=evidence,
                          source_span={"start": len(brief) - len(evidence), "end": len(brief)}))
+    if read_by_ai(requirements):                           # the edit read its own words alone: the brief stays as the AI read it
+        rows = [dict(r, read_by=READ_MARK) if isinstance(r, dict) else r for r in rows or none_stated(brief)]
     return brief, rows, changes
