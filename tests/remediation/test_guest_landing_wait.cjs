@@ -22,9 +22,9 @@ const PHONE={viewport:{width:393,height:852},isMobile:true,hasTouch:true};
 const FALLBACK_WORDS=/مسودة مبسطة على جهازك|بعد تسجيل مجاني|إعادة محاولة العرض|تعذّر/;
 
 // `lose(path,opened)`: true when that request is answered 502, as one file was on the live site (31 Dec
-// 2026); `opened` counts the times the page was opened. `hold`: stay until that many ms after the last
-// opening and read the card again; `alsoError`: a script error of something else.
-async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?guest=1',hold=0,alsoError=false}){
+// 2026); `opened` counts the times the page was opened. `press`: then press that button and wait for the 3D.
+// `hold`: stay until that many ms after the last opening and read the card again; `alsoError`: a script error of something else.
+async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?guest=1',hold=0,alsoError=false,press=''}){
  const context=await browser.newContext(PHONE);let opened=0,t1=0;
  if(noWebGL)await context.addInitScript(()=>{const original=HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext=function(kind,...args){return /webgl/i.test(kind)?null:original.call(this,kind,...args);};});
@@ -60,8 +60,22 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
  }
  if(alsoError)await page.evaluate(()=>{setTimeout(()=>{throw new Error('something else');},0);});
  if(hold){await page.waitForTimeout(Math.max(0,hold-(Date.now()-t1)));seen.at(-1).later=await page.locator('#acsGuestFallbackStatus').innerText();}
+ let pressed=false;
+ if(press){
+  await page.locator(press).click();
+  pressed=await page.waitForFunction(()=>!!window.ACS?.guestWorkspaceReady&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000,polling:200}).then(()=>true,()=>false);
+ }
  await context.close();
- return {seen,errors,opened};
+ return {seen,errors,opened,pressed};
+}
+
+// Whether this browser fetches a module again after its import() failed on the same page.
+async function fetchesAgain(browser){
+ const page=await browser.newPage();let asked=0;
+ await page.route('**/*',route=>/leaf\.mjs/.test(route.request().url())?(++asked===1?route.fulfill({status:502,body:''}):route.fulfill({status:200,headers:{'content-type':'text/javascript'},body:'export const ok=1;'})):route.fulfill({status:200,headers:{'content-type':'text/html'},body:'<p></p>'}));
+ await page.goto(ORIGIN+'/');
+ const got=await page.evaluate(async()=>{for(let i=0;i<2;i++)try{await import('/leaf.mjs');return true;}catch{}return false;});
+ await page.close();return got;
 }
 
 (async()=>{
@@ -135,28 +149,37 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
    assert.match(failed.later,/في هذا المتصفح/,'and still says so later: '+failed.later);
    console.log('PASS without WebGL the schematic comes at once and says why, and keeps saying it');
   }
-  // One file of the 3D lost on the way (answered 502): asked for again, and the 3D opens. A browser that
-  // never fetches a failed module twice on one page (Chrome 151) gets it by the page being opened again.
+  // One file of the 3D lost on the way (answered 502). A browser that fetches a failed module again opens
+  // the 3D with nothing said; one that remembers the failure (Chrome 151) says it is the connection. In
+  // both, his own press on the button opens the 3D, and the page never opens again by itself.
   const FILE='/app/render/surface-patterns.mjs',GONE=/لم تصل كل ملفات[^.]*والسبب غالبًا من الاتصال بالإنترنت/,THIS_BROWSER=/هذا المتصفح|جرّب متصفحًا/;
-  let asked=0;
-  for(const [name,lose,times] of [['one lost file',path=>path===FILE&&++asked===1,[1,2]],['a file lost for as long as the page is open',(path,opened)=>path===FILE&&opened===1,[2]]]){
-   const {seen,opened}=await landing(browser,{lose});
-   assert.equal(seen.at(-1).ready,true,name+', the 3D opens: '+JSON.stringify(seen.at(-1)));
-   assert.ok(times.includes(opened),name+': the page was opened '+opened+' times');
-   const said=seen.find(s=>s.state==='unavailable'||/تعذّر|لم تصل/.test(s.text));
-   assert.equal(said,undefined,name+', and nothing says it failed: '+JSON.stringify(said));
-   console.log('PASS '+name+' is asked for again and the 3D opens');
+  {
+   let asked=0;
+   const again=await fetchesAgain(browser),{seen,opened}=await landing(browser,{lose:path=>path===FILE&&++asked===1});
+   assert.equal(opened,1,'the page is not opened again by itself');
+   if(again){
+    assert.equal(seen.at(-1).ready,true,'the 3D opens: '+JSON.stringify(seen.at(-1)));
+    const said=seen.find(s=>s.state==='unavailable'||/تعذّر|لم تصل/.test(s.text));
+    assert.equal(said,undefined,'and nothing says it failed: '+JSON.stringify(said));
+   }else assert.match(seen.at(-1).text,GONE);
+   console.log('PASS one lost file: '+(again?'asked for again and the 3D opens':'this browser asks once a page, so the connection is named'));
+  }
+  {
+   const {seen,opened,pressed}=await landing(browser,{lose:(path,times)=>path===FILE&&times===1,press:'#guestFallbackReload'});
+   assert.match(seen.at(-1).text,GONE);
+   assert.equal(opened,2,'opened again by his press alone');assert.equal(pressed,true,'and the 3D opens');
+   console.log('PASS a file lost for as long as the page is open: the button opens the 3D');
   }
   // It never arrives: the connection is named, not the browser; the way to try again is there.
   for(const [name,lost] of [['a file of the 3D',FILE],['a file of the page itself','/app/core/journey.mjs']]){
    const {seen,opened}=await landing(browser,{lose:path=>path===lost,hold:14000,alsoError:true});
-   assert.equal(opened,2,name+': opened again once, never in a loop');
+   assert.equal(opened,1,name+': the page is not opened again by itself');
    const failed=seen.at(-1);
    assert.equal(failed.state,'unavailable',name+': '+JSON.stringify(failed));
    assert.match(failed.later,GONE,name+', still past 12 s with an error of something else: '+failed.later);
    assert.match(failed.text,GONE,name);assert.doesNotMatch(failed.text,THIS_BROWSER,name);
    assert.match(failed.text,/إعادة محاولة العرض/,name);
-   assert.ok(failed.at<40000,name+' is said without waiting for the 45 s limit ('+failed.at+' ms)');
+   assert.ok(failed.at<30000,name+' is said without waiting for the 45 s limit ('+failed.at+' ms)');
    console.log('PASS '+name+' that never arrives is said to be the connection, not the browser');
   }
   // The visitor's own project: the simplified studio still opens, and says why it is the simple one.
