@@ -1266,7 +1266,7 @@ body.acs-entered.acs-workspace-missing:not(.acs-connected)>:not(#acsWorkspaceMis
 body.acs-entered.acs-workspace-missing:not(.acs-connected)>#acsWorkspaceMissing{display:block;position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);
   z-index:60;box-sizing:border-box;width:min(440px,calc(100vw - 32px));max-height:calc(100dvh - 32px);overflow:auto;padding:24px;
   background:var(--ui-surface);color:var(--ui-text);border:1px solid var(--ui-border);border-radius:var(--ui-radius-lg);box-shadow:var(--ui-shadow),0 0 0 100vmax var(--ui-bg);line-height:1.8;text-align:start}
-#acsWorkspaceMissing h1{margin:0 0 8px;font-size:20px;outline:none}
+#acsWorkspaceMissing h1{margin:0 0 8px;font-size:20px;outline:none;box-shadow:none}
 #acsWorkspaceMissing p{margin:0 0 16px;font-size:16px}
 #acsWorkspaceMissing div{display:flex;flex-wrap:wrap;gap:10px}
 #acsWorkspaceMissing button{min-height:48px;padding:8px 20px;font:inherit;font-weight:700;cursor:pointer;border-radius:var(--ui-radius);

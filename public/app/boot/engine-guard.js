@@ -186,7 +186,7 @@
       var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)), age=Date.now()-from.at;
       if(!Number.isSafeInteger(from.at)||age<0||age>=CARRY_MS)return 0;
       if(from.entry&&!(Number.isSafeInteger(from.google)&&from.google===googleTrip)){
-        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index);
+        var nav=window.navigation, before=nav.entries().slice(0,nav.currentEntry.index+(from.here?1:0));
         var at=before.map(function(e){return e.key;}).indexOf(from.entry);
         if(at<0||before.slice(at+1).some(function(e){
           var u=new URL(e.url);
@@ -214,6 +214,16 @@
       var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));from.google=id;
       sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));
     }catch(e){}
+  }
+  // His projects did not open and this page will be opened again (workspaceMissing, below): the
+  // answer from Google is good for one opening, so from now on this very page is what shows the tab.
+  function keepHere(){
+    if(!carriedFor())return false;
+    try{
+      var from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN));delete from.google;
+      if(from.entry){from.entry=window.navigation.currentEntry.key;from.here=true;}
+      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify(from));return true;
+    }catch(e){return false;}
   }
   function setMode(next){
     markInvalid(null);
@@ -786,7 +796,7 @@
     return typeof uid==="string"&&uid&&typeof pid==="string"&&pid ? "acs_local_project:"+uid+":"+pid : null;
   }
   window.ACS_AUTH={contract:"acs-production-auth/1.2",init:authInit,loadSession:loadSession,freshSession:freshSession,storageScope:storageScope,acsFetchJSON:acsFetchJSON,
-    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
+    bootstrapProject:bootstrapProject,addLogout:addLogout,clearSession:clearSession,isLocalTestHost:localHost,isGuest:function(){return guestEntry;},googleTrip:function(){return googleTrip;},keepHere:keepHere,guestProjectId:guestProjectId,savedBeforeLaunch:savedBeforeLaunch,memberStudio:memberStudio};
 })();
 
 window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_AUTH.isGuest()),
@@ -1036,7 +1046,8 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     var box=document.createElement('section'),title=document.createElement('h1'),why=document.createElement('p'),row=document.createElement('div');
     box.id='acsWorkspaceMissing';box.setAttribute('role','alert');box.setAttribute('aria-labelledby','acsWorkspaceMissingTitle');
     title.id='acsWorkspaceMissingTitle';title.tabIndex=-1;title.textContent='لم تُفتح صفحة مشاريعك';
-    why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة في هذا المتصفح. أعد المحاولة، أو جرّب متصفحًا أحدث. ')+'مشاريعك المحفوظة في حسابك كما هي.';
+    why.textContent=(mainLost?'لم تصل كل ملفات الصفحة، '+LOST+'أعد المحاولة. ':'تعذّر تشغيل الصفحة. أعد المحاولة، وإن تكرّر ذلك فجرّب متصفحًا آخر. ')+'مشاريعك المحفوظة في حسابك كما هي'+
+      (window.ACS_AUTH&&window.ACS_AUTH.keepHere()?'، ووصفك الذي كتبته محفوظ في هذا التبويب لدقائق.':'.');
     [['acsWorkspaceAgain','إعادة المحاولة',function(){location.reload();}],
      ['acsWorkspaceLeave','خروج',function(){var out=byId('acsLogout');if(out)out.click();}]].forEach(function(item){
       var b=document.createElement('button');b.type='button';b.id=item[0];b.textContent=item[1];b.addEventListener('click',item[2]);row.append(b);

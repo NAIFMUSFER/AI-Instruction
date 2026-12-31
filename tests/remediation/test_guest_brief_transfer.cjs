@@ -327,7 +327,7 @@ async function newcomer(browser){
   const words='فيلا دوران على أرض ٢٠×٢٥ م، مجلس بمدخل خاص، بدون قبو';
   const user={id:'newcomer',email:'new@example.test',user_metadata:{}};
   const session=who=>({access_token:'local',refresh_token:'local',expires_at:Math.floor(Date.now()/1000)+3600,user:who});
-  async function open({confirm=false,googleBack='code'}={}){
+  async function open({confirm=false,googleBack='code',lost=()=>false}={}){
     const context=await browser.newContext({viewport:{width:393,height:852},locale:'ar-SA',hasTouch:true,isMobile:true,serviceWorkers:'block'});
     const seen=[];
     await context.route('**/*',route=>{
@@ -337,6 +337,7 @@ async function newcomer(browser){
         (googleBack==='code'?'code=11111111-1111-4111-8111-111111111111':'error=access_denied')+'">back</a>'});
       if(url.origin!==home)return block();
       if(url.pathname==='/health')return route.fulfill({json:{ok:true,api_key_configured:true}});
+      if(lost(url.pathname))return route.fulfill({status:502,body:''});
       if(!url.pathname.startsWith('/v1/'))return serve(route,home)||block();
       seen.push(url.pathname+(action?' '+action:''));
       if(url.pathname==='/v1/auth/signup')return route.fulfill({json:confirm?{ok:true,pending_confirmation:true,session:null}:session(user)});
@@ -420,6 +421,28 @@ async function newcomer(browser){
       await page.locator('#acsAuthEmailToggle').tap();await account(page);
     }
     await arrived(page,'google.'+googleBack+'-finds-his-words');
+    await context.close();
+  }
+  for(const by of ['google','email']){
+    // A file of his projects page is lost on the way back, twice; his words are there when it opens.
+    let dead=false;
+    const {context,page}=await open({lost:path=>dead&&path==='/app/ui/connected-workspace.mjs'});
+    await describe(page);
+    if(by==='google'){
+      await page.locator('#acsAuthGoogle').tap();await page.waitForURL(google+'/**');dead=true;
+      await page.locator('#back').click();await page.waitForURL(home+'/**',{waitUntil:'commit'});
+    }else{
+      dead=true;await page.reload();await page.waitForFunction(()=>document.getElementById('acsAuthTitle')?.textContent==='حساب جديد');
+      await account(page);
+    }
+    const box=page.locator('#acsWorkspaceMissing');
+    for(const last of [false,true]){
+      await box.waitFor();
+      check(by+'.lost-page-says-his-words-are-kept'+(last?'-again':''),/لم تصل كل ملفات الصفحة[^]*وصفك الذي كتبته محفوظ في هذا التبويب لدقائق/.test(await box.innerText()));
+      dead=!last;
+      await Promise.all([page.waitForEvent('framenavigated'),page.locator('#acsWorkspaceAgain').tap()]);
+    }
+    await arrived(page,by+'.lost-page-opened-again-finds-his-words');
     await context.close();
   }
   {
