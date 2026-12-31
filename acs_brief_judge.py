@@ -313,6 +313,9 @@ DELIVERED = ("مخطط لكل دور، ومخطط الموقع، ومقطعان�
 REPORT_CHARS = 6000
 
 
+_SETTLED = ("تصحيح مني: ", "توضيح مني: ", "لا أقصد: ")      # acs_facts.FIXED, MEANT, NOT_MEANT
+
+
 def request(model, brief, findings, again=(), report=""):
     """(instructions, prompt). ``findings``: the patterns' findings, [{"key", "message"}].
     ``again``: the demands of an earlier reading, judged again by the same words.
@@ -320,6 +323,8 @@ def request(model, brief, findings, again=(), report=""):
     lines = ["%d. %s" % (n, str(f.get("message") or "")[:500]) for n, f in enumerate(findings, 1)]
     prompt = "وصف المالك:\n<brief>\n%s\n</brief>\n\nالتصميم المقيس:\n<design>\n%s\n</design>\n\nملاحظات الفحص الآلي:\n%s" % (
         str(brief or ""), facts(model), "\n".join(lines) or "لا توجد؛ أعد notes فارغة.")
+    if any(line.startswith(_SETTLED) for line in str(brief or "").split("\n")):     # his first words are not the last ones
+        prompt += "\n\nأسطر «تصحيح مني» و«توضيح مني» و«لا أقصد» في آخر الوصف كتبها المالك بعد أن راجعه: احكم بها، ولا تعدّ ما ألغته من أول الوصف طلبًا."
     prompt += "\n\nملفات التسليم مع كل تصميم: %s." % DELIVERED
     if report:
         prompt += "\n\nتقرير المصمم للمالك:\n<report>\n%s\n</report>" % str(report)[:REPORT_CHARS]

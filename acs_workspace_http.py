@@ -226,7 +226,9 @@ def _needs_large_input(scope, maximum):
 # exports, a download one.
 ACTOR_HOURLY = {"file": (120, "تنزيل ملفات التصميم"), "export": (150, "تجهيز الملفات والمجسّمات"),
                 "upload": (30, "رفع المخططات"), "edit": (300, "التعديلات المباشرة"),
-                "words": (120, "قراءة الأوصاف والطلبات المكتوبة")}
+                "words": (120, "قراءة الأوصاف والطلبات المكتوبة"),
+                # Every press on «فهمنا من وصفك» is one: free, and never in the way of the start above.
+                "answers": (600, "تصحيح ما فهمناه من وصفك")}
 _ACTOR_WINDOWS = RL.MemoryBackend(max_keys=20000)
 
 
@@ -252,10 +254,34 @@ async def _read_words(store, project_id, actor_id, command):
     itself runs in the worker pool, never on this server's one event loop (audit 25-12)."""
     before = await asyncio.to_thread(SERVICE.workspace, store, project_id, actor_id)
     _actor_hour(actor_id, "words")
-    read = await _in_turn(actor_id, "read_words", command)
+    read = await _in_turn(actor_id, "read_words", command, *await _reading_named(store, project_id, actor_id, command))
     if "error" in read:
         raise PlanError(read["error"]["code"], read["error"]["message"])
     return before, read
+
+
+async def _reading_named(store, project_id, actor_id, command):
+    """[the finished reading a start names (``reading``)], or [] for a start as before it."""
+    import acs_facts_read as FR
+    if not FR.enabled() or not isinstance(command, dict) or command.get("action") != "design" or "reading" not in command:
+        return []
+    return [await asyncio.to_thread(FR.of_job, store, project_id, actor_id, command["reading"])]
+
+
+async def _answer_reading(store, project_id, actor_id, command):
+    """«فهمنا من وصفك» as it stands with his answers and changes: free, with no job, applied here alone."""
+    import acs_facts_read as FR
+    _actor_hour(actor_id, "answers")
+    stored = await asyncio.to_thread(FR.of_job, store, project_id, actor_id, command.get("reading"))
+    read = await _in_turn(actor_id, "read_words", command, stored)
+    if "error" in read:
+        raise PlanError(read["error"]["code"], read["error"]["message"])
+    return {"ok": True, **read}
+
+
+def _reads_facts():
+    import acs_facts_read as FR
+    return FR.enabled()
 
 
 async def _in_turn(actor_id, target, *args, paid=False):
@@ -2391,6 +2417,8 @@ class WorkspaceMiddleware:
                 result = await self._start(scope, store, project_id, actor_id, command)
             elif action == "design":
                 result = await self._start_design(store, project_id, actor_id, command, scope=scope)
+            elif action == "answer_reading" and _reads_facts():
+                result = await _answer_reading(store, project_id, actor_id, command)
             elif action == "design_rows":
                 # The rows the review will hold the design to, listed in the owner's
                 # confirmation before the start (round 5, 2026-12-07). No job, no provider request.
@@ -2519,6 +2547,8 @@ class WorkspaceMiddleware:
                 result["designer_limit_scope"] = DESIGNER.limit_scope()
                 # The description's limit for a design, for the counter under it.
                 result["designer_brief_max_chars"] = DESIGNER.D.BRIEF_MAX_CHARS
+                if _reads_facts():        # his words are read and said back to him before a full design
+                    result["reading_facts"] = True
                 result["running_job"], result["last_failed_job"], balance = await asyncio.gather(
                     asyncio.to_thread(_running_job, store, project_id),
                     asyncio.to_thread(_last_failed_job, store, project_id, actor_id, result.get("head")),

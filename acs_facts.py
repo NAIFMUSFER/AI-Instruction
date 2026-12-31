@@ -2049,7 +2049,8 @@ def settled(text, reply, building_type=None, answers=None, changes=None):
     """check(), with what he answered ({n: code}) and changed ({n: {"drop": True} | {"value": N} | {"state": …}}).
     A line he settled is his: it has ``his`` («fixed», «meant», or «placed» when only its place was asked), and no
     guard doubts it again. A line he did not is asked about when it speaks against one of his. ``said`` holds the
-    sentences that tell the designer, one a line: [{"n", "text"}]. NotHis: no such line, question or choice."""
+    sentences that tell the designer, one a line: [{"n", "text"}], and ``was`` the rows those lines gave before.
+    NotHis: no such line, question or choice."""
     answers, changes = dict(answers or {}), dict(changes or {})
     kind, reply, building_type = answers.pop(0, None), dict(reply), building_type
     base = check(text, reply, building_type)
@@ -2075,6 +2076,8 @@ def settled(text, reply, building_type=None, answers=None, changes=None):
     if answers and (not changes or not all(_ANSWER.fullmatch(str(code)) for code in answers.values())):
         raise NotHis("choice")                             # else a change of his took the question away
     out = his.reading()
+    mine = {"read-%d" % (i + 1) for i in {*his.his, *his.gone}}
+    out["was"] = [row for row in rows(text, base) if row["id"] in mine] if mine else []
     if kind is not None and out["type"]:
         out["type"] = {**out["type"], "his": True}
     return out
@@ -2130,6 +2133,14 @@ class _His:
         one, two, was = self.facts[i], self.facts[k], self.first[k]
         if not any(narrowed(f) or "when" in f for f in (one, two)) and _clash(one, two):
             return True
+        thing = lambda f: f.get("role") or KINDS[f["kind"]].get("thing")
+        if refused(two) and not refused(one) and "when" not in one and thing(two) and thing(one) == thing(two) \
+                and two.get("name") in (None, one.get("name")) and two.get("scope", "building") in ("building", one.get("scope")):
+            return True                                    # «بلا مجلس», and its size or one part of it stands elsewhere
+        whole = max((j for j in range(i) if self.first[j]["kind"] == one["kind"] and not self.first[j].get("part_of")), default=None)
+        if one.get("part_of") and whole == k and not refused(one) and "when" not in one \
+                and (refused(two) or "bound" not in two and one.get("value", 1) > two.get("value", 1)):
+            return True                                    # «منها مطبخ خارجي»، of kitchens he now refuses
         same = lambda f: [f.get(x) for x in ("kind", "role", "name", "scope", "only", "part_of", "value")]
         return "value" in one and was.get("value") != two.get("value") and same(one) == same(was)
 
