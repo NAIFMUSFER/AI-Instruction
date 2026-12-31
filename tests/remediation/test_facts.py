@@ -1164,9 +1164,12 @@ class Shape(unittest.TestCase):
         text = "رصيفين للتريلات من الخلف وارتداد من الخلف ٣ متر"
         reading = read(text, fact("docks", "رصيفين للتريلات من الخلف", value=2, side="back"), fact("setback", "ارتداد من الخلف ٣ متر", side="back", value=3))
         self.assertEqual([(line["state"], line["fact"].get("side")) for line in reading["lines"]], [("read", None), ("read", "back")])
-        for text, quote in (("ابي مسبح في الخلف وملعب", "مسبح"), ("سكن الامام فوق المسجد وحديقة أمامها", "سكن الامام")):
+        for text, quote in (("ابي مسبح في الخلف وملعب", "مسبح"), ("مسجد وفي الخلف غرفة إمام وحديقة", "غرفة إمام"), ("مصنع وفي الخلف سكن عمال أجانب", "سكن عمال أجانب"),
+                            ("مطعم وفي الخلف غرفة مخلفات", "غرفة مخلفات"), ("وفي الخلف مسبح جنب المجلس وملعب", "مسبح جنب المجلس")):
             line = read(text, fact("element", quote, role="other", name=quote, side="back"))["lines"][0]
             self.assertEqual((line["state"], line["why"]), ("ask", ["shape"]), "a side his quote does not say is never dropped silently")
+        for text, side in (("حديقة خلفية", "back"), ("مسبح ورا البيت", "back"), ("جلسة من الأمام", "front"), ("ممرات جانبية", "sides"), ("أشجار من كل الجهات", "all")):
+            self.assertEqual(read(text, fact("element", text, role="other", name=text, side=side))["lines"][0]["state"], "read", text)
         self.assertEqual(read("المدخل من فوق", fact("entrance", "المدخل من فوق", side="up"))["lines"][0]["why"], ["shape"])
 
 

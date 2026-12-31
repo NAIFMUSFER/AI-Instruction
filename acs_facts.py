@@ -136,7 +136,7 @@ def _fact(item):
     if isinstance(item.get("scope"), dict):
         item = {**item, "scope": item["scope"].get("is"), "scope_quote": item["scope"].get("quote")}
     known = _one_of(item.get("kind"), KINDS)
-    if known and item["kind"] != "setback" and _one_of(item.get("side"), _NEAR) and _NEAR_SAID.search(said(_words(item.get("quote"))).low):
+    if known and item["kind"] != "setback" and _one_of(item.get("side"), _NEAR) and _NEAR[item["side"]].search(said(_words(item.get("quote"))).low):
         item = {**item, "side": None}                      # «رصيفين من الخلف»: no compass side, and his quote keeps the words
     fact, bad = {"kind": item["kind"] if known else "unclear", "quote": _words(item.get("quote"))}, not known
     for name, value in item.items() if known else ():
@@ -160,8 +160,11 @@ def _fact(item):
     return fact
 
 
-_NEAR = [side for side in KINDS["setback"]["codes"]["side"] if len(side) > 1]
-_NEAR_SAID = re.compile(r"(?<!\w)(?:[وفبل]?(?:امام|قدام|ورا)(?:ه|ها)?(?!\w)|\w{0,3}(?:امامي|واجه|خلف|جانب|جنب|جوانب|جهات))")
+# The words of a side that is no compass side, whole: «غرفة إمام»، «أجانب»، «مخلفات» and «جنب المجلس» say none.
+_NEAR = {side: re.compile(r"(?<!\w)(?:" + words + r")(?!\w)") for side, words in (
+    ("front", r"[وب]?(?:ال)?(?:امامي|اماميه|واجهه)|(?:من|في)\s+(?:ال)?امام|[وفب]?قدام"),
+    ("back", r"[وب]?(?:ال)?(?:خلف|خلفي|خلفيه)|[وفب]?ورا"),
+    ("sides", r"[وب]?(?:ال)?(?:جانبين|جانبي|جانبيه|جوانب)"), ("all", r"(?:كل|جميع)\s+(?:الجهات|الجوانب)"))}
 _ALONE_OF = re.compile(r"(?<!\w)(?:ال)?(?:منفصل|مستقل|خاص|لحال)(?:ه|هم|ها)?(?!\w)")
 _NO_SCOPE = {("height", "floor"), ("coverage", "storey:0")}     # the height of every storey, the share of the land under the ground one
 
