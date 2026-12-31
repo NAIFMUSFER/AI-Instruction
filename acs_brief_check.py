@@ -6523,7 +6523,7 @@ _SIDE_ASKS = re.compile(r"(?:^|\s)[وف]?(?:[انتي](?:ريد|بي|بغي|بغ
                         r"|[يت]كون|[يت]صير|لازم|ضروري|المطلوب|مطلوب|المهم|اهم\s+ش[يئ]ء?|لذلك|ان|انا|يوجد|هناك|عند(?:ي|نا)|(?:في|ب)(?:ه|ها)"
                         r"|[يت]شمل|[يت]ضم|[يت]حتوي\s+علي|(?:[يت]تكون|مكونه?)\s+من|(?:ال)?(?:دور|طابق)(?:\s+(?:ال)?\w+)?|(?:دور|طابق)ين"
                         r"|(?:فيلا|فله|بيت|منزل|شقه|دوبلكس|استراحه|شاليه)(?:\s+صغيره?|\s+كبيره?)?)\s+$")
-_SIDE_SAID = re.compile(r"(?:\d|" + _B + r"(?:متر|مترين|امتار|م|سم|سنتي\w*|نصف|نص|ربع))\s*$")     # a size just finished
+_SIDE_SAID = re.compile(r"(?:(?P<bare>\d)|" + _B + r"(?:متر|مترين|امتار|م|سم|سنتي\w*)|\sو\s*(?:نصف|نص|ربع))\s*$")     # a size just finished, not «في نص المطبخ»
 _SIDE_LISTED = re.compile(r"(?:^|\s)(?P<and>[وفل]?)(?:(?:\d{1,2}|" + _WORD + r")\s+)?(?:ال)?(?:مطبخ|مجلس|مجالس|مقلط|ديوانيه|صاله|صالات|صالتين|حمام|حمامات|حمامين"
                           r"|غرف(?:ه|تين|تا)?(?:\s+(?:ال)?(?:نوم|طعام|غسيل|ملابس|خادمه|سا[يئ]ق|ضيوف|معيشه))?|دور(?:ه|تين|ات)\s+(?:ال)?مياه|مغاسل"
                           r"|مكتب|مخزن|مستودع|مصلي|مسبح|حوش|فناء|حديقه|ملحق|قبو|مصعد|بلكونه|شرفه)ا?"
@@ -6532,7 +6532,9 @@ _SIDE_LISTED = re.compile(r"(?:^|\s)(?P<and>[وفل]?)(?:(?:\d{1,2}|" + _WORD + 
 
 _SIDE_EACH = re.compile(r"(?:^|\s)(?P<and>و?)(?:مع\s+)?(?:ل?كل|مع)\s+$")
 # «الأبواب:» and the lines under it: the rooms there name the openings.
-_OPENINGS_TITLE = re.compile(r"(?:ابواب|شباب?يك|نوافذ|درايش|فتحات|اثاث|بلكونات|ستا[يئ]ر)(?:[^\n:]{0,40}:[^:]*|\s+[-–—][^\n]*)$")
+_OPENINGS_TITLE = re.compile(r"(?:ابواب|شباب?يك|نوافذ|درايش|فتحات|اثاث|بلكونات|ستا[يئ]ر)(?:[^\n:.]{0,40}:(?:[^:.]|(?<=\d)\.(?=\d))*|\s+[-–—][^\n]*)$")
+
+_OPENING_SIZED = re.compile(r"(?<!\w)[وف]?(?:ال)?(?:باب|ابواب|شباك|شباب?يك|نافذه|نوافذ|دريشه|درايش|فتحه|فتحات|دولاب|دواليب)(?!\w).*(?:\d|متر)")
 
 
 def _opens_phrase(before, joined):
@@ -6542,7 +6544,8 @@ def _opens_phrase(before, joined):
         each = _SIDE_EACH.search(before)          # «باب كل غرفة نوم»، «حمام مع غرفة نوم»: what stands before it says whose
         if each:
             before, joined = before[:each.start()] + " ", joined or each["and"] == "و"
-        if not before.strip() or not joined and _SIDE_ASKS.search(before) or _SIDE_SAID.search(before):
+        said = _SIDE_SAID.search(before)
+        if not before.strip() or not joined and _SIDE_ASKS.search(before) or said and (joined or not said["bare"]):
             return True
         listed = joined and _SIDE_LISTED.search(before)
         if not listed:
@@ -6551,7 +6554,7 @@ def _opens_phrase(before, joined):
     return False
 
 
-_WITH_WALLS = re.compile(r"\s*(?:صافي\s+)?(?:شامل\w*|مع|بما\s+فيها?)\s+(?:سماكه\s+|سمك\s+)?(?:ال)?(?:جدران|جدار|حوا[يئ]ط)")      # not a clear size
+_WITH_WALLS = re.compile(r"\s*(?:صافي\s+)?(?:شامل\w*|مع|بما\s+فيها?)\s+(?:سماكه\s+|سمك\s+)?ال(?:جدران|جدار|حوا[يئ]ط)")      # not a clear size
 # «زد عرض المجلس 1 م»: by one metre.
 _BY_HOW_MUCH = re.compile(r"(?<![\w])[وفب]?(?:زد|زيد\w*|زياده|كبر\w*|تكبير|وسع\w*|توسيع|قلل\w*|تقليل|ا?نقص\w*|صغر\w*|تصغير|بدل\w*|نفس|مثل|كامل)(?![\w])")
 _CLAUSE_OF = re.compile(r"[\n،,؛;:؟?!()\-–—•*]|(?<!\d)\.|\.(?!\d)")
@@ -6600,7 +6603,8 @@ def _single_sides(model, brief):
                 or _LAND_STEP.search(before):
             continue
         # «شباك المجلس طوله 3 م والصالة 2 م»: after another thing's measure the next room is that thing's too.
-        if not _opens_phrase(before, reader.low[m.start()] in "وف") or others and others[0] >= m.start()-len(before) and others[1] != m["room"]:
+        if not _opens_phrase(before, reader.low[m.start()] in "وف") or others and others[0] >= m.start()-len(before) and others[1] != m["room"] \
+                or _OPENING_SIZED.search(before) and m["room"] not in before:
             others = m.start(), m["room"]
             continue
         side, end = _side_said(reader.low, m)
