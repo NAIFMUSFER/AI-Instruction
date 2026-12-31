@@ -80,7 +80,9 @@ _ELIDED = re.compile(r"\b(?:لكل (?:منها|واحده|وحده|غرفه) " +
 # الأولاد»): such a request is not measured, and the review of the whole description looks at it.
 # It takes the request back only when it says no more than that: «لا أريده». What goes on refuses another
 # thing («المطبخ متصل بالصالة لا أريد جدارا بينهما»), and the request stands.
-_NO_MORE = r"(?= و|$| (?:ابدا|نهائيا|اطلاقا|بتاتا|خلاص|الان|الحين|حاليا|لان\w*|عشان\w*|علشان\w*|بسبب)\b)"
+# «و» goes on to the next thing, but «واسع» and «واجهة» are words of their own.
+_NO_MORE = (r"(?= و(?!اسع|اطي|اقف|اضح|احد|اجه|صل|سط|رق|ردي|حيد|همي)| ?$| (?:ابدا|نهائيا|اطلاقا|بتاتا|بالمره|خلاص|الان|الحين|حاليا|لان\w*|عشان\w*|علشان\w*|بسبب"
+            r"|من فضل\w*|في (?:ال)?(?:تصميم|مخطط|بيت|فيلا)|بينهما? ?$)(?:\b|$))")
 _NOT_NEEDED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما|مو|مب|موب|مهو|ماهو|ما هو|ليس|غير) ?(?:احتاج|نحتاج|يحتاج|يلزم|ضروري|لازم|مهم|مطلوب|شرط)\w*"
                          r"|(?:ما ?له|لا) داعي(?: (?:له|لها|لذلك))?|(?:است|نست)غني عن(?:ه|ها))" + _NO_MORE)
 _NOT_WANTED = re.compile(r"^(?: (?!و)\w+)? (?:(?:لا|ما) ?(?:اريد|نريد|ا?بي|ا?بغ[اي]|نبي|نبغ[اي]|ارغب|نرغب)\w*(?: (?:به|بها|فيه|فيها))?"
@@ -199,7 +201,7 @@ def extract(brief):
                 key = kind + "_" + "_".join(sorted((a, b)))
                 # Dropping a requirement leaves the choice open. Removing
                 # the door itself explicitly ("إلغاء الباب") forbids it.
-                rest = clause[match.end():]
+                rest = clause[match.end():match.end()+200]
                 if _WITHDRAW.search(before) or _NOT_NEEDED.search(rest):
                     rules.pop(key, None)
                     continue

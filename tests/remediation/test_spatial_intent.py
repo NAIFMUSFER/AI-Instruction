@@ -286,10 +286,11 @@ class Evidence(unittest.TestCase):
         # Third look, 31 Dec 2026: «لا أريد جدارا بينهما» told the designer to avoid the opening he asks for.
         door, joined = "باب بين المطبخ وغرفة الطعام ", "المطبخ متصل بالصالة "
         for text in (door + "لا أريده زجاجي", door + "ما أبي شبابيك على الجار", door + "لا أحتاج ممر", door + "يمر منه الأكل",
-                     door + "حتى لا يمر الأكل من الصالة", joined + "لا أريد جدارا بينهما", joined + "لا أحتاج بابا بينهما", joined + "ما نبي ممر بينهم"):
+                     door + "حتى لا يمر الأكل من الصالة", joined + "لا أريد جدارا بينهما", joined + "لا أحتاج بابا بينهما", joined + "ما نبي ممر بينهم",
+                     door + "ما أبيه واسع", joined + "لا أريد وصلة طويلة"):
             [rule] = extract(text)
             self.assertFalse(rule["deny"], text)
-        for tail in ("لا أريده", "ما أبيه", "ما نبغاه", "لا أريده أبدا", "ما أبيه لأنه يزعجنا"):
+        for tail in ("لا أريده", "ما أبيه", "ما نبغاه", "لا أريده أبدا", "ما أبيه لأنه يزعجنا", "لا أريده من فضلك", "لا أريده والمطبخ مغلق"):
             [rule] = extract(door + tail)
             self.assertTrue(rule["deny"], tail)
         for text in (door + "لا أحتاجه", door + "مو ضروري", door + "ماله داعي", door + "مو شرط", door + "بالممر",

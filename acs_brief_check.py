@@ -6504,12 +6504,13 @@ def rows_for(requirements, brief, absent=True):
 _ONE_SIDE_NAMES = {"مطبخ": "kitchen", "مجلس": "majlis", "صاله": "living", "حمام": "bathroom",
                    "غرفه نوم": "bedroom", "غرفه طعام": "dining", "غرفه غسيل": "laundry"}
 _ROOM_OF_SIDE = r"(?:ال)?(?P<room>" + "|".join(w.replace(" ", r" (?:ال)?") for w in _ONE_SIDE_NAMES) + r")ا?"
-# «3 م»، «3 متر ونص»، «3 متر و20 سم»، «320 سم».
-_METRE_HALF = r"(?:(?:امتار|مترا?|م|m)(?P<half>\s+و\s*(?:نصف|نص|ربع|\d{1,2}\s*(?:سم|سنتي\w*)))?|(?P<cm>سم|سنتي\w*))(?![\w²])"
+# «3 م»، «3 متر ونص»، «3 متر و20 سم»، «ثلاثة أمتار وعشرين سم»، «320 سم».
+_TENS_CM = {a + b: n for a, n in (("عشر", 20), ("ثلاث", 30), ("اربع", 40), ("خمس", 50), ("ست", 60), ("سبع", 70), ("ثمان", 80), ("تسع", 90)) for b in ("ين", "ون")}
+_METRE_HALF = r"(?:(?:امتار|مترا?|م|m)(?P<half>\s+و\s*(?:نصف|نص|ربع|(?:\d{1,2}|" + "|".join(_TENS_CM) + r")\s*(?:سم|سنتي\w*)))?|(?P<cm>سم|سنتي\w*))(?![\w²])"
 _SIDE_LIMIT = r"(?:(?P<top>" + _LAND_TOP + r")|(?P<low>" + _LAND_LOW + r")|(?P<near>" + _LAND_NEAR + r"))?\s*"
 _SIDE_VALUE = (r"\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE + r")\s*(?:(?P<unit>" + _METRE_HALF
                + r")(?!\s*(?:[×x*]|(?:في|علي|الي)\s+(?:\d|(?:" + _WORD + r")(?![\w]))|مربع|مكعب))|(?=[،,]?\s*و\s*ب?(?:عرض|عمق|طول)(?:ها|ه)?\s))")
-_ONE_SIDE = re.compile(_B + r"[وف]?" + _ROOM_OF_SIDE + r"\s+ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?" + _SIDE_VALUE)
+_ONE_SIDE = re.compile(_B + r"[وف]?" + _ROOM_OF_SIDE + r"[^\S\n]+ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?" + _SIDE_VALUE)
 _SIDE_FIRST = re.compile(_B + r"[وف]?(?P<axis>عرض|عمق|طول)\s+" + _ROOM_OF_SIDE + _SIDE_VALUE)      # «عرض المجلس 8 م»
 # «عرضه 3 م وعمقه 4 م»: the room's other side, said right after the first.
 _OTHER_SIDE = re.compile(r"\s*[،,]?\s*و\s*ب?(?P<axis>عرض|عمق|طول)(?:ها|ه)?\s+(?:(?:ال)?صافي\s+)?" + _SIDE_LIMIT + r"(?P<n>" + SIDE
@@ -6517,9 +6518,11 @@ _OTHER_SIDE = re.compile(r"\s*[،,]?\s*و\s*ب?(?P<axis>عرض|عمق|طول)(?:
 # Whose side it is. «طاولة غرفة الطعام طولها 2 م»، «باب بين المجلس والصالة عرضه 2 م» measure another
 # thing, and no list of such things is ever whole. So the room is read only where it opens its phrase:
 # a sentence, a wish, a storey, or one more room in a list that itself opens there.
-_SIDE_ASKS = re.compile(r"(?:^|\s)[وف]?(?:(?:ا|ن)?(?:ريد|بي|بغي|بغا|حتاج|طلب|رغب ب?)|ود[يِ]|اجعل\w*|خل\w{0,3}|سو\w{0,3}|ضع\w*|حط\w*|اضف|اعمل|صمم\w*"
-                        r"|[يت]كون|[يت]صير|كان|لازم|ضروري|المطلوب|مطلوب|المهم|اهم\s+ش[يئ]ء?|ان|كل|مع|عند(?:ي|نا)|في(?:ه|ها)|[يت]شمل|[يت]ضم|[يت]حتوي\s+علي"
-                        r"|(?:ال)?(?:دور|طابق)(?:\s+(?:ال)?\w+)?|(?:فيلا|فله|بيت|منزل|شقه|دوبلكس|استراحه|شاليه)(?:\s+صغيره?|\s+كبيره?)?)\s+$")
+_SIDE_ASKS = re.compile(r"(?:^|\s)[وف]?(?:[انتي](?:ريد|بي|بغي|بغا|حتاج|طلب|تمني)|بغي(?:ت|نا)|ودي|[ان]رغب(?:\s+ب)?|من\s+فضلك\w?|لو\s+سمحت\w{0,2}|رجاء"
+                        r"|(?:اجعل|خل|سو|ضع|حط|اعمل)(?:ي|وا|و|ه|ها|يه|يها|وه|وها)?|اضف|اضيفوا|صمم(?:وا|ي|و)?"
+                        r"|[يت]كون|[يت]صير|لازم|ضروري|المطلوب|مطلوب|المهم|اهم\s+ش[يئ]ء?|لذلك|ان|انا|يوجد|هناك|عند(?:ي|نا)|(?:في|ب)(?:ه|ها)"
+                        r"|[يت]شمل|[يت]ضم|[يت]حتوي\s+علي|(?:[يت]تكون|مكونه?)\s+من|(?:ال)?(?:دور|طابق)(?:\s+(?:ال)?\w+)?|(?:دور|طابق)ين"
+                        r"|(?:فيلا|فله|بيت|منزل|شقه|دوبلكس|استراحه|شاليه)(?:\s+صغيره?|\s+كبيره?)?)\s+$")
 _SIDE_SAID = re.compile(r"(?:\d|" + _B + r"(?:متر|مترين|امتار|م|سم|سنتي\w*|نصف|نص|ربع))\s*$")     # a size just finished
 _SIDE_LISTED = re.compile(r"(?:^|\s)(?P<and>[وفل]?)(?:(?:\d{1,2}|" + _WORD + r")\s+)?(?:ال)?(?:مطبخ|مجلس|مجالس|مقلط|ديوانيه|صاله|صالات|صالتين|حمام|حمامات|حمامين"
                           r"|غرف(?:ه|تين|تا)?(?:\s+(?:ال)?(?:نوم|طعام|غسيل|ملابس|خادمه|سا[يئ]ق|ضيوف|معيشه))?|دور(?:ه|تين|ات)\s+(?:ال)?مياه|مغاسل"
@@ -6527,11 +6530,19 @@ _SIDE_LISTED = re.compile(r"(?:^|\s)(?P<and>[وفل]?)(?:(?:\d{1,2}|" + _WORD + 
                           r"(?:\s+(?:ال)?(?:كبيره?|صغيره?|واسعه?|مفتوحه?|مغلقه?|خارجيه?|داخليه?|رئيسيه?|ماستر|واحده?|ضيوف|رجال|نساء|معيشه))?\s*$")
 
 
+_SIDE_EACH = re.compile(r"(?:^|\s)(?P<and>و?)(?:مع\s+)?(?:ل?كل|مع)\s+$")
+# «الأبواب:» and the lines under it: the rooms there name the openings.
+_OPENINGS_TITLE = re.compile(r"(?:ابواب|شباب?يك|نوافذ|درايش|فتحات|اثاث|بلكونات|ستا[يئ]ر)(?:[^\n:]{0,40}:[^:]*|\s+[-–—][^\n]*)$")
+
+
 def _opens_phrase(before, joined):
     """Whether what follows ``before``, the clause up to it, is a new thing said and not the end of the
     phrase of another. ``joined``: it is tied to what is before it by «و»."""
     for _ in range(12):
-        if not before.strip() or not joined and _SIDE_ASKS.search(before) or joined and _SIDE_SAID.search(before):
+        each = _SIDE_EACH.search(before)          # «باب كل غرفة نوم»، «حمام مع غرفة نوم»: what stands before it says whose
+        if each:
+            before, joined = before[:each.start()] + " ", joined or each["and"] == "و"
+        if not before.strip() or not joined and _SIDE_ASKS.search(before) or _SIDE_SAID.search(before):
             return True
         listed = joined and _SIDE_LISTED.search(before)
         if not listed:
@@ -6540,6 +6551,7 @@ def _opens_phrase(before, joined):
     return False
 
 
+_WITH_WALLS = re.compile(r"\s*(?:صافي\s+)?(?:شامل\w*|مع|بما\s+فيها?)\s+(?:سماكه\s+|سمك\s+)?(?:ال)?(?:جدران|جدار|حوا[يئ]ط)")      # not a clear size
 # «زد عرض المجلس 1 م»: by one metre.
 _BY_HOW_MUCH = re.compile(r"(?<![\w])[وفب]?(?:زد|زيد\w*|زياده|كبر\w*|تكبير|وسع\w*|توسيع|قلل\w*|تقليل|ا?نقص\w*|صغر\w*|تصغير|بدل\w*|نفس|مثل|كامل)(?![\w])")
 _CLAUSE_OF = re.compile(r"[\n،,؛;:؟?!()\-–—•*]|(?<!\d)\.|\.(?!\d)")
@@ -6558,7 +6570,9 @@ def _side_said(low, m):
         if after:
             bound, end = after[0], after[1].end()
     more = (m["half"] or "").strip().lstrip("و").strip()
-    metres = _side(m["n"]) / (100.0 if m["cm"] else 1.0) + (float(re.match(r"\d+", more)[0]) / 100.0 if more[:1].isdigit() else _HALF.get(more, 0.0))
+    tens = _TENS_CM.get(more.split()[0]) if more else None
+    metres = _side(m["n"]) / (100.0 if m["cm"] else 1.0) + (tens / 100.0 if tens else
+             float(re.match(r"\d+", more)[0]) / 100.0 if more[:1].isdigit() else _HALF.get(more, 0.0))
     return {"axis": m["axis"], "metres": metres, "bound": bound}, end
 
 
@@ -6576,13 +6590,18 @@ def _single_sides(model, brief):
     if not isinstance(brief, str) or not any(w in brief for w in ("عرض", "عمق", "طول")):
         return [], []
     reader = _Reader(_DECISION_LINE.split(brief, 1)[0])
-    issues, notes, by_level, read = [], [], {}, 0
+    issues, notes, by_level, read, others = [], [], {}, 0, None
     found = sorted((m for p in (_ONE_SIDE, _SIDE_FIRST) for m in islice(p.finditer(reader.low, 0, reader.owner_end), MAX_ROWS)),
                    key=lambda m: m.start())
     for m in found:
         before = _CLAUSE_OF.split(reader.low[max(0, m.start()-160):m.start()])[-1]
         if m.start() < read or reader.negated(m.start(), m.end(), sized=True) or _BY_HOW_MUCH.search(before) \
-                or not _opens_phrase(before, reader.low[m.start()] in "وف") or _LAND_STEP.search(before):
+                or _OPENINGS_TITLE.search(reader.low[max(0, m.start()-400):m.start()]) \
+                or _LAND_STEP.search(before):
+            continue
+        # «شباك المجلس طوله 3 م والصالة 2 م»: after another thing's measure the next room is that thing's too.
+        if not _opens_phrase(before, reader.low[m.start()] in "وف") or others and others[0] >= m.start()-len(before) and others[1] != m["room"]:
+            others = m.start(), m["room"]
             continue
         side, end = _side_said(reader.low, m)
         sides, second = [side], _OTHER_SIDE.match(reader.low, end, reader.owner_end)
@@ -6591,7 +6610,8 @@ def _single_sides(model, brief):
             sides.append(other)
         elif not m["unit"]:
             continue                      # «عرضه 3» with no unit on either side: which one is not said
-        if not all(0 < s["metres"] <= 1000 for s in sides) or _SIDE_RANGE.match(reader.low, end, reader.owner_end):
+        if not all(0 < s["metres"] <= 1000 for s in sides) or _SIDE_RANGE.match(reader.low, end, reader.owner_end) \
+                or _WITH_WALLS.match(reader.low, end, reader.owner_end):
             continue
         read = end
         family = _ONE_SIDE_NAMES[m["room"].replace(" ال", " ")]
