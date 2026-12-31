@@ -1153,13 +1153,20 @@ class Shape(unittest.TestCase):
                     self.assertEqual(misfits(F.shape(), nested), [])
                     self.assertEqual(F.parse(json.dumps(nested)), F.parse(json.dumps(flat)), "both ways of writing a scope are one")
 
-    def test_a_word_ends_where_a_number_begins(self):
-        self.assertEqual([len(F.places("كل وحده١٢.٥ واجهه، 13 غرف وحمامين و3غرف", words)) for words in ("كل وحده", "3 غرف", "حمام", "3غرف", "غرف")], [1, 0, 0, 1, 2])
+    def test_a_number_joined_to_a_word_is_never_cut_off(self):
+        for text, thing in (("نبي فيلا، مواقف2", fact("parking", "مواقف")), ("نبي مواقف12، وحديقة", fact("parking", "مواقف")),
+                            ("نبي 14غرف نوم وصالة", fact("rooms", "غرف نوم", role="bedroom")), ("ارض ٢٥ف٢٥", fact("plot", "ارض ٢٥", w=25)),
+                            ("ارض ٣٠٠م٢ غرف نوم ومجلس", fact("rooms", "٢ غرف نوم", role="bedroom", value=2))):
+            line = read(text, thing)["lines"][0]
+            self.assertEqual((line["state"], line["why"]), ("ask", ["G1"]), text)
 
     def test_a_front_or_a_back_is_no_compass_side(self):
         text = "رصيفين للتريلات من الخلف وارتداد من الخلف ٣ متر"
         reading = read(text, fact("docks", "رصيفين للتريلات من الخلف", value=2, side="back"), fact("setback", "ارتداد من الخلف ٣ متر", side="back", value=3))
         self.assertEqual([(line["state"], line["fact"].get("side")) for line in reading["lines"]], [("read", None), ("read", "back")])
+        for text, quote in (("ابي مسبح في الخلف وملعب", "مسبح"), ("سكن الامام فوق المسجد وحديقة أمامها", "سكن الامام")):
+            line = read(text, fact("element", quote, role="other", name=quote, side="back"))["lines"][0]
+            self.assertEqual((line["state"], line["why"]), ("ask", ["shape"]), "a side his quote does not say is never dropped silently")
         self.assertEqual(read("المدخل من فوق", fact("entrance", "المدخل من فوق", side="up"))["lines"][0]["why"], ["shape"])
 
 

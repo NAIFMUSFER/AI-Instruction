@@ -136,6 +136,8 @@ def _fact(item):
     if isinstance(item.get("scope"), dict):
         item = {**item, "scope": item["scope"].get("is"), "scope_quote": item["scope"].get("quote")}
     known = _one_of(item.get("kind"), KINDS)
+    if known and item["kind"] != "setback" and _one_of(item.get("side"), _NEAR) and _NEAR_SAID.search(said(_words(item.get("quote"))).low):
+        item = {**item, "side": None}                      # «رصيفين من الخلف»: no compass side, and his quote keeps the words
     fact, bad = {"kind": item["kind"] if known else "unclear", "quote": _words(item.get("quote"))}, not known
     for name, value in item.items() if known else ():
         value = None if name in fact or value is None else _field(fact["kind"], name, value)
@@ -158,6 +160,8 @@ def _fact(item):
     return fact
 
 
+_NEAR = [side for side in KINDS["setback"]["codes"]["side"] if len(side) > 1]
+_NEAR_SAID = re.compile(r"(?<!\w)(?:[وفبل]?(?:امام|قدام|ورا)(?:ه|ها)?(?!\w)|\w{0,3}(?:امامي|واجه|خلف|جانب|جنب|جوانب|جهات))")
 _ALONE_OF = re.compile(r"(?<!\w)(?:ال)?(?:منفصل|مستقل|خاص|لحال)(?:ه|هم|ها)?(?!\w)")
 _NO_SCOPE = {("height", "floor"), ("coverage", "storey:0")}     # the height of every storey, the share of the land under the ground one
 
@@ -183,8 +187,6 @@ def _field(kind, name, value):
         return int(value) if whole else value
     if name in _NUMBERS:
         return _BAD                                        # «w» of a count: a number that would be lost
-    if name == "side" and kind != "setback" and _one_of(value, KINDS["setback"]["codes"]["side"]) and value not in "NSEW":
-        return None                                        # «رصيفين من الخلف»: no compass side, and his quote keeps the words
     if name in spec.get("codes", ()):
         return value if _one_of(value, spec["codes"][name]) else _BAD
     if name == "role":
@@ -293,10 +295,9 @@ def said(text):
 
 def _whole(low, a, b):
     """Whole words: only a joined «و/ب/ل/ال» of his may stand before, and nothing after: «3 غرف» does
-    not stand in «13 غرف», nor «حمام» in «حمامين». A word ends where a number begins: «كل وحده» of «كل وحده١٢.٥»."""
-    one = lambda x, y: x.isalnum() and y.isalnum() and x.isdigit() == y.isdigit()
-    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a)) or a > 0 and not one(low[a - 1], low[a])
-    return before and (b >= len(low) or not one(low[b - 1], low[b]))
+    not stand in «13 غرف», nor «حمام» in «حمامين»."""
+    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a))
+    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()))
 
 
 @functools.lru_cache(maxsize=4096)

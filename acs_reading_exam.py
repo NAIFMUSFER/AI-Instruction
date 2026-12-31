@@ -24,7 +24,7 @@ from acs_plan_review import PlanError
 from acs_supabase_plan_store import PATIENCE_S, outlast
 
 MIGRATION = "supabase/migrations/20261229150000_acs_reading_exam.sql"
-SESSION_LEFT_S = 240        # no request leaves with less of his session left than it and its record can take
+SESSION_LEFT_S = 290        # no request leaves with less of his session left than it and its record can take
 BUSY_S = 10                 # one place at most is free: it stays for a customer
 _LOCK, _STOP = threading.Lock(), threading.Event()
 _NOW = {"thread": None, "ended": None}
