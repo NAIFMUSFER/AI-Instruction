@@ -91,7 +91,51 @@ const near=(a,b)=>Math.abs(a-b)<0.003;
 // after removing exactly the template qualifiers added to upper openings.
 // Re-pinned (owner 2026-12-24): only the ground floor flat's furniture moved, each piece to a wall.
 // A project saved in the layout before it is redrawn with its own furniture: the second pin.
-assert.equal(createHash('sha256').update(original).digest('hex'),'cbd99bbfbac5ceffafee0d81a2f960e468e14464ce9ff7b323aa07a892e64420');
+// Re-pinned (31 December): only that flat's dining table and chairs moved, out of the way between the sitting room and the
+// kitchen. A project saved in layout 3 keeps its own drawing to the byte: the pin the sample had before.
+assert.equal(createHash('sha256').update(original).digest('hex'),'58b9b254dcb000f88abae70ff079a6bf58f6decb9e80913fe2c71d0b902e736b');
+assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn({...sample.meta.acs_apartment,layout:3},3.4))).digest('hex'),'cbd99bbfbac5ceffafee0d81a2f960e468e14464ce9ff7b323aa07a892e64420');
+{
+  const rest=model=>JSON.stringify(model,(key,value)=>key==='layout'?undefined:key==='objects'?value.filter(item=>!/dining/.test(item.id)):value);
+  assert.equal(rest(apartmentAsDrawn({...sample.meta.acs_apartment,layout:3},3.4)),rest(sample),'nothing but the dining table and its chairs moved');
+}
+// The same for a building around a court (its plan is drawn by another function), and an edit on it is still an edit.
+{
+  const now=apartmentFromBrief('عمارة سكنية 24 في 30 متر، ثلاثة أدوار، شقتين في الدور مع فناء داخلي 4 في 5');
+  const saved=apartmentAsDrawn({...now.meta.acs_apartment,layout:3},now.floor_height);
+  assert.equal(createHash('sha256').update(JSON.stringify(saved)).digest('hex'),'9098b9e1fe4a293d05de80fc8120e03967fdc48bd8098b68d6f1850bca47fd48');
+  assert.equal(apartmentFromRevision('خل المدخل من الشرق',saved).meta.acs_apartment.street_edge,'E');
+  saved.floors.level_1.rooms[3].rect[2]+=0.1;
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',saved),/تعديلات يدوية/);
+  // the example as the page drew it before, saved untouched on a device: known by being equal to this copy
+  assert.equal(createHash('sha256').update(JSON.stringify(apartmentSample({withSite:true,before:true}))).digest('hex'),'77a160c356bc191d4e66c610c495de164774353be8452f5597918de8bfad7d2f');
+}
+// The dining room is the way from the sitting room to the kitchen: 0.90 m straight between their openings stay free,
+// each door keeps 0.90 m of its width, and no piece stands in a wall or in another piece.
+{
+  let rooms=0;
+  for(const [w,d] of [[18,22],[18,28],[18,36],[20,25],[22,26],[18,25.5],[24,30],[28,24],[32,22],[32,36]])
+    for(const more of ['',' بدون مصعد',' مع فناء داخلي 4 في 4']) for(const side of ['',' والمدخل من الشرق']) {
+      let model; try { model=apartmentFromBrief(`عمارة سكنية ${w} في ${d} متر، ثلاثة أدوار، شقتين في الدور${more}${side}`); } catch { continue; }
+      const room=Object.values(model.floors).flatMap(floor=>floor.rooms).find(r=>r.id.endsWith('west_dining')&&r.objects?.length), [,,rw,rd]=room.rect, said=[w,d,more,side].join(' ');
+      const at=room.objects.map(o=>{ const [a,b]=o.rot%180?[o.d,o.w]:[o.w,o.d]; return [o.x-a/2,o.z-b/2,o.x+a/2,o.z+b/2]; });
+      const meet=(a,b)=>a[0]<b[2]-1e-6&&a[2]>b[0]+1e-6&&a[1]<b[3]-1e-6&&a[3]>b[1]+1e-6;
+      // the longest part of [from,to] that no span covers
+      const open=(from,to,spans)=>{ let on=from,most=0; for(const [a,b] of spans.sort((p,q)=>p[0]-q[0])) { most=Math.max(most,Math.min(a,to)-on); on=Math.max(on,b); } return Math.max(most,to-on); };
+      const along=door=>'NS'.includes(door.edge)?0:1, facing=room.doors.filter(door=>/living|kitchen/.test(door.id)), k=along(facing[0]);
+      assert.equal(facing.length,2,said);
+      const from=Math.max(...facing.map(q=>q.offset-q.width/2)), to=Math.min(...facing.map(q=>q.offset+q.width/2));
+      assert.ok(open(from,to,at.map(b=>[b[k],b[k+2]]))>=0.9-1e-6,said+': a straight way to the kitchen');
+      for(const q of room.doors) { const a=q.offset-q.width/2,b=q.offset+q.width/2,zone={N:[a,0,b,0.9],S:[a,rd-0.9,b,rd],W:[0,a,0.9,b],E:[rw-0.9,a,rw,b]}[q.edge], j=along(q);
+        assert.ok(open(a,b,at.filter(box=>meet(box,zone)).map(box=>[box[j],box[j+2]]))>=0.9-1e-6,said+': '+q.id); }
+      assert.ok(at.every(b=>b[0]>=0.1&&b[1]>=0.1&&b[2]<=rw-0.1&&b[3]<=rd-0.1),said+': inside the walls');
+      assert.ok(!at.some((a,i)=>at.some((b,j)=>j>i&&meet(a,b))),said+': no two pieces in one place');
+      const table=room.objects.find(o=>o.kind==='dining'), chairs=room.objects.filter(o=>o.kind==='chair').length;
+      assert.equal(table.name,{5:'طاولة لخمسة',6:'طاولة لستة'}[chairs],said+': the table is named by its chairs');
+      rooms++;
+    }
+  assert.ok(rooms>40,'rooms looked at: '+rooms);
+}
 assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn({...sample.meta.acs_apartment,layout:2},3.4))).digest('hex'),'2c9b6b37f4defd4899e344cdabae9bb85bc216637220951fe311ec3ba8e2cfe3');
 {
   const bare=model=>JSON.stringify(model,(key,value)=>key==='objects'||key==='layout'?undefined:value);

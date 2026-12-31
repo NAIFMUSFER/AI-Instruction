@@ -92,7 +92,9 @@ for(const[label,m]of sets)for(const room of roomsOfModel(m)){
     if(o.kind!=='fridge')assert.ok(!near||hi<=win.offset-win.width/2+.01||lo>=win.offset+win.width/2-.01,`${at}: «${o.name}» does not stand before a window`);
   }
   const r=stageRoom(room,{buildingType:m.meta.type}),middle=[w/2,d/2];
-  for(const i of r.items.filter(i=>i.given&&i.kind==='chair'))assert.ok(faces(i,[i.x,r.items.find(t=>t.kind==='dining_table').z])>.9,at+': a chair faces the table');
+  // the nearest point of the table: a chair may stand at its long side or at its end
+  const board=r.items.find(i=>i.kind==='dining_table'),near=board&&footprint(board),within=(v,a,b)=>Math.min(b,Math.max(a,v));
+  for(const i of r.items.filter(i=>i.given&&i.kind==='chair'))assert.ok(faces(i,[within(i.x,near[0],near[2]),within(i.z,near[1],near[3])])>.9,at+': a chair faces the table');
   for(const i of r.items.filter(i=>i.given&&i.kind==='bed'))assert.ok(faces(i,middle)>-.35&&i.edge,at+': a bed has its head at a wall');
   for(const i of r.items.filter(i=>i.given&&i.kind==='sofa'&&/majlis/.test(source.id)))assert.ok(faces(i,middle)>.5,at+': the guests face each other');
   // nothing added stands on a piece of the design, or in a doorway
