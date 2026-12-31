@@ -1706,32 +1706,29 @@ class Http(unittest.IsolatedAsyncioTestCase):
             self.assertEqual((seen["capped"], seen["exclude_actors"]), (False, {ACTOR}),
                              "the ledger, not the session's worst case, holds another account to the day's cap")
 
-    async def test_open_to_every_account_free_with_two_designs_each_in_the_trial(self):
+    async def test_open_to_every_account_free_with_one_design_each_in_the_trial(self):
         """Owner 2026-11-29: the designer is open to users, free, until payments are
-        switched on. «*» opens it; each account gets two designs (a day then, the
-        whole trial since 2026-12-09) so no single account spends the day's cap; the
-        accounts named in the list are exempt."""
-        other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
+        switched on. «*» opens it; each account gets one design in the whole trial (owner
+        2026-12-23; two since 2026-12-09, two a day before it) so no single account spends
+        the day's cap; the accounts named in the list are exempt."""
+        other = "66666666-6666-4666-8666-666666666666"
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*"}):
             with patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
                 status, body = await call(self.middleware, {"action": "state"})
             self.assertEqual(body["designer_enabled"], True, "any signed-in account sees the designer")
             self.assertEqual(body["designer_unlimited"], False, "«*» opens the designer, with its daily limit")
-            self.assertEqual(body["designer_daily_limit"], 2, "the page is told the number it holds the account to")
+            self.assertEqual(body["designer_daily_limit"], 1, "the page is told the number it holds the account to")
             self.assertEqual(body["designer_limit_scope"], "trial", "and that it is the trial's, not a day's")
             status, body = await self.design()
             self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
             self.table.rows[JOB]["state"] = "SUCCEEDED"
             status, body = await self.design(job_id=other)
-            self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a second design the same day")
-            self.table.rows[other]["state"] = "SUCCEEDED"
-            status, body = await self.design(job_id=third)
             self.assertEqual((status, body["error"]["code"]), (409, "DESIGNER_ACCOUNT_DAILY_LIMIT"))
-            self.assertIn("تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما.", body["error"]["message"])
-            self.assertEqual(len(self.api.posted("/v1/sessions")), 2, "no third session is opened")
-            self.assertNotIn(third, self.table.rows, "nothing is written for a refused start")
+            self.assertIn("تصميم كامل واحد مجانًا في الفترة التجريبية، واستخدمته.", body["error"]["message"])
+            self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
+            self.assertNotIn(other, self.table.rows, "nothing is written for a refused start")
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*," + ACTOR}):
-            status, body = await self.design(job_id=third)
+            status, body = await self.design(job_id=other)
         self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"), "a listed account (owner, QA) is not held to it")
 
     async def test_the_page_and_the_refusal_say_the_configured_number_or_none(self):
@@ -1739,7 +1736,7 @@ class Http(unittest.IsolatedAsyncioTestCase):
         and the page still said «تصميمان كاملان لكل حساب يوميًا». The state carries the
         configured number, or None when it holds nobody in practice (100 or more)."""
         other = "66666666-6666-4666-8666-666666666666"
-        for configured, told in (("1", 1), ("3", 3), ("99", 99), ("100", None), ("1000", None), ("x", 2)):
+        for configured, told in (("1", 1), ("3", 3), ("99", 99), ("100", None), ("1000", None), ("x", 1)):
             with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_PER_ACCOUNT_DAILY": configured}), \
                     patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
                 status, body = await call(self.middleware, {"action": "state"})
@@ -1755,8 +1752,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(self.api.posted("/v1/sessions")), 1, "no second session is opened")
 
     async def test_the_trials_designs_are_counted_from_its_start_not_by_the_day(self):
-        """Owner 2026-12-09: in the trial each account has two designs in all, not two
-        a day, until payments are switched on. They are counted from that day, so a
+        """Owner 2026-12-09: an account's designs are counted over the whole trial, not by
+        the day, until payments are switched on. They are counted from that day, so a
         design tried before it is not held against anyone; ACS_DESIGNER_LIMIT_SINCE
         moves the start, «24h» restores the rolling day, and a value that cannot be
         read keeps the trial's start (the stricter window)."""
@@ -1788,7 +1785,8 @@ class Http(unittest.IsolatedAsyncioTestCase):
 
         other, third = "66666666-6666-4666-8666-666666666666", "77777777-7777-4777-8777-777777777777"
         # The day's cap is not what this counts: two running sessions reserve USD 40.
-        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_DAILY_CAP_CENTS": "100000"}):
+        with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_DAILY_CAP_CENTS": "100000",
+                                       "ACS_DESIGNER_PER_ACCOUNT": "2"}):
             for job in (JOB, other):
                 status, body = await self.design(job_id=job)
                 self.assertEqual((status, body["job"]["state"]), (202, "RUNNING"))
@@ -1803,18 +1801,18 @@ class Http(unittest.IsolatedAsyncioTestCase):
         with patch.dict("os.environ", {"ACS_DESIGNER_USER_IDS": "*", "ACS_DESIGNER_LIMIT_SINCE": "24h"}), \
                 patch.object(H.SERVICE, "view", lambda *a: {"ok": True}):
             status, body = await call(self.middleware, {"action": "state"})
-        self.assertEqual((body["designer_daily_limit"], body["designer_limit_scope"]), (2, "day"))
+        self.assertEqual((body["designer_daily_limit"], body["designer_limit_scope"]), (1, "day"))
 
     def test_the_new_setting_name_comes_before_the_earlier_one(self):
         """ACS_DESIGNER_PER_ACCOUNT names the trial's number; the earlier name
         ACS_DESIGNER_PER_ACCOUNT_DAILY (set in Render) is read when it is absent."""
-        self.assertEqual(DW.per_account_limit(), 2)
+        self.assertEqual(DW.per_account_limit(), 1)
         with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT_DAILY": "3"}):
             self.assertEqual(DW.per_account_limit(), 3)
             with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT": "4"}):
                 self.assertEqual(DW.per_account_limit(), 4)
             with patch.dict("os.environ", {"ACS_DESIGNER_PER_ACCOUNT": "x"}):
-                self.assertEqual(DW.per_account_limit(), 2, "a value that cannot be read is the default")
+                self.assertEqual(DW.per_account_limit(), 1, "a value that cannot be read is the default")
 
     async def test_a_long_description_is_taken_and_one_over_the_limit_is_told_its_numbers(self):
         """Owner 2026-11-30: his long villa description was refused with «اكتب وصف المشروع

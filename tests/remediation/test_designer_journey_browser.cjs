@@ -383,7 +383,7 @@ async function journey(page,width,actions){
  assert.equal(await fits(page),true,'designer-first step 1 fits at '+width+'px');
  // QA 2026-11-29: the owner and QA (listed, no limit) were told «تصميمان كاملان لكل حساب يوميًا».
  const card=await page.locator('#cwDesigner').textContent();
- assert.ok(!card.includes('تصميمان كاملان'),'a listed account is not told a limit it does not have: '+card);
+ assert.ok(!/كامل(?:ان)? لكل حساب|كامل واحد لكل حساب/.test(card),'a listed account is not told a limit it does not have: '+card);
  assert.ok(!card.includes('يصبح كل تصميم مدفوعًا'),'nor that the trial ends in paid designs: '+card);
  // An empty description is refused where the owner is looking (the banner), not only at the top.
  await page.locator('#cwDesignFull').click();
@@ -436,7 +436,7 @@ async function journey(page,width,actions){
  assert.doesNotMatch(dialogText,/OpenAI|Anthropic|Claude|fal\.ai/i);
  assert.equal(await page.locator('#cwPaidConfirmText a').getAttribute('href'),'/privacy.html');
  assert.doesNotMatch(dialogText,/[٠-٩]/,'one digit style in the confirmation: '+dialogText);
- assert.ok(!dialogText.includes('تصميمان كاملان'),'nor in the confirmation: '+dialogText);
+ assert.ok(!/كامل(?:ان)? لكل حساب|كامل واحد لكل حساب/.test(dialogText),'nor in the confirmation: '+dialogText);
  assert.equal(await page.locator('#cwConfirmGenerate').textContent(),'ابدأ التصميم الكامل');
  // Round 5 (2026-12-07): the confirmation names every row the review will compare the
  // design with, as the server reads the brief (here the page itself read none and said
@@ -814,13 +814,13 @@ async function refusals(page){
   assert.equal((await sessions()).length,count,stage+': no session is opened');
   await kept(stage);
  };
- // Open to every account: two designs each in the trial (owner 2026-12-09; two a
- // day before it), and this account had more.
+ // Open to every account: one design each in the trial (owner 2026-12-23; two
+ // before it), and this account had more.
  await designer('access',{value:'everyone'});
  // An account held to the limit is told it, above the brief (audit G-02: it was on the card).
  await page.locator('#cwReload').click();await statusHas(page,'فتحنا آخر نسخة محفوظة');
- assert.ok((await page.locator('#cwTypeChips .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
- await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميمان كاملان مجانًا في الفترة التجريبية، واستخدمتهما. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
+ assert.ok((await page.locator('#cwTypeChips .cw-designer-time').textContent()).includes('مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا بسعر نعلنه قبلها.'),'a limited account is told its two designs in the trial and that designs are paid after it (owner 2026-12-09)');
+ await refused('per-account limit','DESIGNER_ACCOUNT_DAILY_LIMIT','لكل حساب تصميم كامل واحد مجانًا في الفترة التجريبية، واستخدمته. بعد انتهاء الفترة التجريبية يصبح كل تصميم مدفوعًا؛ وصفك محفوظ.');
  // Owner 2026-11-30: the site opened to everyone at 1000 designs a day. A limit of
  // 100 or more holds nobody in practice, so neither the card nor the confirmation
  // states a number; any other limit is said with its own number, refusal included.

@@ -65,6 +65,8 @@ async function studio(){
   for(const [words,answer] of [['مساء الخير',/^لم تذكر نوع المبنى\. اكتبه مع مقاسه وعدد أدواره، مثل «عمارة سكنية [^«]*» أو «مستودع 40 × 60 م»/],['كبّر المسبح',/اكتب وصف عمارة أو مستودع كاملًا لنرسمه، أو سجّل مجانًا/]]) {
    await page.locator('#descText').fill(words);await page.locator('#guestSoftwareSubmit').click();
    await page.waitForFunction(source=>new RegExp(source).test(document.getElementById('guestSoftwareError').textContent),answer.source).catch(()=>assert.fail(words+': '+answer));
+   // No refusal without something to press (visitor check 2026-12-29).
+   assert.ok(await page.locator('#guestSoftwarePrompt :is(#guestSoftwareNext :is(a,button),#guestSoftwareDesigner):visible').count(),words+' has a way on');
   }
   await page.locator('#descText').fill('مستودع 40 × 60 م');await page.locator('#guestSoftwareSubmit').click();
   await page.locator('#guestSoftwareResult').waitFor();
@@ -100,6 +102,27 @@ async function studio(){
   assert.equal(await page.locator('#guestRevisionDialog #guestRevisionError').textContent(),'اكتب التعديل الذي تريده أولاً.');
   assert.equal(await page.locator('#guestRevisionDialog').evaluate(d=>d.open),true,'the dialog stays open to write in');
   await page.locator('#guestCancelRevision').click();
+  // A change refused in part is given its ways on here too: the part the draft makes, a new description and the designer, both
+  // with his description and the change after it (visitor check 2026-12-29).
+  const mine=BASE+'بدرج مركزي ومطبخ 5.75 × 5.50 م صافيًا',line='\nالتعديل المطلوب: ',steps=place=>page.locator(place+' :is(a,button):visible').allTextContents();
+  const NEXT=['اكتب وصفًا جديدًا','صمّم بالذكاء الاصطناعي (تسجيل مجاني)'],lifts=()=>page.evaluate(()=>JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));
+  await page.locator('#guestRevise').click();await page.locator('#guestRevisionText').fill('احذف المصعد وكبّر المجلس');await page.locator('#guestApplyRevision').click();
+  await page.locator('#guestRevisionNext').waitFor({state:'visible'});
+  assert.deepEqual(await steps('#guestRevisionNext'),['نفّذ «احذف المصعد» فقط',...NEXT]);assert.equal(await lifts(),true,'nothing is made unasked');
+  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/simple-refusal.png'});
+  await page.locator('#guestRevisionNext button').first().click();await page.waitForFunction(()=>!JSON.stringify(window.ACS.exportModel().floors).includes('مصعد'));
+  assert.match(await page.locator('#guestChangeNote').textContent(),/حذفنا المصعد من كل الأدوار.*لم ننفّذ: «كبر المجلس»/);assert.deepEqual(await steps('#guestChangeNext'),NEXT);
+  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/simple-part-done.png'});
+  const link=page.locator('#guestChangeNext a');assert.equal(await link.getAttribute('href'),'/?signin=1&signup=1');
+  const text=mine+line+'بدون مصعد، كبر المجلس';
+  assert.equal(await link.evaluate(way=>{document.addEventListener('click',event=>event.preventDefault(),{once:true});way.click();const brief=sessionStorage.getItem('acs_carry_brief');sessionStorage.removeItem('acs_carry_brief');sessionStorage.removeItem('acs_carry_origin');return brief;}),text,'his description goes with the change');
+  await page.locator('#guestChangeNext button').first().click();
+  assert.deepEqual(await page.evaluate(()=>[document.activeElement.id,document.activeElement.value,document.activeElement.checkVisibility()]),['descText',text,true],'the description box holds all he wrote');
+  await page.locator('#descText').fill('كبّر المجلس');await page.locator('#guestSoftwareSubmit').click();await page.locator('#guestSoftwareNext').waitFor({state:'visible'});
+  assert.deepEqual(await steps('#guestSoftwareNext'),NEXT,'the same in the description box');
+  await page.locator('#descText').fill('احذف المصعد');await page.locator('#guestSoftwareSubmit').click();await page.locator('#guestReviseAgain').waitFor({state:'visible'});
+  assert.match(await error.textContent(),/لم يتغيّر شيء: لا يوجد مصعد/);await page.locator('#guestReviseAgain').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'guestRevisionText');
+  await page.locator('#guestCancelRevision').click();
   // I: the zoomed plan scrolls in its box.
   await page.locator('#guestPlan').click();
   await page.locator('#guestPlanDialog[open] #guestPlanViewport svg').waitFor();
@@ -122,6 +145,7 @@ async function page3d(browser){
  await page.locator('#genText').click();
  await page.locator('#guestWarning').waitFor({state:'visible'});
  assert.equal(await page.locator('#guestFeedback').textContent(),'اكتب وصف مبناك أولاً.','F: the 3D page says it in Arabic');
+ assert.equal(await page.locator('#guestNext button:visible').textContent(),'اكتب الوصف');
  // A: a stair asked on the east is listed as not applied before anything is drawn.
  await page.locator('#descText').fill(BASE+'والدرج في الطرف الشرقي، ومطبخ 5.75 × 5.50 م صافيًا');
  await page.locator('#genText').click();
@@ -147,6 +171,7 @@ async function page3d(browser){
  await page.locator('#genText').click();
  await page.waitForFunction(()=>/^طلبت دورين، وترسم المسودة المجانية المستودع بدور واحد/.test(document.getElementById('guestFeedback').textContent));
  assert.equal(await page.locator('#guestWarning').isVisible(),true);
+ assert.deepEqual(await page.locator('#guestNext :is(a,button):visible').allTextContents(),['عدّل الوصف','صمّم بالذكاء الاصطناعي (تسجيل مجاني)'],'what is left out has its ways on');
  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-storeys.png'});
  await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  assert.equal(await page.locator('#srvPill').isVisible(),false,'no box of three dots that never change');
@@ -155,6 +180,7 @@ async function page3d(browser){
  await page.locator('#descText').fill('مستودع 40 × 60 م مع 5 أرصفة تحميل');await page.locator('#genText').click();
  await page.waitForFunction(()=>/^لم نجد في وصفك أقسامًا تكفي لرسم مستودعك، فعرضنا مستودعًا نموذجيًا على أرض 40 × 60 م، مبناه 40 × 36 م\. .*عددنا 40 × 60 م مقاس الأرض/.test(document.getElementById('guestFeedback').textContent));
  assert.equal(await page.locator('#guestWarning').isVisible(),true);
+ assert.equal(await page.locator('#guestNext #guestEditBrief:visible').count(),1,'the ready sample in the place of his has a way back to his words');
  if(process.env.SHOT)await page.screenshot({path:process.env.SHOT+'/warehouse-sample.png'});
  await page.evaluate(()=>window.ACS.setProjectPanelOpen(true));await page.locator('#acsTabMake').click();
  // F: an empty revision of the example: the residential sample's (the villa shown first has none).

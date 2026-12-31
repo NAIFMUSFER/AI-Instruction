@@ -1,9 +1,10 @@
+import { changeSteps, copySteps, showSteps, stillThere, undoneIn } from './guest-confirm-card.mjs';
 import {carryGuestBrief, returnGuestBrief} from './guest-brief-transfer.mjs';
 import { installDecisions } from './brief-decisions.mjs';
 import { closedRequest, closedMessage, quickRoute, readBuildingType } from '../core/building-type.mjs';
 // Loaded only after the full guest renderer fails to initialize.
 import { apartmentFromBrief, apartmentFromRevision, askForCourt, sampleDrawn, storeysNotDrawn } from '../core/local-apartment.mjs';
-import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
+import { CHANGE_SCOPE, NO_BUILDING_NAMED, changeNote, changeOf, keepsDesigner, leftUndone, namesNoBuilding, overTheDrawn, statesProgram } from '../core/written-change.mjs';
 import { carryAutoRoof, roofRemovedByUser, withDefaultRoof } from '../core/roof.mjs';
 import { withContextDetails } from '../core/context-details.mjs';
 import { openGuestDraft } from '../trust/guest-draft-store.mjs';
@@ -89,6 +90,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     <section id="guestSoftwarePrompt"><h1>صف مبناك</h1><p id="guestSoftwareScope">ارسم عمارة أو مستودعًا على جهازك. لتصميم فيلا، اكتب وصفك ثم سجّل مجانًا.</p><form id="guestSoftwareForm" novalidate>
       <label for="descText">وصف المبنى</label><div id="guestSoftwareInput"></div>
       <p id="guestSoftwareError" role="alert" hidden></p>
+      <div id="guestSoftwareNext" class="guest-steps" hidden></div>
       <p id="guestSoftwareDesignerWay" class="guest-software-designer" hidden><a id="guestSoftwareDesigner" href="/?signin=1">سجّل مجانًا وصمّم بوصفك</a></p>
       <button id="guestSoftwareSubmit" type="submit" disabled>إنشاء التصميم</button>
     </form>
@@ -96,6 +98,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     <section id="guestSoftwareResult" hidden>
       <div class="gs-heading"><div><h1 id="guestSoftwareTitle">العمارة السكنية</h1><p id="guestSoftwareFacts"></p></div><button id="guestRevise" type="button">تعديل التصميم</button><button id="guestRewrite" type="button" hidden>تغيير الوصف</button></div>
       <p id="guestChangeNote" role="status" hidden></p>
+      <div id="guestChangeNext" class="guest-steps" hidden></div>
       <p id="guestSoftwareViewError" role="alert" hidden></p>
       <div id="guestSoftwareViewport"><canvas id="guestSoftwareCanvas" role="img" aria-label="مجسّم المبنى بحسب وصف المشروع"></canvas></div>
       <div class="gs-tools">
@@ -114,6 +117,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       <form id="guestRevisionForm" novalidate><h2 id="guestRevisionTitle">تعديل التصميم</h2><p id="guestRevisionScope">${CHANGE_SCOPE}</p><label for="guestRevisionText">ماذا تريد أن تغيّر في العمارة؟</label>
       <textarea id="guestRevisionText" required rows="3" aria-describedby="guestRevisionScope" placeholder="مثلاً: خلّ المدخل من الجنوب"></textarea>
       <p id="guestRevisionError" role="alert" hidden></p>
+      <div id="guestRevisionNext" class="guest-steps" hidden></div>
       <div><button id="guestApplyRevision" type="submit">تطبيق التعديل</button> <button id="guestCancelRevision" type="button">الاحتفاظ بالتصميم الحالي</button></div></form>
     </dialog>`;
   // Reuse the actual description field, without leaving duplicate ids in the document.
@@ -221,8 +225,10 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   // Review finding 22 (core/journey.mjs): the first character the visitor types in the brief.
   description.addEventListener('input',event=>{if(event.isTrusted&&description.value.trim())journey('brief_started',{surface:'visitor'});});
   const designerWay=$('guestSoftwareDesignerWay');
+  // After a refused change the box holds the change alone: his description goes with it (changeSteps).
+  let refusedText='';
   description.addEventListener('input',()=>{
-    $('guestSoftwareError').hidden=true;designerWay.hidden=true;
+    $('guestSoftwareError').hidden=true;designerWay.hidden=true;showSteps($('guestSoftwareNext'));refusedText='';
   });
   const review=document.createElement('section');
   review.id='guestClarifications';
@@ -230,18 +236,37 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
   returnGuestBrief(description);
   decisions.render();
-  $('guestSoftwarePrompt').addEventListener('click',event=>carryGuestBrief(event,description,message=>{
-    const error=$('guestSoftwareError');
+  studio.addEventListener('click',event=>carryGuestBrief(event,refusedText?{value:refusedText}:description,message=>{
+    const error=$(revision.open?'guestRevisionError':'guestSoftwareError');
     error.hidden=false;error.textContent=message;error.scrollIntoView({block:'nearest'});
+    showSteps($(revision.open?'guestRevisionNext':'guestSoftwareNext'),copySteps(refusedText||description.value,writeAgain));
   }),true);
   const say=note=>{const said=$('guestChangeNote');said.textContent=note;said.hidden=false;};
-  function submit(text, dialog) {
+  // The description box, open and ready to edit; with a text, that text is in it.
+  const writeAgain=(text,changes)=>{
+    if(revision.open)revision.close();
+    $('guestSoftwarePrompt').hidden=false;
+    // his unsent words are the lines neither he sent nor this page put there
+    const known=(sent+'\n'+putBack+'\n'+(text||'')).split('\n').map(line=>line.trim());
+    const unsent=description.value.trim()===sent?'':description.value.split('\n').map(line=>line.trim()).filter(line=>line&&!known.includes(line)).join('\n');
+    if(changes)putChanges=changes;
+    if(text){putBack=text;description.value=text+(unsent&&!text.includes(unsent)?'\n'+unsent:'');description.dispatchEvent(new Event('input',{bubbles:true}));}
+    $('guestSoftwarePrompt').scrollIntoView({block:'start'});
+    description.focus();description.setSelectionRange(description.value.length,description.value.length);
+  };
+  const editStep={id:'guestEditBrief',text:'عدّل الوصف',press:()=>writeAgain()}, reviseStep={id:'guestReviseAgain',text:'اكتب تعديلًا آخر',press:()=>$('guestRevise').click()};
+  $('guestRevise').addEventListener('click',()=>showSteps($('guestRevisionNext')));
+  let putBack='', putChanges=[];   // the last description this page put in the box itself, and the refused changes in it
+  let sent='';   // the last words he sent from the box: what is typed after them is kept when the box is filled again
+  function submit(text, dialog, left='') {
+    if(!dialog)sent=text.trim();
     const field=$(dialog?'guestRevisionError':'guestSoftwareError'), input=dialog?$('guestRevisionText'):description;
     // A change written in the description box is a change to the drawing, never a new building.
     const change=dialog?'sure':changeOf(text,model);
     let editing=dialog||(change==='sure'&&!!model), result,closed;
     const way=!dialog&&!!change&&keepsDesigner(text,change==='sure');
-    designerWay.hidden=true;input.removeAttribute('aria-invalid');
+    const next=$(dialog?'guestRevisionNext':'guestSoftwareNext');
+    designerWay.hidden=true;showSteps(next);refusedText='';input.removeAttribute('aria-invalid');
     try {
       // Said in the page's own words: the browser's English «Please fill out this field» never shows (round 4, F).
       if(!text.trim()) {input.setAttribute('aria-invalid','true');input.focus();throw new Error(editing?'اكتب التعديل الذي تريده أولاً.':'اكتب وصف مبناك أولاً.');}
@@ -267,9 +292,14 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
         card.confirm(raw,()=>draw(raw,false,field));
         return;
       }
-      const note=changeNote(text,model,raw,his=>askForCourt(raw,his));
+      // `left`: what he asked beside the part he pressed for, said as not done.
+      const note=[changeNote(text,model,raw,his=>askForCourt(raw,his)),left&&'لم ننفّذ: «'+left+'».'].filter(Boolean).join(' ');
       // Said beside the drawing: the box the change was written in closes with it.
-      if(draw(raw,true,field)&&note) say(note);
+      if(draw(raw,true,field)&&note){
+        const undone=left||(undoneIn(note)?leftUndone(text):'');say(note);
+        if(undone){const ways=changeSteps(undone,model,{write:writeAgain,earlier:stillThere(description.value,putChanges),apply:part=>{putChanges=putChanges.filter(one=>one!==undone);submit(part,true);}});refusedText=ways.text;showSteps($('guestChangeNext'),ways.steps);}
+        else if(/لم نفهم من كلامك|بقي الفناء/.test(note))showSteps($('guestChangeNext'),[reviseStep]);
+      }
       return;
     } catch(error){
       card.hide();
@@ -284,6 +314,14 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
       if(designer) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
       if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
+      // No refusal without something to press (visitor check 2026-12-29). A change is given its ways on (changeSteps),
+      // and one with nothing to do the box to write another in; the dialog is that box, still open.
+      const nothing=/لم يتغيّر شيء/.test(error.message);
+      if(editing&&text.trim()&&!nothing){
+        const ways=changeSteps(text.trim(),model,{write:writeAgain,earlier:stillThere(description.value,putChanges),apply:(part,left)=>{putChanges=putChanges.filter(one=>one!==text.trim());submit(part,true,left);}});
+        refusedText=ways.text;showSteps(next,ways.steps);designerWay.hidden=true;
+      }else if(!dialog&&designerWay.hidden) showSteps(next,[nothing?reviseStep:text.trim()?editStep:{...editStep,text:'اكتب الوصف'}]);
+      if(!next.hidden)next.scrollIntoView({block:'nearest'});
       result={ok:false,message:error.message,question:error.question===true};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
@@ -292,13 +330,14 @@ export async function openGuestSoftwareStudio({scope:savedScope=null}={}) {
     let result;
     try {
       const next=generated(raw,model);
-      present(next); field.hidden=true;$('guestChangeNote').hidden=true;
+      present(next); field.hidden=true;$('guestChangeNote').hidden=true;showSteps($('guestChangeNext'));
       journey('plan_drawn',{surface:'visitor',kind:'quick'});journey('preview_shown',{surface:'visitor'});
       if(editing) revision.close();
       saveQueue=saveQueue.then(()=>save(next));
       result={ok:true,building:next};
     } catch(error){
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
+      if(!editing)showSteps($('guestSoftwareNext'),[editStep]);
       journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
       result={ok:false,message:error.message};
     }

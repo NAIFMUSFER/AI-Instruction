@@ -1,3 +1,5 @@
+import { briefWithChange, designerTakes, doablePart } from '../core/local-apartment.mjs';
+import { splitChange } from '../core/written-change.mjs';
 /* The visitor's one confirmation card, in the studio and in the simplified view.
    «فهمنا: …» before anything is drawn (owner decision 2): one tap on «ارسم» draws exactly the
    model summarised here; «عدّل» returns to the description. The same card asks for a missing
@@ -177,4 +179,47 @@ export function installConfirmCard({ place, description, again = () => {}, said 
     target.focus();
   });
   return { hide, edit, confirm, ask, askConflict, get open() { return !card.hidden; } };
+}
+
+/* What he can press under a refusal: a button for each {text, press}, a link for each {text, href}. No refusal
+   is shown without one (visitor check 2026-12-29). `place` is the empty element kept for them. */
+export function showSteps(place, steps = []) {
+  place.replaceChildren(...steps.map(({ press, ...props }) => {
+    const step = make(props.href ? 'a' : 'button', { ...(props.href ? {} : { type: 'button' }), className: 'guest-step', textContent: props.text });
+    if (props.id) step.id = props.id;
+    if (props.href) step.href = props.href;
+    if (props.target) Object.assign(step, { target: props.target, rel: 'noopener' });
+    if (press) step.addEventListener('click', press);
+    return step;
+  }));
+  place.hidden = !steps.length;
+}
+// His words could not be kept for the sign-in page: he copies them himself.
+export const copySteps = (text, write) => [{ text: 'انسخ الوصف', press: async event => {
+  const button = event.target;
+  try { await navigator.clipboard.writeText(text); button.textContent = 'نُسخ الوصف'; } catch { write(text); }
+} }, { text: 'الدخول في تبويب جديد', href: '/?signin=1', target: '_blank' }];
+export const DESIGNER_STEP = { id: 'guestDesignerInvite', text: 'صمّم بالذكاء الاصطناعي (تسجيل مجاني)', href: '/?signin=1&signup=1' };
+// A note beside a change that was made names what it left out (core/written-change.mjs changeNote).
+export const undoneIn = note => /لا يشمل هذا التعديل|نفّذنا من /.test(note);
+// Whole parts between the marks and lines, not letters: «أضف دور» does not stand in «أضف دورة مياه في السطح». A comma may have come between two of its
+// words (core/written-change.mjs withChange).
+const partsOf = text => splitChange(text).join('\n').split(/[،,؛;\n]+/).map(part => part.trim().split(/\s+/).join(' ')).filter(Boolean);
+const holds = (text, words) => {
+  const own = partsOf(words).join(' '), box = partsOf(text);
+  return !!own && box.some((part, from) => { let run = ''; return box.slice(from).some(next => { run += (run && ' ') + next; return run === own; }); });
+};
+/* The refused changes this page wrote in the box that he has left there. */
+export const stillThere = (box, changes) => changes.filter(one => holds(box, one));
+/* The ways on from a change the free draft does not make: the part of it that it can, when there is one, then a new
+   description and the AI designer, both with his description and the change after it. `text` is that description.
+   apply(part, left), write(text, changes): what the page does; drawnFrom: the description of a building that keeps none; earlier: the
+   changes refused before that still stand in his box, kept with this one. */
+export function changeSteps(change, model, { apply, write, drawnFrom = '', earlier = [] }) {
+  const textOf = changes => drawnFrom ? [drawnFrom, ...changes].join('\n') : briefWithChange(model, changes.join('، ')), alone = textOf([change]);
+  const kept = [...earlier.filter(one => !holds(alone, one)), change], text = kept.length > 1 ? textOf(kept) : alone, { does, left } = doablePart(change, model);
+  return { text, steps: [
+    ...(does ? [{ id: 'guestDoablePart', text: 'نفّذ «' + does + '» فقط', press: () => apply(does, left) }] : []),
+    { id: 'guestWriteNew', text: 'اكتب وصفًا جديدًا', press: () => write(text, kept) },
+    ...(designerTakes(change) ? [DESIGNER_STEP] : [])] };
 }

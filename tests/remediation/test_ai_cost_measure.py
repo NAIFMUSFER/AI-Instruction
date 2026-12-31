@@ -383,7 +383,7 @@ class MoneyGuard(unittest.TestCase):
         import acs_designer_workspace as W
         import acs_photoreal as PHOTO
         import acs_rate_limit as RL
-        self.assertEqual((W.DAILY_CAP_CENTS, W.SESSION_BUDGET_CENTS, W.PER_ACCOUNT), (4000, 2000, 2))
+        self.assertEqual((W.DAILY_CAP_CENTS, W.SESSION_BUDGET_CENTS, W.PER_ACCOUNT), (4000, 2000, 1))
         self.assertEqual((D.TOTAL_CAP_CENTS, D.SESSION_BUDGET_CENTS), (4000, 800))
         self.assertEqual(PHOTO.DAILY_CAP_USD, 10.0)
         self.assertEqual(RL.limits_from_env({}), {"gen_hour": 8, "gen_day": 25, "edit_hour": 30, "global_day": 400})

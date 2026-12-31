@@ -97,6 +97,9 @@ body.acs-guest-software::after { display:none!important; }
 #guestSoftwareStudio .guest-confirm-sizes td:first-child { white-space:nowrap; }
 #guestSoftwareStudio .guest-confirm-sizes td span { display:block; }
 #guestSoftwareStudio .guest-software-designer a { display:inline-flex; align-items:center; min-height:44px; font-weight:700; }
+/* What he can press under a refusal (guest-confirm-card.mjs showSteps). */
+#guestSoftwareStudio .guest-steps { display:flex; flex-wrap:wrap; gap:8px; }
+#guestSoftwareStudio .guest-step { display:inline-flex; align-items:center; justify-content:center; box-sizing:border-box; min-height:44px; padding:7px 13px; border:1px solid currentColor; border-radius:8px; color:var(--gs-review-link); font-weight:700; text-align:center; text-decoration:none; }
 #guestSoftwareStudio #guestSaveRecovery { margin-block:8px; }
 #guestSoftwareStudio #guestOpenSaved { display:inline-flex; align-items:center; min-height:44px; }
 #guestSoftwareStudio #guestSaveStatus:has(+ #guestSaveRecovery:not([hidden])) { color:var(--gs-review-warning); font-weight:600; }

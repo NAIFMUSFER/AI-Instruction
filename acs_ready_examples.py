@@ -11,7 +11,7 @@ An example listed in public.acs_ready_examples now opens its ready design as V1
 of an empty project. The design was made, checked and approved once. Opening
 it:
   - makes no AI provider call;
-  - writes no job row, so the trial's two designs are not touched;
+  - writes no job row, so the trial's free design is not touched;
   - runs the same geometry admission and 2D review gates as any other save.
 
 The rows are ACS's own content, written with SQL by the general manager
