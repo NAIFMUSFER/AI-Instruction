@@ -140,7 +140,7 @@ async function landing(browser,{slowMs=0,noWebGL=false,lose=()=>false,query='/?g
    console.log('PASS one lost file is asked for again and the 3D opens');
   }
   // It never arrives: the connection is named, not the browser; the way to try again is there.
-  for(const [name,lost] of [['a file of the 3D',FILE],['a file of the page itself','/app/ui/member-studio.mjs']]){
+  for(const [name,lost] of [['a file of the 3D',FILE],['a file of the page itself','/app/core/journey.mjs']]){
    const {seen}=await landing(browser,{lose:path=>path===lost});
    const failed=seen.at(-1);
    assert.equal(failed.state,'unavailable',name+': '+JSON.stringify(failed));
