@@ -416,8 +416,12 @@ def said(text):
 def _whole(low, a, b):
     """Whole words: only a joined «و/ب/ل/ال» of his may stand before, and nothing after: «3 غرف» does
     not stand in «13 غرف», nor «حمام» in «حمامين»."""
-    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a))
-    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()))
+    before = not low[a].isalnum() or bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a)) or low[a].isdigit() and bool(_JOINED.search(low, 0, a))
+    return before and (b >= len(low) or not (low[b - 1].isalnum() and low[b].isalnum()) or low[b].isdigit() and bool(_WHERE.search(low, 0, b)))
+
+
+# «وفوق٤ غرف»: the number is written onto the word before it. «٣٠٠م٢ غرف» counts no two rooms, and «مواقف2» loses its number
+_JOINED, _WHERE = re.compile(r"[^\W\d_]{3,}$"), re.compile(r"(?<!\w)[وب]?(?:فوق|تحت)$")
 
 
 @functools.lru_cache(maxsize=4096)
@@ -607,7 +611,7 @@ def _list_marks(low):
 
 
 # ── his refusals ─────────────────────────────────────────────────────────────
-_AFTER = re.compile(r"(?<!\w)(?:" + BC.NOT_NEEDED + "|" + _any(SPEC["refusals"]["after"]) + r")(?!\w)")     # «المسبح ما له داعي»
+_AFTER = re.compile(r"(?<!\w)(?:" + BC.NOT_NEEDED + r"|ما\s?(?:بي|ي|ب|بت)?لزم(?:نا|ني)(?!\s+[يت]كون)|" + _any(SPEC["refusals"]["after"]) + r")(?!\w)")     # «المسبح ما له داعي»
 _NO = (re.compile(r"(?:^|(?<=\s))(?:" + BC.NEGATION + r"|دون|غير)(?!\w)"), _AFTER,
        re.compile(r"(?<!\w)" + _any(SPEC["refusals"]["before"]).replace(" ", r"\s") + r"(?!\w)"))
 _LIMITS = (re.compile(BC._LAND_TOP), re.compile(BC._LAND_LOW), BC._GROUND_AFTER,
@@ -745,11 +749,28 @@ def g2(text, fact):
     parts = [(fact["quote"], {k: fact[k] for k in _NUMBERS if type(fact.get(k)) in (int, float)})]
     if "d" in fact and "d_quote" in fact:
         parts.append((fact["d_quote"], {"d": parts[0][1].pop("d")}))
+    elif "w" in fact and "d" in fact and (both := _next_side(text, fact)):
+        parts = [(both, parts[0][1])]
     elif "w" in fact and "d" in fact and (pairs := _pairs(said(fact["quote"]).low)):
         sides = [parts[0][1].pop(k) for k in "wd"]         # «دورين ٢٠×١٢»: the sides are in the pair, not beside it
         if all(_unsaid(fact["kind"], pair, sides) for pair in pairs):
             return True
     return any(_unsaid(fact["kind"], words, list(want.values())) for words, want in parts)
+
+
+_SIDE_WORD = r"(?:و\s?)?(?:ال)?(?:طول|عمق|عرض)(?:ها|ه)?(?!\w)"
+_THIS_SIDE, _OTHER_SIDE = re.compile(_SIDE_WORD), re.compile(r"\s*[،,]?\s*(?:متر|م)?\s*[،,]?\s*" + _SIDE_WORD + r"\s*[:=]?\s*")
+
+
+def _next_side(text, fact):
+    """«عرضها ١٠ متر» quoted alone, with «وطولها ٢٥» right after it: his words for both sides, or None."""
+    low, him = said(fact["quote"]).low, said(text).low
+    for _, b in places(text, fact["quote"]) if _THIS_SIDE.search(low) and len(numbers(low)) == 1 else ():
+        m = _OTHER_SIDE.match(him, b)
+        side = m and next((n for n in numbers(him) if n[0] == m.end()), None)
+        if side and _THIS_SIDE.search(low).group(0)[-3:] != _THIS_SIDE.search(m.group(0)).group(0)[-3:]:
+            return low + him[b:side[1]]
+    return None
 
 
 def _pairs(low):
@@ -995,13 +1016,18 @@ def g4(text, fact):
     low = said(fact["quote"]).low
     own = _own_words(fact)
     thing = own and own.search(low)                        # «مصعد بدون غرفة ماكينة» does not refuse the lift
+    if fact.get("role") == "separate_entrance" and not refused(fact) and _NO_OTHER_DOOR.search(low):
+        return True                                        # «ما نبي باب غير باب الشارع»
+    others = _ANOTHER_DOOR.sub(lambda m: m.group(0).replace("غير", "عن  "), low) if fact.get("role") == "separate_entrance" else low
     if refused(fact):
+        if others != low and not refusals(others):
+            return True                                    # «مدخل العيادة غير مدخل السكن» refuses no door
         if any(_BUT_WANTS_ONE.match(said(text).low, a) for a, _ in places(text, fact["quote"])):
             return True                                    # «بيتنا الحالي ما عندنا مصعد ونبي واحد»
         return not _refuses(low, thing) and not _none_here(fact, low) and 0.0 not in _said_for(fact["kind"], fact["quote"]) and not _zero(low)
-    found = refusals(low) or tuple(m.span() for words in (_HAS_NO, _DONT) for m in words.finditer(low))
-    if fact.get("when") == "later" and _NOT_NOW.search(low) and not _NEVER.search(low):
-        return False                                       # «ماله داعي الحين، بس اتركوا مكانه»
+    found = refusals(others) or tuple(m.span() for words in (_HAS_NO, _DONT) for m in words.finditer(low))
+    if fact.get("when") == "later" and _NOT_NOW.search(low):
+        return bool(_NEVER.search(low))                                      # «ماله داعي الحين، بس اتركوا مكانه»
     if fact["kind"] not in ("storeys", "wish", "unclear") and _refused_beside(text, fact):
         return True                                        # «البيت بدون مسبح», quoted «مسبح»
     if not own and (first := _ITS_NAME.match(low)) and _given_up(low, first):
@@ -1010,6 +1036,8 @@ def g4(text, fact):
         return True                                        # «المسبح شلناه»، «المصعد أجلناه»
     if not found or fact["kind"] in ("storeys", "wish", "unclear") or "bound" in fact:
         return False                                       # «شقتين لا أكثر»: the word is the bound
+    if not own and fact.get("when") == "optional" and _NOT_A_MUST.search(low) and not refusals(_NOT_A_MUST.sub(" ", low)) and not _NEVER.search(low):
+        return False                                       # «والكافتيريا مو ضرورية»: an «if possible», as he told it
     if not own and (without := _WITHOUT.match(low)):       # «مساحة مفتوحة دون قواطع»: what stands after it is refused
         name = [w.removeprefix("ال") for w in said(fact.get("name") or ROLES.get(fact.get("role"), {}).get("ar", "")).flat.split()]
         return any(w in without.group("after") for w in name) or bool(_DOORS.search(without.group("after"))) \
@@ -1018,6 +1046,9 @@ def g4(text, fact):
         or any(m[3] in ("ruled", "unclear") for m in BC.ruled_mentions(low))
 
 
+_ANOTHER_DOOR = re.compile(r"(?<!\w)[وبل]?(?:(?:ال)?(?:مدخل|باب|بوابه)\s+(?:ال|لل)\w+|(?:مدخل|باب|بوابت)(?:ه|ها|هم|نا))\s+(?:يكون\s+)?غير\s+(?:عن\s+)?" + _DOORS.pattern.replace("(?P<name>", "(?:"))
+_NO_OTHER_DOOR = re.compile(r"(?<!\w)(?:ما|لا|مو|بدون)\s[^،,.\n]*(?:باب|مدخل)\s+غير(?!\w)")
+_NOT_A_MUST = re.compile(r"(?<!\w)(?:غير|مو|مب|مش|موب|مهو|ليس|ليست)\s+(?:ضروري|لازم|شرط|مهم)(?:ه|ين)?(?!\w)")
 _BUT_WANTS_ONE = re.compile(r"[^\n.]{0,40}?(?<!\w)و(?:ن|ا)?ب[يغ]\w*\s+(?:واحد|وحده|(?:نركب|نضيف|نسوي|نحط|نبني)(?:ه|ها)?(?!\w)(?=\s*(?:$|[^\w\s]|واحد|وحده)))")
 _ITS_NAME = re.compile(r"\s*\w+")
 
@@ -1100,9 +1131,9 @@ _DONT = re.compile(r"(?<!\w)و?لات(?:حط|سو|ضيف|خل|رسم|عمل|بن
 _HAS_NO = re.compile(r"(?<!\w)و?ما\s?ل(?:ه|ها|هم)\s+(?!الا(?!\w))")     # «الموظفين ما لهم باب»
 _WITHOUT = re.compile(r"(?P<before>\s*\w+(?: \w+)*?) و?(?:بدون|دون|بلا|من غير) (?P<after>.*\w)")
 _A_SPACE = re.compile(r"(?<!\w)(?:و|ال|ب)*(?:مساحه|مساحات|منطقه|مكان|ركن|قاعه)(?!\w)")      # what an open room may be called
-_NOT_NOW = re.compile(r"(?<!\w)(?:الحين|الان|حاليا|بعدين|لاحقا|مستقبلا)(?!\w)"
+_NOT_NOW = re.compile(r"(?<!\w)(?:الحين|هالحين|ذلحين|الان|حاليا|دلوقتي?|هلا|هلق|بعدين|لاحقا|مستقبلا)(?!\w)"
                       r"|(?<!\w)[وف]?(?:اترك|خل)\w*\s+(?:له\s+|لها\s+)?مكان(?:ه|ها)?(?:\s+(?:فاضي|محجوز|يمكن|احتياط)\w*|\s*(?:[،,.؛\n]|$))")
-_NEVER = re.compile(r"(?<!\w)لا\s+(?:الحين|الان|حاليا)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
+_NEVER = re.compile(r"(?<!\w)(?:الحين|هالحين|ذلحين|الان|حاليا|دلوقتي?|هلا|هلق)\s+ولا(?!\w)")      # «لا الحين ولا بعدين»
 
 
 def _none_here(fact, low):
@@ -1126,6 +1157,8 @@ def g5(text, fact):
         return None                                        # a suite is a room of the hotel and a home of its own
     if fact.get("scope"):                                  # «كل شقة 3 غرف، وكل دور شقتين»: the rooms are not the storey's
         flats = set(found) == {"flat"} and fact["scope"] not in ("flat", "building") and fact["kind"] != "flats"
+        if fact["scope"] == "flat" and _ONE_FLAT_EACH.search(said(fact.get("scope_quote", "")).low):
+            return None                                    # «كل دور شقة وحدة أربع غرف وصالة»
         return _other_scope(fact["scope"], _his_storeys(text, scopes_in(fact.get("scope_quote", "")))) or ("flat" if flats else None)
     counted = fact["kind"] in ("flats", "parking", "element", "building") and any(k in fact for k in ("value", "area", "w"))
     if refused(fact) or not (counted or fact["kind"] == "rooms"):
@@ -1135,6 +1168,7 @@ def g5(text, fact):
     return found[0]
 
 
+_ONE_FLAT_EACH = re.compile(r"(?<!\w)(?:ب|و)?كل\s+(?:دور|طابق)\s+(?:(?:فيه|عباره عن|يكون|هو)\s+)?شقه(?!\w)")
 _SHARED = re.compile(r"(?<!\w)(?:ال)?(?:مشترك|مركزي)")
 
 
@@ -1154,7 +1188,7 @@ def _his_storeys(text, found):
     """The scopes with the storeys counted from the ground storey, as ACS counts them."""
     if not _from_one(said(text).low):
         return found
-    return tuple("storey:%d" % (int(s[7:]) - 1) if s.startswith("storey:") else s for s in found)
+    return tuple("storey:%d" % (int(s[7:]) - 1) if s.startswith("storey:") and s != "storey:0" else s for s in found)
 
 
 @functools.lru_cache(maxsize=512)
@@ -1162,7 +1196,11 @@ def _from_one(low):
     """«فيلا دورين، الدور الأول مجلس والدور الثاني 4 غرف نوم»: with no ground storey named, and as many
     storeys as the highest he names, his first storey is the one at the street."""
     named = {_order(m.group("o")) for m in _STOREYS.finditer(low)}
-    return bool(_STOREY_SAID.search(low)) and not re.search(r"(?<!\w)\w{0,3}ارضي(?!\w)", low) and BC._levels_said(low) == {max(named, default=0)}
+    if BC._levels_said(low) != {max(named, default=0)}:
+        return False
+    if re.search(r"(?<!\w)\w{0,3}ارضي(?!\w)", low):       # «دورين، الأرضي لنا والثاني نأجره»: no third storey stands there
+        return max(named) > 1 and 1 not in named
+    return bool(_STOREY_SAID.search(low))
 
 
 def _other_scope(scope, found):
@@ -1236,7 +1274,7 @@ def _own_words(fact):
     return _WORDS_OF.get(_key(_selector(fact))) if known else None
 
 
-_LAND = re.compile(BC._B + BC._PLOT_WORD + BC._E)
+_LAND = re.compile(BC._B + "(?:ل(?:ل(?=ارض))?|ع)?" + BC._PLOT_WORD + BC._E)
 
 
 def g9(text, fact):

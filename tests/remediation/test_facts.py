@@ -457,8 +457,13 @@ class Guards(unittest.TestCase):
         text = "فيلا دورين، الأرضي مجلس، والدور الثاني 4 غرف نوم"
         beds = fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:2", scope_quote="والدور الثاني")
         reading = read(text, fact("storeys", "دورين", total=2), beds)
+        self.assertEqual([x["why"] for x in reading["lines"]], [[], ["G5"]], "the second of two storeys is the one above the ground")
+        self.assertEqual([[c["text"] for c in q["choices"]] for q in reading["questions"]], [["للدور الأول فوق الأرضي وحده", "للمبنى كله"]])
+        self.assertEqual([x["why"] for x in read(text, fact("storeys", "دورين", total=2), {**beds, "scope": "storey:1"})["lines"]], [[], []])
+        third = {**beds, "scope": "storey:3", "scope_quote": "والدور الثالث"}
+        reading = read(text.replace("الثاني", "الثالث"), fact("storeys", "دورين", total=2), third)
         self.assertEqual([x["why"] for x in reading["lines"]], [["G7"], ["G7"]], "a storey the building has not")
-        self.assertEqual([q["text"] for q in reading["questions"]], ["كتبتَ «دورين» وكتبتَ «والدور الثاني». أيهما تريد؟"])
+        self.assertEqual([q["text"] for q in reading["questions"]], ["كتبتَ «دورين» وكتبتَ «والدور الثالث». أيهما تريد؟"])
         self.assertEqual([x["why"] for x in read(text.replace("دورين", "3 أدوار"), fact("storeys", "3 أدوار", total=3), beds)["lines"]], [[], []])
         apart = read("مكاتب دورين جنب مستودع دور واحد", fact("storeys", "دورين", total=2, only="مكاتب"), fact("storeys", "دور واحد", total=1))
         self.assertEqual([x["why"] for x in apart["lines"]], [[], []])
@@ -1325,6 +1330,67 @@ def misfits(shape, value, at=""):
     return []
 
 
+class NeedlessQuestions(unittest.TestCase):
+    """The kinds of question that the measurement of 31 Dec 2026 showed to be needless, each beside the wrong readings near it."""
+
+    def told(self, rows, state):
+        for text, thing in rows:
+            with self.subTest(text, thing=thing):
+                self.assertEqual(read(text, thing)["lines"][0]["state"], state)
+
+    def test_both_sides_of_the_land_when_one_is_quoted(self):
+        one = lambda quote, w, d: fact("plot", quote, w=w, d=d)
+        self.told([("أرضي عرضها عشرة متر وطولها خمسة وعشرين", one("عرضها عشرة متر", 10, 25)), ("الأرض عرضها ١٢ والعمق ٣٠", one("عرضها ١٢", 12, 30)),
+                   ("القطعة عرضها تمنية متر وطولها عشرين", one("عرضها تمنية متر", 8, 20))], "read")
+        self.told([("أرضي عرضها ١٠ متر وطولها ٢٥", one("عرضها ١٠ متر", 10, 20)), ("أرضي عرضها ١٠ متر والشارع ٢٥", one("عرضها ١٠ متر", 10, 25)),
+                   ("أرضي عرضها ١٠ متر، والمجلس طوله ٧", one("عرضها ١٠ متر", 10, 7)), ("الأرض عرضها ١٠ وطول السور ٣٠", one("عرضها ١٠", 10, 30)),
+                   ("أرضي عرضها ١٠ متر وعرض الشارع ١٥", one("عرضها ١٠ متر", 10, 15)), ("الأرض عرضها ١٠ وعرضها من ورا ١٢", one("عرضها ١٠", 10, 12))], "ask")
+
+    def test_not_now_and_never(self):
+        lift = lambda quote, **more: fact("element", quote, role="lift", when="later", **more)
+        self.told([(t, lift(t)) for t in ("والأسانسير مش لازم دلوقتي", "المصعد مو لازم الحين", "الأسانسير مش ضروري هلق")], "read")
+        self.told([(t, lift(t)) for t in ("المصعد مو لازم الحين ولا بعدين", "الأسانسير مش عايزينه دلوقتي ولا بعدين")], "ask")
+
+    def test_what_is_no_must_is_an_if_possible(self):
+        cafe = lambda quote, **more: fact("rooms", quote, role="cafeteria", value=1, **more)
+        self.told([(t, cafe(t, when="optional")) for t in ("والـ cafeteria مو ضروري", "والكافتيريا مو ضرورية")], "read")
+        self.told([(t, cafe(t, when="optional")) for t in ("ما نبي كافتيريا، مو ضرورية", "بدون كافتيريا مو ضرورية", "الكافتيريا مو ضرورية شيلوها")]
+                  + [("الكافتيريا مو ضرورية", cafe("الكافتيريا مو ضرورية"))], "ask")
+
+    def test_we_do_not_need_it_in_levantine(self):
+        pool, no = (lambda quote, state: fact("element", quote, role="pool", state=state)), "ruled_out"
+        self.told([("قبو ما بيلزمنا", fact("basement", "قبو ما بيلزمنا", state=no)), ("مسبح ما يلزمنا", pool("مسبح ما يلزمنا", no))], "read")
+        self.told([("القبو ما بيلزمنا", fact("basement", "القبو ما بيلزمنا", state="asked")), ("مسبح ما يلزمنا", pool("مسبح", "asked")),
+                   ("القبو ما بيلزمنا يكون كبير", fact("basement", "القبو ما بيلزمنا يكون كبير", state=no))], "ask")
+
+    def test_another_door_is_a_door(self):
+        door = lambda quote, state="asked", **more: fact("element", quote, role="separate_entrance", state=state, **more)
+        self.told([(t, door(t, only=who)) for t, who in (("وباب المراجعين غير بابنا", "المراجعين"), ("قسم البنات مدخله غير مدخل الشباب", "قسم البنات"),
+                                                         ("باب الحريم غير باب الرجال", "الحريم"))], "read")
+        self.told([(t, door(t)) for t in ("ما نبي باب للحريم غير باب الرجال", "ما نبي باب غير باب الشارع", "ما له باب غير باب المجلس", "بدون باب للخدم غير باب المطبخ",
+                                          "مدخل غير مناسب للضيوف")] + [("ما في مدخل غير مدخل الكراج", door("مدخل غير مدخل الكراج")),
+                  ("مدخل العيادة غير مدخل السكن", door("مدخل العيادة غير مدخل السكن", "ruled_out", only="العيادة"))], "ask")
+
+    def test_the_one_flat_of_every_storey(self):
+        beds = lambda **more: fact("rooms", "أربع غرف", role="bedroom", value=4, scope="flat", **more)
+        self.told([("عمارة دورين كل دور شقة وحدة أربع غرف ومجلس", beds(scope_quote="كل دور شقة")),
+                   ("عمارة دورين كل دور شقة وحدة أربع غرف ومجلس", fact("rooms", "ومجلس", role="majlis", value=1, scope="flat", scope_quote="كل دور شقة"))], "read")
+        self.told([("كل دور شقتين فيها أربع غرف", beds(scope_quote="كل دور شقتين")), ("كل دور أربع غرف وفيه شقة للحارس", beds(scope_quote="كل دور"))], "ask")
+
+    def test_the_second_of_two_storeys_with_the_ground_one_named(self):
+        rooms = lambda scope, words="والثاني": fact("rooms", "أربع غرف", role="bedroom", value=4, scope=scope, scope_quote=words)
+        text = "بيت دورين، الأرضي لنا والثاني أربع غرف"
+        self.told([(text, rooms("storey:1")), ("ثلاث أدوار، الأرضي محلات والدور الثالث أربع غرف", rooms("storey:2", "والدور الثالث")),
+                   ("ثلاث أدوار، الأرضي محلات والأول مكاتب والثاني أربع غرف", rooms("storey:2")),
+                   ("بيت دورين، والثاني مكاتب والأرضي أربع غرف", rooms("storey:0", "والأرضي"))], "read")
+        self.told([(text, rooms("storey:0")), ("ثلاث أدوار، الأرضي محلات والأول مكاتب والثاني أربع غرف", rooms("storey:1")),
+                   ("الأرضي لنا والثاني أربع غرف", rooms("storey:1"))], "ask")
+
+    def test_the_land_he_moves_to(self):
+        self.told([("بنقل الورشة لأرض سبعمية متر على شارعين", fact("plot", "لأرض سبعمية متر", area=700))], "read")
+        self.told([("المبنى لأرض ٧٠٠ متر", fact("building", "لأرض ٧٠٠ متر", area=700, what="footprint"))], "ask")
+
+
 class Shape(unittest.TestCase):
     """The schema a service is held to. It must say everything a right reading says, and stay simple enough to be taken."""
 
@@ -1364,6 +1430,14 @@ class Shape(unittest.TestCase):
                             ("ارض ٣٠٠م٢ غرف نوم ومجلس", fact("rooms", "٢ غرف نوم", role="bedroom", value=2))):
             line = read(text, thing)["lines"][0]
             self.assertEqual((line["state"], line["why"]), ("ask", ["G1"]), text)
+
+    def test_a_number_written_onto_the_word_before_it(self):
+        text = "تحت مجلس وصاله وفوق٤ غرف نوم وصاله صغيره"
+        for quote, more in (("وفوق٤ غرف نوم", {"role": "bedroom", "value": 4}), ("٤ غرف نوم", {"role": "bedroom", "value": 4}), ("وصاله صغيره", {"role": "living", "value": 1})):
+            line = read(text, fact("rooms", quote, scope="storey:1", scope_quote="وفوق", **more))["lines"][0]
+            self.assertEqual((line["state"], line["why"]), ("read", []), quote)
+        self.assertEqual(read(text, fact("rooms", "وفوق٤ غرف نوم", role="bedroom", value=3, scope="storey:1", scope_quote="وفوق"))["lines"][0]["why"], ["G2"])
+        self.assertEqual(read("وفوق١٤ غرفة نوم", fact("rooms", "٤ غرفة نوم", role="bedroom", value=4))["lines"][0]["why"], ["G1"], "14 is no 4")
 
     def test_a_front_or_a_back_is_no_compass_side(self):
         text = "رصيفين للتريلات من الخلف وارتداد من الخلف ٣ متر"
