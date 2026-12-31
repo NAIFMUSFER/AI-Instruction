@@ -114,6 +114,7 @@
   #login .auth-password{position:relative}
   #login .auth-password input{padding-inline-end:76px}
   #login .auth-text-button{background:transparent;border:0;color:var(--ui-link);font-size:15px;font-weight:600}
+  #login #acsAuthAgain{display:block;min-height:44px;margin:0;padding:0;text-align:start;text-decoration:underline}
   #login .auth-password .auth-text-button{position:absolute;inset-inline-end:2px;top:2px;min-height:44px;width:68px;margin:0;padding:4px;border-radius:10px}
   #login #lgGo{width:100%;min-height:52px;margin-top:24px;padding:12px 16px;border:0;border-radius:var(--ui-radius);
     background:var(--ui-primary);color:var(--ui-on-primary);font-size:17px;font-weight:700}

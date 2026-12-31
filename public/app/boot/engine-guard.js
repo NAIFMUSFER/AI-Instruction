@@ -703,17 +703,31 @@
     setMode(mode);
     if(!onEntry){
       setBusy(true);
-      setStatus("جارٍ تجهيز تسجيل الدخول…",false);
+      if(waitedLong)stillLoading();else setStatus("جارٍ تجهيز تسجيل الدخول…",false);
     }
     byId("lgEmail").focus();
   }
+  // Nothing on this card answers before the page's own files are in. One of them that hangs left him before
+  // «جارٍ تجهيز تسجيل الدخول…» for good: he is told, and may try again. authInit takes the words away.
+  var waitedLong=false, ENTRY_SLOW_MS=15000;
+  function stillLoading(){
+    if(onEntry)return;
+    waitedLong=true;
+    setStatus("الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر قليلًا أو أعد المحاولة.",false);
+    var status=byId("acsAuthStatus"),again=document.createElement("button");
+    again.type="button";again.id="acsAuthAgain";again.className="auth-text-button";again.textContent="إعادة المحاولة";
+    again.addEventListener("click",function(){location.reload();});
+    if(status)status.appendChild(again);
+  }
+  var slowTimer=guestEntry?0:setTimeout(stillLoading,ENTRY_SLOW_MS);
   if(emailToggle&&!guestEntry&&!officialSignin&&!callbackHash&&!googleCallback&&!hasStoredKey(SESSION_KEY))
     emailToggle.addEventListener("click",openEmail);
   showKept();
   function authInit(callback){
     onEntry=callback;
+    clearTimeout(slowTimer);
     if(guestEntry){onEntry({mode:"guest",name:"ضيف · محلي"});return;}
-    if(emailExpanded){setBusy(false);setStatus("",false);}
+    if(emailExpanded||waitedLong){setBusy(false);setStatus("",false);}
     setMode("signin");
     if(entryQuery.get("account_deleted")==="1"){
       setStatus("حُذف حسابك وكل مشاريعه وملفاتها نهائيًا.",false);
