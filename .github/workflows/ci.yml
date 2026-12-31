@@ -1578,6 +1578,7 @@ jobs:
             tests/remediation/test_pwa_install.cjs \
             tests/remediation/test_free_draft_honesty_browser.cjs \
             tests/remediation/test_guest_brief_transfer.cjs \
+            tests/remediation/test_signin_slow_browser.cjs \
             tests/remediation/test_guest_save_recovery.cjs \
             tests/remediation/test_guest_warehouse_plan.cjs \
             tests/remediation/test_guest_landing_wait.cjs

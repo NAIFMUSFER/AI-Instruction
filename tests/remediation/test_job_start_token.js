@@ -20,6 +20,8 @@ let callTimeout, inLine;
 const KEY = 'acs_supabase_session_v1';
 const PROJECT = '11111111-1111-4111-8111-111111111111';
 const now = () => Math.floor(Date.now() / 1000);
+// The page's own 15 s wait (a file that hangs) holds no finished test open.
+const brief = (act, ms) => { const timer = setTimeout(act, ms); if (ms === 15000) timer.unref(); return timer; };
 const session = (minutes, n = 'a') => ({access_token: 'access-' + n, refresh_token: 'refresh-' + n,
   expires_at: now() + Math.round(minutes * 60), user: {id: 'user-a', email: 'a@example.test'}});
 const reply = (data, status = 200) => ({ok: status < 400, status, text: async () => JSON.stringify(data)});
@@ -53,7 +55,7 @@ function page(stored, workspace, renewal = null, extra = {}) {
     reload() {}, assign() {}, replace(url) {replaced.push(url);}};
   const window = {ACS_API: {configured: 'https://api.example.test', officialOrigin: 'https://acs.example.test', url: p => 'https://api.example.test' + p},
     addEventListener() {}};
-  const ctx = {document, location, window, console, setTimeout, clearTimeout, AbortController, URL, URLSearchParams, CustomEvent: class {},
+  const ctx = {document, location, window, console, setTimeout: brief, clearTimeout, AbortController, URL, URLSearchParams, CustomEvent: class {},
     history: {replaceState() {}}, crypto: webcrypto, TextEncoder, btoa: s => Buffer.from(s, 'binary').toString('base64'),
     sessionStorage: {getItem: () => null, setItem() {}, removeItem() {}},
     localStorage: {get length() {return map.size;}, key: i => Array.from(map.keys())[i] ?? null, getItem: k => map.get(k) || null,
