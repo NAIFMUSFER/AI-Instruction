@@ -1155,8 +1155,9 @@ function onPlotLine(model) {
     (wall&&!model.site.boundary_wall?'. ولم نرسم سوراً لأن ما يبقى حول المبنى لا يتسع له':'')+(drawn('parking')?'، مع مواقف موازية للشارع':'. ولم نرسم مواقف للسيارات');
 }
 
-export function apartmentSample({withSite=false}={}) {
-  const model=design(20,25,3,3.4,'synthetic_sample');
+// `before`: the example as it was drawn before its last change, saved on a device untouched (guest-workspace.js).
+export function apartmentSample({withSite=false,before=false}={}) {
+  const model=design(20,25,3,3.4,'synthetic_sample',before?{layout:3}:{});
   return withSite?placeApartmentSample(model):model;
 }
 

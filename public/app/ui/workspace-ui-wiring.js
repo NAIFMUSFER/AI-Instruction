@@ -3110,7 +3110,7 @@ function showVillaExample(){
 // A fresh copy of a sample as it is drawn, without showing it: an untouched sample saved on
 // this device is told apart from the visitor's own design by being equal to it.
 function sampleCopy(kind,before){
-  return localGeneratedModel(kind==='villa'?villaSample(before):apartmentSample({withSite:true}),{freshSample:true});
+  return localGeneratedModel(kind==='villa'?villaSample(before):apartmentSample({withSite:true,before}),{freshSample:true});
 }
 document.getElementById('loadExample').onclick=showResidentialExample;
 document.getElementById('loadWarehouse').onclick=()=>{

@@ -99,11 +99,22 @@ assert.equal(createHash('sha256').update(JSON.stringify(apartmentAsDrawn({...sam
   const rest=model=>JSON.stringify(model,(key,value)=>key==='layout'?undefined:key==='objects'?value.filter(item=>!/dining/.test(item.id)):value);
   assert.equal(rest(apartmentAsDrawn({...sample.meta.acs_apartment,layout:3},3.4)),rest(sample),'nothing but the dining table and its chairs moved');
 }
+// The same for a building around a court (its plan is drawn by another function), and an edit on it is still an edit.
+{
+  const now=apartmentFromBrief('عمارة سكنية 24 في 30 متر، ثلاثة أدوار، شقتين في الدور مع فناء داخلي 4 في 5');
+  const saved=apartmentAsDrawn({...now.meta.acs_apartment,layout:3},now.floor_height);
+  assert.equal(createHash('sha256').update(JSON.stringify(saved)).digest('hex'),'9098b9e1fe4a293d05de80fc8120e03967fdc48bd8098b68d6f1850bca47fd48');
+  assert.equal(apartmentFromRevision('خل المدخل من الشرق',saved).meta.acs_apartment.street_edge,'E');
+  saved.floors.level_1.rooms[3].rect[2]+=0.1;
+  assert.throws(()=>apartmentFromRevision('خل المدخل من الشرق',saved),/تعديلات يدوية/);
+  // the example as the page drew it before, saved untouched on a device: known by being equal to this copy
+  assert.equal(createHash('sha256').update(JSON.stringify(apartmentSample({withSite:true,before:true}))).digest('hex'),'77a160c356bc191d4e66c610c495de164774353be8452f5597918de8bfad7d2f');
+}
 // The dining room is the way from the sitting room to the kitchen: 0.90 m straight between their openings stay free,
 // each door keeps 0.90 m of its width, and no piece stands in a wall or in another piece.
 {
   let rooms=0;
-  for(const [w,d] of [[18,22],[18,28],[18,36],[20,25],[22,26],[24,30],[28,24],[32,22],[32,36]])
+  for(const [w,d] of [[18,22],[18,28],[18,36],[20,25],[22,26],[18,25.5],[24,30],[28,24],[32,22],[32,36]])
     for(const more of ['',' بدون مصعد',' مع فناء داخلي 4 في 4']) for(const side of ['',' والمدخل من الشرق']) {
       let model; try { model=apartmentFromBrief(`عمارة سكنية ${w} في ${d} متر، ثلاثة أدوار، شقتين في الدور${more}${side}`); } catch { continue; }
       const room=Object.values(model.floors).flatMap(floor=>floor.rooms).find(r=>r.id.endsWith('west_dining')&&r.objects?.length), [,,rw,rd]=room.rect, said=[w,d,more,side].join(' ');
