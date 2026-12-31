@@ -8,9 +8,10 @@ const PW = require('../../tools/pw_chromium.js');
 const {PUB, SIZES, guestContext, press} = require('./lib_guest_browser.cjs');
 const SLOW = 'الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر قليلًا أو أعد المحاولة. إعادة المحاولة';
 // Only the site's own address signs people in; every request to it is answered from this copy.
+const KEPT = 'الصفحة ما زالت تُحمّل، وقد يكون الاتصال بطيئًا. انتظر ولا تُعد تحميل الصفحة، حتى لا يضيع دخولك.';
 const origin = /OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(PUB, 'app/boot/api-base.js'), 'utf8'))[1];
 
-async function held(browser, size, act) {
+async function held(browser, size, act, address = '/?signin=1') {
   const {context} = await guestContext(browser, size, origin, {locale: 'ar-SA', serviceWorkers: 'block'});
   const page = await context.newPage(), errors = [], waiting = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -18,7 +19,7 @@ async function held(browser, size, act) {
   await context.route(/\/app\/main\.js(\?|$)/, route => hold ? new Promise(go => waiting.push(() => { route.fallback(); go(); })) : route.fallback());
   await page.route(origin + '/?signin=1', route => { opened++; return route.fallback(); });
   await page.clock.install();
-  await page.goto(origin + '/?signin=1', {waitUntil: 'commit'});
+  await page.goto(origin + address, {waitUntil: 'commit'});
   await page.waitForSelector('#acsAuthEmailToggle');
   const status = async () => (await page.locator('#acsAuthStatus').innerText()).replace(/\s+/g, ' ').trim();
   await act({page, status, release: () => { hold = false; waiting.splice(0).forEach(go => go()); }, let: () => { hold = false; }, opened: () => opened});
@@ -65,6 +66,15 @@ async function held(browser, size, act) {
         assert.ok(await page.locator('#lgGo').isEnabled());
       });
       console.log('PASS ' + name + ': another try opens a page that works');
+      for (const address of ['/?signin=1#access_token=a&refresh_token=b&type=recovery', '/?signin=1#error=access_denied', '/?code=11111111-1111-4111-8111-111111111111'])
+        await held(browser, size, async ({page, status, release}) => {
+          await page.clock.fastForward(16000);
+          assert.equal(await status(), KEPT, address + ': what this page alone holds is lost by opening it again');
+          assert.equal(await page.locator('#acsAuthAgain').count(), 0);
+          release();
+          await page.waitForFunction(text => document.getElementById('acsAuthStatus').textContent !== text, KEPT, {polling: 200});
+        }, address);
+      console.log('PASS ' + name + ': one who came by a one-use link is asked to wait, not to try again');
     }
   } finally { await browser.close(); }
 })().catch(e => { console.error(e); process.exit(1); });
