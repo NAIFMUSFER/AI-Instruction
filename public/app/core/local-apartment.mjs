@@ -166,7 +166,7 @@ function tableByWindow(room,put,gap) {
   for(const edge of six?['W','E']:['E']) for(let i=0;i<row;i++) chair(x+(edge==='E'?1:-1)*(wide/2+0.275),mid+(i-(row-1)/2)*pitch,edge);
   if(!six) for(const edge of ['N','S']) chair(x,mid+(edge==='S'?1:-1)*(long/2+0.275),edge);
 }
-// The table in the middle of the room, as the drafts of layouts 2 and 3 were saved with.
+// The table in the middle of the room, as the drafts of layout 3 were saved with.
 function tableInTheWay(room,put) {
   const [,,dw,dd]=room.rect;
   put(room,'dining','طاولة لستة',dw*0.43,dd/2,1.76,0.85,0.76);
