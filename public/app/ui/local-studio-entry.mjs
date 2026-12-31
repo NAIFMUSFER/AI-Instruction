@@ -32,12 +32,13 @@ function preloadLocalRoute(){
   }
 }
 /* A file the connection lost, not a browser that cannot run the 3D: each browser says it in its own
-   words. A module that failed to arrive is fetched again by the next import() of it. */
+   words. Newer browsers fetch a module that failed to arrive again at the next import() of it. */
 const notArrived=error=>error instanceof TypeError&&/dynamically imported module|module script failed|valid JavaScript MIME type/i.test(error.message);
 /* Seen on the live site (31 Dec 2026): one file of the route answered 502 and the page stayed without
-   its 3D, blaming the browser. What did not arrive is asked for twice more before that is said. */
+   its 3D, blaming the browser. What did not arrive is asked for twice more, then the visitor's page is opened again
+   once (openAgain, boot/engine-guard.js), before anything is said. */
 async function arrive(files){
-  for(const wait of [1000,3000]){
+  for(const wait of [1000,2000]){
     try{return await files();}catch(error){if(!notArrived(error))throw error;}
     await new Promise(done=>setTimeout(done,wait));
   }
@@ -119,6 +120,7 @@ function loadLocalStudio(){
   if(loading)return loading;
   loading=webglRoute().catch(async error=>{
     const lost=notArrived(error);
+    if(lost&&window.ACS?.openAgain?.())return new Promise(()=>{}); // this page is on its way out
     // Review 13: the visitor at «/» whose browser cannot run the 3D still reaches the
     // design this browser saved for them, in the simplified studio; with nothing saved,
     // the plan sheet below, as before.

@@ -825,12 +825,25 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
   // `lost`, below: the 3D's files did not all arrive (ui/local-studio-entry.mjs, or still on their way
   // when the page gives up), so the connection is named and not the browser.
   var LOST='والسبب غالبًا من الاتصال بالإنترنت. ',mainLost=false;
+  // Some browsers remember that a module failed and never fetch it again on the same page (Chrome 151
+  // does), so the page itself is opened again, once in two minutes, before the visitor is told anything.
+  // Not over the new project he has just asked for: that opens a page of its own (`asked`, below).
+  function openAgain(){
+    if(!window.ACS.guest||window.ACS.memberStudio||(window.ACS_LANDING||{}).pending==='try')return false;
+    try{
+      if(Date.now()-(Number(sessionStorage.getItem('acs_opened_again_v1'))||0)<120000)return false;
+      sessionStorage.setItem('acs_opened_again_v1',String(Date.now()));
+    }catch(e){return false;}
+    location.reload();
+    return true;
+  }
+  window.ACS.openAgain=openAgain;
   // The page's own module never started, because one of the files it imports did not arrive.
   window.addEventListener('error',function(e){
     var at=e&&e.target;
     if(!at||at.tagName!=='SCRIPT'||at.type!=='module')return;
     mainLost=true;
-    if(byId('acsGuestFallback')&&window.ACS.guestBootFailure)window.ACS.guestBootFailure(true);
+    if(byId('acsGuestFallback')&&window.ACS.guestBootFailure&&!openAgain())window.ACS.guestBootFailure(true);
   },true);
   // An error of the page's code. A file that did not arrive is recorded too (build-info.js, with no
   // message of its own), but it is asked for again, so alone it does not mean the 3D has failed.
@@ -864,6 +877,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     window.ACS.guestBootFailure=saysWhy(function(lost){clearTimeout(timer);guestSchematic(true,lost);});
     window.ACS.guestBootSlow=function(){clearTimeout(timer);guestSchematic(false);guestGiveUp();};
     var own3d=own?codeFailed():(window.ACS_BOOT_ERRORS||[]).some(webglFailure);
+    if(!own3d&&mainLost&&openAgain())return;
     if(own3d||mainLost){window.ACS.guestBootFailure(!own3d);return;}
     window.addEventListener('error',function(e){if(webglFailure(e)&&byId('acsGuestFallback'))window.ACS.guestBootFailure();});
   }
