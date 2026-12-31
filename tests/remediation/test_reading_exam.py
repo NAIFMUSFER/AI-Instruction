@@ -49,7 +49,7 @@ class Store:
             left = [n for n, r in enumerate(self.rows, 1) if self.waits(r["record"])]
             return {"texts": len(self.rows), "read": sum(bool(r["record"] and r["record"].get("raw")) for r in self.rows),
                     "waiting": len(left), "spent_cents": spent, "ceiling_cents": self.ceiling,
-                    "next": {"exam": "one", "place": left[0], "words": self.rows[left[0] - 1]["words"]} if left else None}
+                    "next": {"exam": self.rows[left[0] - 1].get("exam", "one"), "place": left[0], "words": self.rows[left[0] - 1]["words"]} if left else None}
         assert name == "acs_reading_exam_write", name
         row, record = self.rows[payload["p_place"] - 1], dict(payload["p_record"])
         if record["state"] == "sent" and self.lose_sent:
@@ -72,6 +72,7 @@ class Runner:
 
     def __init__(self, store, *answers, busy=0):
         self.store, self.answers, self.busy, self.asked, self.capacity = store, list(answers), busy, [], 3
+        self.ways = []
 
     def available(self):
         self.busy -= 1
@@ -82,6 +83,7 @@ class Runner:
         row = next(r for r in self.store.rows if r["words"] == kwargs["text"])
         assert row["record"]["state"] == "sent", "the record is written before the request leaves"
         self.asked.append(kwargs["text"])
+        self.ways.append((kwargs["service"], kwargs["effort"]))
         answer = self.answers.pop(0) if self.answers else None
         if isinstance(answer, Exception):
             raise answer
@@ -97,7 +99,7 @@ class Exam(unittest.TestCase):
     def setUp(self):
         SPEND.MEMORY.reset()
         self.addCleanup(SPEND.MEMORY.reset)
-        for one in (patch.object(X.READ, "plan", lambda text: {"worst_cents": 8.0}), patch.object(X, "BUSY_S", 0),
+        for one in (patch.object(X.READ, "plan", lambda text, **way: {"worst_cents": 8.0}), patch.object(X, "BUSY_S", 0),
                     patch("acs_supabase_plan_store.time.sleep", lambda s: None),
                     patch.dict(os.environ, {"ACS_DESIGNER_USER_IDS": OWNER})):
             one.start()
@@ -126,6 +128,17 @@ class Exam(unittest.TestCase):
         self.assertEqual(self.held(), [("SETTLED", 3.0)] * 3, "and the day's ledger has each at what it cost")
         self.assertEqual(self.run_it(store, runner), "done")
         self.assertEqual(len(runner.asked), 3, "none is asked twice")
+
+    def test_an_exam_is_read_the_way_its_name_says(self):
+        store = Store()
+        priced = []
+        for row, exam in zip(store.rows, ("1-short", "4-reader-medium", "5-design-low")):
+            row["exam"] = exam
+        with patch.object(X.READ, "plan", lambda text, **way: priced.append((way["service"], way["effort"])) or {"worst_cents": 8.0}):
+            runner = Runner(store)
+            self.assertEqual(self.run_it(store, runner), "done")
+        self.assertEqual(runner.ways, [(X.READ.SERVICE, X.READ.EFFORT), ("reader", "medium"), ("design", "low")])
+        self.assertEqual(priced, runner.ways, "what is priced is what is sent")
 
     def test_the_ceiling(self):
         store = Store(ceiling=12)
@@ -164,7 +177,7 @@ class Exam(unittest.TestCase):
         self.assertEqual(len(runner.asked), 4)
 
     def test_a_text_no_request_can_hold(self):
-        def plan(text):
+        def plan(text, **way):
             if text.endswith("2"):
                 raise PlanError("FACTS_TOO_LONG", "-")
             return {"worst_cents": 8.0}
@@ -175,7 +188,7 @@ class Exam(unittest.TestCase):
         self.assertEqual((len(runner.asked), store.rows[1]["record"]["error"]["code"]), (2, "FACTS_TOO_LONG"))
 
     def test_no_service_and_nothing_is_written(self):
-        def plan(text):
+        def plan(text, **way):
             raise PlanError(E.ACS_UPSTREAM_NOT_CONFIGURED, "-")
         store = Store()
         with patch.object(X.READ, "plan", plan):

@@ -383,9 +383,9 @@ class Paid(Answers):
     """The fake where a paid service would stand: its records are no dry run's."""
     live = True
 
-    def __init__(self, service):
+    def __init__(self, service, effort):
         super().__init__(service)
-        self.acts, self.name = (None,) * 40, "own %s" % service
+        self.acts, self.name = (None,) * 40, "own %s %s" % (service, effort)
 
 
 def rows(n):

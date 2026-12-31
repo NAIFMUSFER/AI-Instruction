@@ -352,8 +352,11 @@ class Asked(unittest.TestCase):
     def test_the_prompt_is_the_contracts(self):
         text = self.FR.system()
         self.assertEqual(hashlib.sha256(text.encode()).hexdigest(),
-                         "81fa804f65ec6aeba5eca5703890fb2bd63ddb9d26a2d5618618f11217beef46")
-        self.assertLessEqual(len(text.encode()), 5800)
+                         "89919820b35275151d2505164147d7dc07265f20b5ec7cb867494fcd51ba9765")
+        self.assertLessEqual(len(text.encode()), 8500)
+        reply = json.dumps(self.FR.EXAMPLE_REPLY, ensure_ascii=False)
+        self.assertTrue(text.endswith("The description:\n" + self.FR.EXAMPLE + "\nIts reply:\n" + reply))
+        text = text.replace(self.FR.EXAMPLE, "").replace(reply, "")
         import re
         self.assertEqual({q for q in re.findall("«([^»]*)»", text) if re.search("[\u0600-\u06ff]", q)}, {
             "أرضي + 9", "أرضي وأول", "مدخلين", "٣ غرف منها ماستر", "مكتب مدير", "مخازن", "دوبلكس", "لا يقل عن", "لا يزيد عن", "مشترك", "غرف", "حمام", "دورة مياه"})
@@ -373,10 +376,11 @@ class Asked(unittest.TestCase):
             plan = self.FR.plan(TEXT)
             self.assertEqual(one["body"], plan["body"], "what was priced is what is sent")
             self.assertEqual(U.text_service("text")[1], "claude-sonnet-5")
-            effort = {"output_config": {"effort": "low"}} if U._supports_effort("claude-sonnet-5") else {}
+            effort = {"effort": "low"} if U._supports_effort("claude-sonnet-5") else {}
+        held = {"format": {"type": "json_schema", "schema": self.FR.FACTS.shape()}}
         self.assertEqual(one["body"], dict({
             "model": "claude-sonnet-5", "system": self.FR.system(), "max_tokens": plan["limit"], "stream": True,
-            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + TEXT}]}, **effort))
+            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + TEXT}]}, output_config=dict(effort, **held)))
         self.assertEqual([(t["kind"], t["let_go"], t["paid_requests"]) for t in told], [("reading", 1, 1)])
         self.assertAlmostEqual(told[0]["cost_usd"], 0.007, places=6, msg="the price of the model asked, not the designer's")
 
@@ -385,11 +389,27 @@ class Asked(unittest.TestCase):
         for takes in (True, False):
             with patch.object(U, "_supports_effort", return_value=takes):
                 body = self.ask(GOOD)[1][0]["body"]
-            self.assertEqual(body.get("output_config"), {"effort": "low"} if takes else None)
+            self.assertEqual((body["output_config"].pop("format")["type"], body["output_config"]),
+                             ("json_schema", {"effort": "low"} if takes else {}))
+
+    def test_the_example_is_read_whole_and_is_nobodys_text(self):
+        reading = self.FR.checked(self.FR.EXAMPLE, json.dumps(self.FR.EXAMPLE_REPLY, ensure_ascii=False))[1]
+        self.assertEqual([(line["quote"], line["why"]) for line in reading["lines"] if line["state"] != "read"], [])
+        self.assertEqual((reading["type"]["state"], reading["questions"], reading["mentioned"], len(reading["aside"])), ("read", [], [], 1))
+
+    def test_a_way_of_reading_is_said_by_the_exams_name(self):
+        way = self.FR.way
+        self.assertEqual(way("4-reader-medium"), {"service": "reader", "effort": "medium"})
+        self.assertEqual(way("12-design-low"), {"service": "design", "effort": "low"})
+        for name in ("1-short", "2-long", "", None, "4-reader-max", "x4-reader-low", "4-second-low", "4-reader-medium-b"):
+            self.assertEqual(way(name), {"service": self.FR.SERVICE, "effort": self.FR.EFFORT}, name)
+        _, requests, _ = self.ask(GOOD, **way("4-reader-medium"))
+        body = requests[0]["body"]
+        self.assertEqual((body["model"], body["output_config"]["effort"], requests[0]["headers"]["x-api-key"]), (AT.READER, "medium", FAKE_KEY))
 
     def test_each_service_with_its_own_key_and_model(self):
         import acs_ai_usage as USAGE
-        for service, url, model, cents in (("text", AT.ENDPOINT, "claude-sonnet-5", 0.7), ("design", AT.ENDPOINT, AT.MODEL, 1.4),
+        for service, url, model, cents in (("text", AT.ENDPOINT, "claude-sonnet-5", 0.7), ("reader", AT.ENDPOINT, AT.READER, 0.7), ("design", AT.ENDPOINT, AT.MODEL, 1.4),
                                            ("second", OA.ENDPOINT, OA.MODEL, 2.8)):
             with self.subTest(service):
                 out, requests, told = self.ask(GOOD, service=service)
@@ -420,7 +440,7 @@ class Asked(unittest.TestCase):
 
     def test_it_can_never_cost_more_than_a_reading_holds(self):
         import acs_ai_usage as USAGE
-        longest = {"text": 20_000, "design": 14_600, "second": 2_100}
+        longest = {"text": 20_000, "reader": 20_000, "design": 11_000, "second": 700}
         for service in longest:
             to_long = 0
             for size in (20, 1000, 2100, 5000, 14_600, 15_000, 20_000):
@@ -442,7 +462,7 @@ class Asked(unittest.TestCase):
                 self.assertAlmostEqual(plan["worst_cents"], worst, 2, msg=(service, size))
                 self.assertLess(worst, SPEND.CEILING_CENTS["reading"] + 1e-9)
                 self.assertTrue(2500 <= plan["limit"] <= self.FR.room(text)[0], plan["limit"])
-            self.assertEqual(to_long > 0, service != "text")
+            self.assertEqual(to_long > 0, service in ("design", "second"))
 
     def test_one_request_whatever_comes_back(self):
         import acs_api_errors as E
@@ -450,6 +470,7 @@ class Asked(unittest.TestCase):
         cases = (
             ({"stop": "refusal"}, E.ACS_UPSTREAM_REFUSED, paid), ({"stop": "max_tokens", "text": '{"a":'}, E.ACS_UPSTREAM_TRUNCATED, paid),
             ({"text": " "}, E.ACS_UPSTREAM_EMPTY_RESPONSE, paid),
+            ({"stop": "schema_enforcement_failed", "text": '{"a":'}, E.ACS_UPSTREAM_EMPTY_RESPONSE, paid),
             ({"cut": True}, E.ACS_UPSTREAM_UNAVAILABLE, "unknown"), ({"stop": "never seen"}, E.ACS_UPSTREAM_UNAVAILABLE, "unknown"),
             ({"raise": "ReadTimeout"}, E.ACS_UPSTREAM_UNAVAILABLE, "unknown"), ({"status": 500}, E.ACS_UPSTREAM_UNAVAILABLE, "unknown"),
             ({"raise": "ConnectError"}, E.ACS_UPSTREAM_CONNECTION, "unsent"), ({"raise": "ConnectTimeout"}, E.ACS_UPSTREAM_CONNECTION, "unsent"),
@@ -477,13 +498,13 @@ class Asked(unittest.TestCase):
 
     def test_a_long_description_is_given_a_longer_reply_and_more_time(self):
         room, text = self.FR.room, "غرفةنوم" * 3000
-        self.assertEqual([room(text[:n]) for n in (0, 500, 2000, 2100, 4700, 20_000)],
-                         [(6000, 40)] * 3 + [(6300, 42), (14_000, 107), (14_000, 120)])
-        self.assertEqual([self.FR.wall(text[:n]) for n in (500, 4700, 20_000)], [45, 112, 125])
-        out, requests, _ = self.ask(GOOD, text=text[:4700])
-        self.assertEqual((requests[0]["body"]["max_tokens"], requests[0]["wait"]), (14_000, 107))
+        self.assertEqual([room(text[:n]) for n in (0, 500, 1000, 1762, 3700, 20_000)],
+                         [(6000, 40)] * 3 + [(8286, 70), (14_000, 148), (14_000, 150)])
+        self.assertEqual([self.FR.wall(text[:n]) for n in (500, 3700, 20_000)], [45, 153, 155])
+        out, requests, _ = self.ask(GOOD, text=text[:2100])
+        self.assertEqual((requests[0]["body"]["max_tokens"], requests[0]["wait"]), (9300, 84))
         with patch.object(self.FR, "MOST_S", 0.1), patch.object(self.FR, "REQUEST_S", 0.1):
-            late = self.ask({"trickle": True}, text=text[:4700])[0]
+            late = self.ask({"trickle": True}, text=text[:3700])[0]
         self.assertEqual(late.code, "ACS_UPSTREAM_TIMEOUT")
 
     def test_a_reply_that_never_came_says_so(self):

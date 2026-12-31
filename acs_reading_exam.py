@@ -4,6 +4,7 @@
 Invented descriptions that nobody who builds the reading has seen are read one by one, by the request a
 customer's would be (acs_facts_read), and each reply is kept as it came. The score is counted outside, against
 labels that are not on the server (tests/reading/run_reading.py --replay). Customers see nothing of it.
+An exam whose name says a way of reading («4-reader-medium») is read that way (acs_facts_read.way).
 
 Only the owner starts it, and it costs money: the database (MIGRATION) lets a request leave once and never past
 the ceiling of all exams, and each one is also held in the day's money ledger. It ends by itself when the texts,
@@ -23,7 +24,7 @@ from acs_plan_review import PlanError
 from acs_supabase_plan_store import PATIENCE_S, outlast
 
 MIGRATION = "supabase/migrations/20261229150000_acs_reading_exam.sql"
-SESSION_LEFT_S = 240        # no request leaves with less of his session left than it and its record can take
+SESSION_LEFT_S = 290        # no request leaves with less of his session left than it and its record can take
 BUSY_S = 10                 # one place at most is free: it stays for a customer
 _LOCK, _STOP = threading.Lock(), threading.Event()
 _NOW = {"thread": None, "ended": None}
@@ -135,9 +136,9 @@ def _texts(store, actor_id, until, draining, runner):
 def _one(store, actor_id, text, runner):
     """One text: True when it brought an answer, False when not, or the reason the exam ends."""
     write = lambda record: _call(store, "acs_reading_exam_write", p_exam=text["exam"], p_place=text["place"], p_record=record)
-    words = text["words"]
+    words, way = text["words"], READ.way(text["exam"])
     try:
-        worst = round(READ.plan(words)["worst_cents"], 4)
+        worst = round(READ.plan(words, **way)["worst_cents"], 4)
     except PlanError as exc:
         if exc.code != "FACTS_TOO_LONG":
             return "service"
@@ -163,7 +164,7 @@ def _one(store, actor_id, text, runner):
         return "ceiling" if said.get("why") == "ceiling" else True
     began = time.monotonic()
     try:
-        got = runner.run(READ.TARGET, {"text": words, "max_provider_calls": 1}, timeout_s=READ.wall(words))
+        got = runner.run(READ.TARGET, {"text": words, "max_provider_calls": 1, **way}, timeout_s=READ.wall(words))
         raw, usage = got["raw"], got["usage"]
     except Exception as exc:                    # noqa: BLE001 - every failure is a record with its money
         usage, error = failure(exc)

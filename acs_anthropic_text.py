@@ -19,6 +19,7 @@ from acs_openai import Result as _Result
 PROVIDER = "anthropic"
 LIMIT_KEY = "max_tokens"         # the body's own name for what a reply may use
 MODEL = D.MODEL
+READER = "claude-sonnet-5-6"     # the newer text model, at the price of the one before it
 ENDPOINT = D.API + "/v1/messages"
 INPUT_USD_M = 4                 # list prices of the designer's models (a test holds them to the price table)
 OUTPUT_USD_M = 20
@@ -27,7 +28,8 @@ OUTPUT_USD_M = 20
 EFFORT = {True: "high", False: "medium"}
 MAX_BYTES = 16_000_000
 _STOPS = {"end_turn": "end_turn", "stop_sequence": "end_turn", "max_tokens": "max_tokens",
-          "model_context_window_exceeded": "max_tokens", "refusal": "refusal"}
+          "model_context_window_exceeded": "max_tokens", "refusal": "refusal",
+          "schema_enforcement_failed": "empty"}      # paid, and nothing in it can be used
 _REFUSED = REFUSED | {403}       # 403 here is the key's own permission, never the words sent
 
 
@@ -48,14 +50,16 @@ def enabled():
     return bool(key())
 
 
-def payload(instructions, prompt, limit, *, design=False, model=None, effort=None):
+def payload(instructions, prompt, limit, *, design=False, model=None, effort=None, shape=None):
     """``model`` and ``effort``: a caller's own, for the same service. An empty effort leaves the field
-    out, for a model that refuses it."""
+    out, for a model that refuses it. ``shape``: a JSON schema the reply is held to by the service itself."""
     obj = {"model": model or MODEL, "system": instructions, "max_tokens": limit, "stream": True,
            "output_config": {"effort": effort or EFFORT[bool(design) and limit > 20_000]},
            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + prompt}]}
     if effort == "":
         del obj["output_config"]
+    if shape:
+        obj.setdefault("output_config", {})["format"] = {"type": "json_schema", "schema": shape}
     if design:
         cost = (len(encode(obj)) + 2048) * INPUT_USD_M      # a byte per input token, an upper bound
         allowed = (DESIGN_LIMIT_MICRO_USD - cost) // OUTPUT_USD_M
