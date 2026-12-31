@@ -12,6 +12,8 @@ const session = (overrides = {}) => ({access_token:'access-a', refresh_token:'re
 const response = (data, status=200) => ({ok:status<400, status, text:async()=>JSON.stringify(data)});
 const problem = (code, status=503) => response({error:{code,message:'message-'+code}},status);
 const settle = () => new Promise(resolve=>setImmediate(resolve));
+// The page's own 15 s wait (a file that hangs) holds no finished test open.
+const brief = (act, ms) => { const timer = setTimeout(act, ms); if (ms === 15000) timer.unref(); return timer; };
 const OFFICIAL = 'https://acs.example.test', PREVIEW = 'main--acs.example.test';
 function harness(handler, initial=null, hostname='acs.example.test', hash='', options={}) {
   const map=new Map(initial?[[KEY,JSON.stringify(initial)]]:[]), calls=[], entered=[], nodes=new Map(), listeners={};
@@ -29,7 +31,7 @@ function harness(handler, initial=null, hostname='acs.example.test', hash='', op
   const document={readyState:'loading',getElementById:element,querySelector:()=>null,
     addEventListener(){},dispatchEvent(e){told.push(e.type);},createElement:()=>element('new'),body:{classList:{remove(){}}}};
   const location={hostname,origin:'https://'+hostname,hash,pathname:options.pathname||'/',search:options.search===undefined?'?signin=1':options.search,reload(){h.reloads++;},assign(url){navigations.push(url);}};
-  const ctx={document,location,history:{replaceState(a,b,url){const u=new URL(url,location.origin);location.hash=u.hash;location.search=u.search;}},console,setTimeout,clearTimeout,AbortController,URL,URLSearchParams,CustomEvent:class{constructor(type){this.type=type;}},
+  const ctx={document,location,history:{replaceState(a,b,url){const u=new URL(url,location.origin);location.hash=u.hash;location.search=u.search;}},console,setTimeout:brief,clearTimeout,AbortController,URL,URLSearchParams,CustomEvent:class{constructor(type){this.type=type;}},
     crypto:webcrypto,TextEncoder,btoa:s=>Buffer.from(s,'binary').toString('base64'),
     sessionStorage:{getItem:k=>tab.get(k)||null,setItem:(k,v)=>tab.set(k,v),removeItem:k=>tab.delete(k)},
     localStorage:{get length(){return map.size;},key:i=>Array.from(map.keys())[i]??null,getItem:k=>map.get(k)||null,setItem:(k,v)=>map.set(k,v),removeItem:k=>map.delete(k)},
