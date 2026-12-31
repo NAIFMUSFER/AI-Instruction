@@ -283,12 +283,61 @@ class Said:
             word = word if not word.isspace() else "\n" if "\n" in word else " "
             out.append(word)
             self.where += where[gap.start():gap.start() + len(word)]
-        self.low = "".join(out)
+        self.low, self.where = _numbers_plain("".join(out), self.where)
         self.flat = self.low.replace("\n", " ")
 
     def span(self, a, b):
         """low[a:b] as a slice of his text."""
         return self.where[a], self.where[b - 1] + 1
+
+
+# The number words of the dialects are a closed list, unlike his sentences: each is read as the plain word
+# the readers know: «تلات غرف»، «اتناشر»، «تلتميه»، «دورواحد».
+_DIALECT = {"تلات": "ثلاث", "تلاته": "ثلاثه", "اتنين": "اثنين", "تنين": "اثنين", "ثنين": "اثنين", "تنتين": "ثنتين", "تمان": "ثمان", "تماني": "ثماني",
+            "تمانيه": "ثمانيه", "تلاتين": "ثلاثين", "تمانين": "ثمانين"}
+_STEMS = {"احد|حد": "احد", "اثنا?|اتنا?|ا?طن|[تث]ن(?=ا)": "اثن", "[تث]لا?[تثط]": "ثلث", "ا?ربع": "اربع", "خمس": "خمس", "ست?": "ست", "سبع": "سبع",
+          "[تث]ما?ن": "ثمن", "تسع": "تسع"}
+_STEM = "(?:" + "|".join(_STEMS) + ")"
+_TEENS_OF = {"احد": "احدعش", "اثن": "اثنعش", "ثلث": "ثلطعش", "اربع": "اربعطعش", "خمس": "خمسطعش", "ست": "ستطعش", "سبع": "سبعطعش", "ثمن": "ثمنطعش", "تسع": "تسعطعش"}
+_WHOLE_OF = {"ثلث": "ثلاث", "ثمن": "ثمان"}
+_DIALECT_SAID = re.compile(r"(?<!\w)(?P<lead>[وف]?(?:ال|لل|[بلك])?)(?:(?P<word>" + "|".join(sorted(_DIALECT, key=len, reverse=True)) + ")"
+                           r"|(?P<teen>" + _STEM + r")[تط]?(?:ا?عشر?|اشر)|(?P<hundred>" + _STEM + r")(?P<mark>ميه|ميت|مئه|مايه|مائه)"
+                           r"|(?P<few>[تث]لت|[تث]من)(?=\s+(?!ال)(?:غرف|اوض|حجر|ادوار|طوابق|شقق|مجالس|محلات|مكاتب|فصول|مواقف|امتار|\w{2,}ات)(?!\w))"
+                           r"|(?P<head>(?!(?:ال|لل)?واحد)\w{3,}?)(?P<one>واحده?))(?!\w)")
+
+
+def _stem(words):
+    return next(plain for pattern, plain in _STEMS.items() if re.fullmatch(pattern.replace("(?=ا)", ""), words))
+
+
+def _numbers_plain(low, where):
+    """``low`` with those words in their plain form, and the place of each character in his text."""
+    out, places_, at = [], [], 0
+    for m in _DIALECT_SAID.finditer(low):
+        a, b = m.end("lead"), m.end()
+        if m.group("word"):
+            word = _DIALECT[m.group("word")]
+        elif m.group("teen"):
+            word = _TEENS_OF.get(_stem(m.group("teen"))) if low[a:b] not in _NO_TEEN else None
+        elif m.group("hundred"):
+            stem = _stem(m.group("hundred"))
+            word = _WHOLE_OF.get(stem, stem) + m.group("mark") if stem not in ("احد", "اثن") else None
+        elif m.group("few"):
+            word = _WHOLE_OF[_stem(m.group("few"))]
+        else:
+            word = m.group("head") + " " + m.group("one") if not _LEAD_ONLY.fullmatch(m.group("lead") + m.group("head")) else None
+        if not word or word == low[a:b]:
+            continue
+        out.append(low[at:a] + word)
+        cut = len(m.group("head") or "")                   # «دورواحد»: a blank is put in, and every letter keeps its place
+        places_ += where[at:a] + (where[a:a + cut] + where[a + cut:a + cut + 1] + where[a + cut:b] if cut else
+                                  [where[min(a + i, b - 1)] for i in range(len(word) - 1)] + [where[b - 1]])
+        at = b
+    return ("".join(out) + low[at:], places_ + where[at:]) if out else (low, where)
+
+
+_NO_TEEN = {"تنعش", "ثنعش"}                               # «حديقة تنعش المكان»
+_LEAD_ONLY = re.compile(r"[وفبلك]*(?:ال|لل)?")
 
 
 @functools.lru_cache(maxsize=512)
@@ -342,7 +391,7 @@ _BELOW_1000 = "(?:" + _HUNDREDS + "(?:" + _AND + _BELOW_100 + r")?(?!\w)|" + _BE
 _BIG = re.compile("(?:(?P<two>" + _any(_MORE["two_thousand"]) + ")|(?:(?P<k>" + _BELOW_1000 + r")\s+)?" + _any(_MORE["thousand"])
                   + r"(?!\w))(?:" + _AND + "(?P<rest>" + _BELOW_1000 + r"))?(?!\w)|(?P<below>" + _BELOW_1000 + ")")
 _METRE = re.compile(r"(?:(?P<n>(?<!\d)" + BC.NUM + r"|(?!\d)" + BC._PLOT_DIM + r")\s*" + _any(_MORE["metre"]) + "|(?P<two>" + _any(_MORE["two_metres"])
-                    + ")|(?P<one>متر))(?:" + _AND + "(?P<half>" + _any(BC._HALF) + r"))?(?!\w)")
+                    + ")|(?P<one>متر))(?:" + _AND + "(?:(?P<half>" + _any(BC._HALF) + ")|(?P<cm>(?:" + _any(_UNITS) + _AND + ")?" + BC._TENS + r")))?(?!\w)")
 
 
 def _below_100(words):
@@ -367,6 +416,15 @@ def _word_starts(low, a):
     return bool(BC._WORD_PREFIX.search(low, max(0, a - 4), a))
 
 
+_AND_HALF = re.compile(_AND + "(" + _any(BC._HALF) + r")(?!\w)")
+
+
+def _and_half(low, end, value):
+    """(to, values) of a number of words that ends there: «سبعة وعشرين ونص» is 27.5, or 27 and half of another thing."""
+    half = _AND_HALF.match(low, end)
+    return (half.end(), (value, value + BC._HALF[half.group(1)])) if half else (end, (value,))
+
+
 def _big_words(low):
     """«خمسة عشر»، «ثلاثمية وخمسين»، «ألفين»: the number words acs_brief_check gives no value."""
     for m in _BIG.finditer(low):
@@ -377,15 +435,19 @@ def _big_words(low):
         else:
             value = 1000 * (2 if m.group("two") else _below_1000(m.group("k")) if m.group("k") else 1)
             value += _below_1000(m.group("rest")) if m.group("rest") else 0
-        yield m.start(), m.end(), (float(value),)
+        yield (m.start(), *_and_half(low, m.end(), float(value)))
 
 
 def _half_metres(low):
     """«خمسة متر ونص»، «مترين»: the half after the unit, and two metres in one word."""
     for m in _METRE.finditer(low):
-        if (m.group("half") or m.group("two")) and _word_starts(low, m.start()):
-            base = 2 if m.group("two") else 1 if m.group("one") else BC._plot_value(m.group("n"))
-            yield m.start(), m.end(), (float(base) + BC._HALF.get(m.group("half"), 0),)
+        if (m.group("half") or m.group("two") or m.group("cm")) and _word_starts(low, m.start()):
+            base = float(2 if m.group("two") else 1 if m.group("one") else BC._plot_value(m.group("n")))
+            if m.group("cm"):                              # «متر وعشرين» is 1.20, or a metre and twenty of another thing
+                cm = _below_100(m.group("cm"))
+                yield m.start(), m.end(), (base, base + cm / 100, float(cm))
+            else:
+                yield m.start(), m.end(), (base + BC._HALF.get(m.group("half"), 0),)
 
 
 _AND_CM = re.compile(r"(?:(?<![\d.])(?P<n>\d{1,3})\s*(?:امتار|مترا|متر|م)|مترين|متران)\s+و\s*(?P<cm>\d{1,2})\s*(?:سم|سنتي?|سانتي?)(?:متر)?(?!\w)"
@@ -435,8 +497,10 @@ def _small_words(low):
         if low[a].isdigit() or not _word_starts(low, a):
             continue
         side = _SIDE.match(low, a)
-        longer = side and side.end() > b
-        yield a, side.end() if longer else b, (_side(side.group(0)) if longer else float(BC._plot_value(m.group(0))),)
+        if side and side.end() > b:
+            yield a, side.end(), (_side(side.group(0)),)
+        else:
+            yield (a, *_and_half(low, b, float(BC._plot_value(m.group(0)))))
 
 
 @functools.lru_cache(maxsize=2048)
