@@ -816,7 +816,8 @@ class LongDescriptions(unittest.TestCase):
         line = one("ومدخل الضيوف يكون لحاله", kind="entrance", role="guest")
         self.assertEqual((line["fact"]["kind"], line["fact"]["role"], line["why"]), ("element", "separate_entrance", []))
         self.assertEqual(one("مدخل الضيوف من الشمال", kind="entrance", role="guest", side="N")["fact"]["kind"], "entrance")
-        self.assertEqual(one("المدخل الرئيسي واسع", kind="entrance", role="main")["state"], "ask")
+        line = one("المدخل الرئيسي واسع", kind="entrance", role="main")
+        self.assertEqual((line["fact"]["kind"], line["state"], line["text"]), ("wish", "read", "المدخل الرئيسي واسع"), "his words, whole")
 
     def test_a_name_stands_before_its_size(self):
         text = "وأبي ملعب كورة عشب صناعي ١٥ في ٢٥، ومراجيح ٣ في ٤.\nوالمسبح ٤ في ٨"
@@ -850,7 +851,7 @@ class LongDescriptions(unittest.TestCase):
             self.assertEqual(out(words), ["G4"], words)
         self.assertEqual(out("مايصير بدون مصعد", "lift"), ["G4"], "it must have one")
         self.assertEqual((out("العيال مايبون مسبح"), out("مسبح مايبيله أحد")), (["G4"], []), "one verb, and only what may stand on it")
-        self.assertEqual(why("المسبح كنت أبيه وبطلت", kind="element", role="pool", state="asked"), [], "what this guard does not see, as before")
+        self.assertEqual(why("المسبح كنت أبيه وبطلت", kind="element", role="pool", state="asked"), ["G4"], "given up, and read as asked for")
         holds = lambda words, value=2: why(words, kind="capacity", role="bedroom", value=value)
         for words in ("كل غرفة لطالبتين", "غرفة تكفي طالبتين", "الغرفة تتسع لطالبتين", "غرفة لخدامتين"):
             self.assertEqual((holds(words), holds(words, 3)), ([], ["G2"]), words)
@@ -883,8 +884,76 @@ class LongDescriptions(unittest.TestCase):
                                   ("ورشة نجارة قدام المجلس ١٠ في ٢٥", "المجلس ١٠ في ٢٥", "ورشة نجارة")):
             asked(text, words, "G1", kind="room_size", role="other", name=name, w=10, d=25)
         asked("خلوا ٤٠ بالمية من الأرض حديقة", "٤٠ بالمية من الأرض", "G9", kind="coverage", value=40)
-        for words in ("مدخل الضيوف نفس مدخل العائلة", "مدخل الضيوف من جهة الشارع الشمالي", "مدخل الضيوف قريب من المجلس"):
-            asked(words, words, "shape", kind="entrance", role="guest")
+        asked("مدخل الضيوف من جهة الشارع الشمالي", "مدخل الضيوف من جهة الشارع الشمالي", "shape", kind="entrance", role="guest")
+        for words, more in (("مدخل الضيوف نفس مدخل العائلة", {}), ("مدخل الضيوف نفس مدخل العائلة", {"only": "الضيوف"}), ("مدخل الضيوف قريب من المجلس", {})):
+            line = one(words, kind="entrance", role="guest", **more)
+            self.assertEqual((line["fact"]["kind"], line["text"]), ("wish", words), "no door of its own: told in his words")
+
+    def test_the_number_words_of_every_dialect(self):
+        """31 December 2026: read right, and asked about because our own lists did not hold the word."""
+        for words, value in (("تلات اوض نوم", 3), ("تلت غرف", 3), ("تمن محلات", 8), ("تمان شقق", 8), ("اتناشر غرفة", 12), ("طنعش غرفة", 12), ("تلتاشر مكتب", 13),
+                             ("اربعتاشر سرير", 14), ("تمنتاشر موقف", 18), ("تلاتين كرسي", 30), ("محلواحد", 1)):
+            for given, why in ((value, []), (value + 1, ["G2"])):
+                self.assertEqual(one(words, kind="rooms", role="other", name=words.split()[-1] if " " in words else "محل", value=given)["why"], why, words)
+        for words, value in (("تلتمية متر", 300), ("ربعمية متر", 400), ("تمنمية متر", 800), ("تلات آلاف متر", 3000)):
+            self.assertEqual([one("الأرض " + words, kind="plot", area=v)["why"] for v in (value, value + 5)], [[], ["G2"]], words)
+        for words, value in (("سبعة وعشرين ونص", 27.5), ("متر وعشرين", 1.2), ("ثلاث أمتار وستين", 3.6)):
+            self.assertEqual([one("ارتفاعه " + words, kind="height", what="clear", value=v)["why"] for v in (value, value + 1)], [[], ["G2"]], words)
+        for words in ("نافورة تنعش المكان", "تلت المساحة حديقة", "تمن الأرض غالي"):
+            self.assertEqual(list(F.numbers(F.said(words).low)), [], words)
+
+    def test_the_place_of_a_word_read_in_its_plain_form(self):
+        text = "عندي ودورواحد وتلات غرف والـ ground floor مجلس"
+        him = F.said(text)
+        self.assertEqual(len(him.low), len(him.where))
+        for plain, his in (("واحد", "واحد"), ("ثلاث", "تلات"), ("دور ارضي", "ground floor"), ("مجلس", "مجلس")):
+            at = him.low.index(plain)
+            a, b = him.span(at, at + len(plain))
+            self.assertEqual(text[a:b], his)
+
+    def test_a_storey_that_is_only_named(self):
+        up = lambda words, **more: one(words, kind="storeys", **more)["why"]
+        for words in ("والعيال فوق", "واللي فوقه لأهلي", "والعلوي لولدي", "وغرف النوم upstairs", "first floor للمكاتب"):
+            self.assertEqual((up(words, above=1, bound="min"), up(words, above=2, bound="min")), ([], ["G2"]), words)
+        self.assertEqual((up("وفوقها دور للسكن", above=1), up("كل دور فوق فيه شقة", above=1), up("وفوق غرف", above=1)), ([], ["G2"], ["G2"]))
+        for words in ("خزان الموية فوق", "ملحق فوق", "كبت فوق الباب", "سطح فوق للغسيل"):
+            self.assertEqual(up(words, above=1, bound="min"), ["G2"], words)
+        self.assertEqual((up("كل شي في الدور الأرضي", total=1), up("كل الغرف في الأرضي", total=1)), ([], ["G2"]))
+        self.assertEqual((up("ونزيد طابق ثالث بعدين", total=3, when="later"), up("ونزيد طابق ثالث بعدين", total=5, when="later"), up("ونزيد طابق ثالث", total=3)), ([], ["G2"], ["G2"]))
+        self.assertEqual((up("دورين فوق المعارض", ground=1, above=2), up("دورين فوق البدروم", ground=1, above=2)), ([], ["G2"]))
+
+    def test_a_door_without_a_side(self):
+        door = lambda words, **more: one(words, kind="entrance", **more)
+        for words, only in (("باب للعمال من ورا", "للعمال"), ("وللعيادة مدخلها", "للعيادة"), ("المحل له باب لحاله", "المحل")):
+            line = door(words, only=only)
+            self.assertEqual((line["fact"]["role"], line["fact"]["only"], line["why"]), ("separate_entrance", only, []), words)
+        line = door("ونبي ثلاثة أبواب كبار", value=3)
+        self.assertEqual((line["fact"]["name"], line["fact"]["value"], line["why"]), ("أبواب", 3, []))
+        self.assertEqual(door("ونبي ثلاثة أبواب كبار", value=2)["why"], ["shape"])
+        self.assertEqual(door("المدخل من الشارع العام")["fact"], {"kind": "wish", "quote": "المدخل من الشارع العام"})
+        for words, why, only in (("المطبخ بدون باب على الحوش", "shape", "المطبخ"), ("الخدامة ما لها مدخل خاص", "shape", "الخدامة"), ("باب العيال من الشمال", "shape", "العيال"), ("المكتب ٤ في ٥", "shape", "المكتب")):
+            self.assertEqual(door(words, only=only)["why"], [why], words)
+
+    def test_people_without_a_room(self):
+        text = "حضانة لستين طفل"
+        reading = F.check(text, F.parse(json.dumps({"facts": [{"kind": "capacity", "quote": "لستين طفل", "value": 60}]}, ensure_ascii=False)))
+        line, (row,) = reading["lines"][0], F.rows(text, reading)
+        self.assertEqual((line["state"], line["text"], row["metric"], row["label"]), ("read", "السعة: «لستين طفل»", F.TOLD, line["text"]))
+        self.assertEqual(one("لستين طفل", kind="capacity", value=70)["why"], ["G2"])
+
+    def test_a_room_told_by_what_is_in_it(self):
+        room = lambda words, role, text=None: read(text or words, fact("rooms", words, role=role))["lines"][0]["why"]
+        self.assertEqual((room("مكان يرتاح فيه السواقين", "break_room"), room("غرفة مع حمامها", "bedroom"), room("غرفة حمام", "bedroom")), ([], [], ["G9"]))
+        self.assertEqual((room("غرفتين نوم", "guest_room", "فندق صغير فيه غرفتين نوم"), room("غرفتين نوم", "guest_room", "فيلا فيها غرفتين نوم")), ([], ["G9"]))
+        hall = lambda text: read(text, fact("room_size", "صالة ٩ في ١٢", role="gym", w=9, d=12))["lines"][0]["why"]
+        self.assertEqual((hall("نادي رياضي فيه صالة ٩ في ١٢"), hall("فيلا فيها صالة ٩ في ١٢")), ([], ["G9"]))
+
+    def test_words_that_give_a_thing_up_or_refuse_what_stands_after_them(self):
+        thing = lambda words, state, role="pool", **more: one(words, kind="element", role=role, state=state, **more)["why"]
+        for words in ("ولاتحطون مسبح", "المسبح شلناه", "المسبح انسوه", "المسبح ما له لزمة"):
+            self.assertEqual((thing(words, "ruled_out"), thing(words, "asked")), ([], ["G4"]), words)
+        self.assertEqual(thing("المسبح ما له سور", "ruled_out"), ["G4"])
+        self.assertEqual((thing("مساحة عمل دون حواجز", "asked", "open_office"), thing("المكتب بدون حواجز", "asked", "other", name="حواجز")), ([], ["G4"]))
 
     def test_a_refusal_is_whole_when_the_building_is_to_let(self):
         for text, words in (("عمارة للإيجار بدون مصعد", "عمارة للإيجار بدون مصعد"), ("بدون مصعد لأن العمارة للإيجار", "بدون مصعد لأن العمارة للإيجار")):

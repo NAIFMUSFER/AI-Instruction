@@ -48,9 +48,22 @@ def _same(label, line, home):
         role, theirs = ("guest_bedroom" if r == "guest_room" else r for r in (role, theirs))
     if role == theirs != "other":
         return 1
+    if kind_is(label, line, "capacity") and theirs is None:   # «لثمانين طفلًا»: his words name no room, and the form asks a label for one
+        return 0 if _names_its_room(label) else 2
+    if {role, theirs} == {"other", "separate_entrance"} and any(F._DOORS.search(F.said(f["quote"]).low) for f in (label, line) if f.get("role") == "other"):
+        return 2                                           # «مدخل البضائع», by his word or as a door of its own
     if role == theirs:                                     # a label without a name takes his own words for one
         return int(not label.get("name") or bool((_stems(label["name"]) | _stems(label.get("quote"))) & _stems(line.get("name"))))
     return 2 if any({role, theirs} == near for near in NEAR + _NEAR_AT_HOME * home) else 0
+
+
+def kind_is(label, line, kind):
+    return label["kind"] == line["kind"] == kind
+
+
+def _names_its_room(label):
+    own = F._own_words(label)
+    return bool(own and own.search(F.said(label["quote"]).low))
 
 
 def _stems(words):
@@ -101,6 +114,8 @@ def _measure_of(fact, levels):
 def _same_part(label, line):
     """Do both speak of all, or of the same part? One may name it in fewer words; «شقة أ» is not «شقة ب»."""
     only, theirs = label.get("only"), line.get("only")
+    if line.get("role") == "separate_entrance" and not only:
+        return True                                        # whose door it is: more than the label says, not another door
     if not only or not theirs or only is True:             # True: its words do not matter (corrections.py)
         return bool(only) == bool(theirs)
     only, theirs = _stems(only), _stems(theirs)
