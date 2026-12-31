@@ -121,7 +121,7 @@ def _same_part(label, line):
     """Do both speak of all, or of the same part? One may name it in fewer words; «شقة أ» is not «شقة ب»."""
     only, theirs = label.get("only"), line.get("only")
     if line.get("role") == "separate_entrance" and not only:
-        named = {w for w in _stems(label["quote"]) if re.match(F._SOMEBODY, w)}
+        named = {w for w in _stems(label["quote"]) if re.match(F._SOMEBODY, w)} | _stems(" ".join(re.findall(r"(?<!\w)لل\w+", F.said(label["quote"]).low)))
         return not theirs or not named or bool(named & _stems(theirs))      # whose door it is: more than the label says, or another's door
     if not only or not theirs or only is True:             # True: its words do not matter (corrections.py)
         return bool(only) == bool(theirs)
