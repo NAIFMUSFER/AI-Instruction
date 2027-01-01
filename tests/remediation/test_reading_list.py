@@ -274,6 +274,23 @@ class Start(unittest.TestCase):
         self.assertEqual(settle(guessed, {0: "no"})["questions"], [])
         self.assertNotIn("building_type", start(answers={"0": "no"}, stored=guessed))
 
+    def test_a_building_of_a_closed_type_is_told_with_its_list(self):
+        # No word of a clinic is in it: the word rule lets it through, and the reading is the first to know.
+        words = "زوجتي طبيبة جلدية وتبغى مكان لها من دورين، أربع غرف كشف وانتظار."
+        reply = dict(REPLY, building_type="clinic", type_quote="زوجتي طبيبة جلدية", facts=[{"quote": "دورين", "kind": "storeys", "total": 2}])
+        checked = lambda chosen=None, **more: FR.checked(words, json.dumps(dict(reply, **more), ensure_ascii=False), chosen)[1]
+        told = FR.shown({"reading": checked()})["closed"]
+        self.assertTrue(told.startswith("فهمنا من وصفك أنك تطلب تصميم عيادة («زوجتي طبيبة جلدية»)، وهذا النوع غير متاح"), told)
+        self.assertNotIn("لم يُرسل", told, "one request was sent: its words were read")
+        self.assertNotIn("closed", FR.shown({"reading": checked("office")}), "another type he chose is his")
+        self.assertNotIn("closed", FR.shown({"reading": checked(type_quote="")}), "not in his words: he is asked")
+        # So for a start of such a list, and for his answer to that question.
+        self.assertEqual(refusal(start, stored=kept(words, reply)), ("TRIAL_TYPE_CLOSED", told))
+        unsaid = kept(words, dict(reply, type_quote=""))
+        sent = {"action": "answer_reading", "reading": {"job_id": READ_JOB, "answers": {"0": "yes"}, "changes": {}}}
+        self.assertEqual(refusal(FR.answered, sent, unsaid)[0], "TRIAL_TYPE_CLOSED")
+        self.assertEqual(FR.answered(dict(sent, reading=dict(sent["reading"], answers={"0": "no"})), unsaid)["questions"], [])
+
     def test_a_description_with_no_line_is_still_marked(self):
         empty = {"schema": "acs.facts/1", "building_type": None, "type_quote": "", "facts": [], "not_asked": []}
         command = start(stored=kept("بيت جميل لعائلتي في أطراف المدينة", empty))

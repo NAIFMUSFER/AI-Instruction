@@ -107,7 +107,7 @@ class Reader{
  book(words){const k=Object.keys(this.books).filter(k=>words.startsWith(k)).sort((a,b)=>b.length-a.length)[0];return (this.books[k]||home)();}
  view(job,more={}){
   const v={id:job.id,kind:'read_brief',state:job.state,created_at:job.at,provider_calls:job.state==='SUCCEEDED'?1:0,...more};
-  if(job.state==='SUCCEEDED')Object.assign(v,listed(this.book(job.brief)));
+  if(job.state==='SUCCEEDED'){const book=this.book(job.brief);Object.assign(v,listed(book),book.closed?{closed:book.closed}:{});}
   if(job.state==='FAILED')Object.assign(v,{error_code:job.error[0],error_message:job.error[1]});
   return {job:v};
  }
@@ -137,7 +137,9 @@ class Reader{
  answer(sent){
   only(sent,['action','reading'],['building_type']);this.answers++;this.types.push('building_type' in sent?sent.building_type:'(stored)');
   if(this.busy>0){this.busy--;throw new Refused('GENERATION_BUSY','الخدمة مشغولة الآن. أعد المحاولة بعد قليل.',503);}
-  const job=this.known(sent.reading);return {ok:true,...listed(this.book(job.brief),sent.reading)};
+  const job=this.known(sent.reading),book=this.book(job.brief),list=listed(book,sent.reading);
+  if(book.shut&&sent.reading.answers[0]===book.shut.code)throw new Refused('TRIAL_TYPE_CLOSED',book.shut.message,409);
+  return {ok:true,...list};
  }
  // Answered here, or passed on without the field the back end behind this page does not know.
  before(action,sent){

@@ -321,24 +321,28 @@ def _words(brief, type_id):
     return ("…" if begin else "") + piece.strip() + ("…" if begin + len(piece) < len(segment) else "")
 
 
-def closed_request(brief, explicit=None):
+def closed_request(brief, explicit=None, read=None):
     """{"type", "words", "message"} when the request resolves to a type closed
     during the trial: the owner's choice when he made one (an open type he chose
-    wins over his words), else the type his own words name. None otherwise."""
+    wins over his words), else the type his own words name. None otherwise.
+    ``read``: the words an AI reading took ``explicit`` from ("" where it quotes
+    none): one request was sent, so the message does not say that none was."""
     closed = closed_types()
     chosen = _chosen(explicit, brief)
     type_id = (chosen if chosen in closed else None) if chosen is not None else _read_closed(brief)
     if type_id is None or chosen is None and beside_closed(brief) is not None:
         return None                          # beside another building it is asked (closed_tie)
-    words = _words(brief, type_id)
+    words = _words(brief, type_id) if read is None or len(read) > int(_trial()["words_max"]) else read.strip()
+    if read is not None and words.lstrip("وبل").removeprefix("ال") == type_name(type_id):
+        words = ""                           # as _words says it: «طلبت تصميم عيادة» (N2)
     return {"type": type_id, "words": words,
-            "message": _trial()["request_ar"] % (type_name(type_id), " («%s»)" % words if words else "")}
+            "message": _trial()["request_ar" if read is None else "read_ar"] % (type_name(type_id), " («%s»)" % words if words else "")}
 
 
-def refuse_closed(brief, explicit=None):
+def refuse_closed(brief, explicit=None, read=None):
     """Raise TRIAL_TYPE_CLOSED for a request of a closed type: before any job row,
     quota or paid call."""
-    found = closed_request(brief, explicit)
+    found = closed_request(brief, explicit, read)
     if found is not None:
         from acs_plan_review import PlanError
         raise PlanError("TRIAL_TYPE_CLOSED", found["message"])

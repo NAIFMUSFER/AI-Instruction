@@ -325,6 +325,8 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     }
   }
   function take(job){
+    // A building of a type that is closed for now: said before he corrects a list that no start would take.
+    if(isText(job.closed))return refuse({code:'TRIAL_TYPE_CLOSED',message:job.closed});
     const facts=groupsOf(job.facts);
     if(!facts)return fail(TEXT.emptyWhy);
     const questions=questionsOf(job.questions),base={facts,questions},old=before(mem);
@@ -350,7 +352,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     }catch(e){
       if(mine!==mem.turn)return;
       if(e?.code==='READING_STALE'){if(!over){outOfDate(e.message);await start();}return;}
-      if(closes(e))return refuse(e);
+      if(closes(e)){if(e.code==='TRIAL_TYPE_CLOSED'){delete mem.answers[0];keep();}return refuse(e);}     // he may answer it otherwise next time
       if(e?.code==='INVALID_PLAN_COMMAND'){
         const off=box=>Object.fromEntries(Object.entries(mem[box]).filter(([n,v])=>JSON.stringify(v)!==JSON.stringify(mem.accepted[box][n])));
         const lost=namesOf(mem,{answers:off('answers'),changes:off('changes')});

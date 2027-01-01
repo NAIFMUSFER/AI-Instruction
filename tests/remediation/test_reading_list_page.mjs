@@ -521,6 +521,22 @@ const cases = [
     } finally {d.end();}
   }],
   // ── out of date ──
+  ['A building of a type closed for now is told with the reading, before any list', async () => {
+    const message = 'فهمنا من وصفك أنك تطلب تصميم عيادة، وهذا النوع غير متاح في الفترة التجريبية بعد.';
+    const words = 'زوجتي طبيبة جلدية وتبغى مكانًا لها من دورين، أربع غرف كشف وانتظار.';
+    L.forgetReadings();
+    const c = at(new Reader({books: {[words]: () => ({...home(), closed: message})}}), {text: words});
+    c.flow.start(); await c.pass(3000);
+    assert.deepEqual([c.flow.phase, c.flow.refused.code, c.flow.refused.message, c.flow.command()], ['refused', 'TRIAL_TYPE_CLOSED', message, null]);
+    // Answered so on the list: refused the same way, and the question is open again for another answer.
+    const kinds = [{code: 'clinic', text: 'عيادة'}, {code: 'office', text: 'مبنى مكاتب'}];
+    const d = await opened(new Reader({books: {[HOME]: () => ({...home(), type: null, kinds, shut: {code: 'clinic', message}})}}));
+    d.flow.answer(0, 'clinic'); await d.pass(1000);
+    assert.deepEqual([d.flow.phase, d.flow.refused.message], ['refused', message]);
+    const again = at(d.server || new Reader({books: {[HOME]: () => ({...home(), type: null, kinds})}}), {world: d.world});
+    again.flow.start(); await again.pass(1000);
+    assert.deepEqual([again.flow.phase, again.flow.command().answers, again.flow.view().questions.find(q => q.n === 0).answer], ['list', {}, null]);
+  }],
   ['A start refused as out of date is read again and said; twice in a row, he starts as he wrote', async () => {
     const server = new Reader(), a = await opened(server); a.flow.change(6, {value: 5}); await a.pass(0); a.flow.stop();
     const stale = Object.assign(new Error('تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.'), {code: 'READING_STALE', status: 409});

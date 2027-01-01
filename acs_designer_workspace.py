@@ -562,8 +562,9 @@ def read_start(out, stored, typed):
     if stored["brief"] not in FR.words_of(brief, [*typed, *(r["evidence"] for r in boxes)]):
         raise FR.stale()
     found = FR.settle(stored, sent, chosen_type(out))
-    if found["type"] and (found["type"].get("his") or found["type"]["state"] == "read"):
-        out["building_type"] = _type_listed(brief, found["type"]["id"])
+    FR.open_type(stored["brief"], found)
+    if FR.type_of(found):
+        out["building_type"] = _type_listed(brief, FR.type_of(found))
     closed_types_refused(brief, chosen_type(out))
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
