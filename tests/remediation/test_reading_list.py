@@ -1086,6 +1086,25 @@ class AtLeast(Differences):
             with self.subTest(edit):
                 self.assertEqual(self.edit(rid, edit, (1, 3, quote), change=self.beds(3)), (["3 غرف نوم في كل شقة", "حمامان في كل شقة"], []))
 
+    def test_a_word_that_only_begins_like_an_order_is_none(self):
+        """«الغرف» begins as «الغِ» and «فكرت» as «فك»: a right answer is not refused for them."""
+        rid = self.listed(self.TWO, self.BEDS, self.BATHS, building=self.brought(4))
+        for edit, quote in (("خل الغرف 5 في كل شقة", "الغرف 5 في كل شقة"), ("فكرت فيها وخلوا الغرف 5 بكل شقة", "خلوا الغرف 5 بكل شقة"), ("كل الشقق ابيها 5 غرف", "كل الشقق ابيها 5 غرف"),
+                            ("شلون لو كل شقة 5 غرف نوم؟ تمام سووها", "كل شقة 5 غرف نوم"), ("لا تزيد غرف النوم عن 5 بكل شقة", "لا تزيد غرف النوم عن 5"), ("شيلوا الباب الثاني ونبي 5 غرف نوم بكل شقة", "نبي 5 غرف نوم بكل شقة")):
+            with self.subTest(edit):
+                self.assertEqual(self.edit(rid, edit, (1, 5, quote), change=self.beds(5)), (["5 غرف نوم في كل شقة", "حمامان في كل شقة"], []))
+        # As many as they are, said of their place or colour: nothing changes and nothing is told.
+        self.assertEqual(self.edit(rid, "الحمامين في كل شقة خلوهم على الشارع"), (["4 غرف نوم في كل شقة", "حمامان في كل شقة"], []))
+
+    def test_the_next_one_is_a_number_too(self):
+        rid = self.listed(self.TWO, self.BEDS, self.BATHS)
+        for ask in (3, ("by", 1)):
+            with self.subTest(ask=ask):
+                self.assertEqual(BC._he_asks([dict({"line": 2, "quote": "حمام ثالث في كل شقة"}, **(dict([ask]) if isinstance(ask, tuple) else {"to": ask}))], 2, "ابي حمام ثالث في كل شقة"), ask if isinstance(ask, tuple) else ("to", 3))
+        asks = lambda edit, to: BC._he_asks([{"line": 1, "to": to, "quote": edit}], 1, edit)
+        self.assertEqual([asks("شيلوا المجلس الثالث", 2), asks("كبروا مجلس الدور الثالث", 3), asks("نبي نلغي المجالس", 0), asks("بدي صالة وحدة، التنتين كتير", 1)], [("to", 2), False, ("to", 0), ("to", 1)])
+        self.assertEqual(self.lines(self.ws().get(rid)), ["4 غرف نوم في كل شقة", "حمامان في كل شقة"])
+
     def test_a_turned_line_keeps_what_bounds_it(self):
         office = lambda n, quote: {"quote": quote, "kind": "rooms", "role": "office", "value": n}
         rid = self.listed("4 مكاتب للإدارة و6 مكاتب للموظفين", office(4, "4 مكاتب للإدارة"), office(6, "6 مكاتب للموظفين"))
