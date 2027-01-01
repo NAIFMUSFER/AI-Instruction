@@ -364,7 +364,7 @@ def villa_units(brief, requirements):
         return None
     from acs_brief_check import read_by_ai
     if read_by_ai(requirements):          # the number is his list's, whatever his first words were
-        said = [r['expected'] for r in requirements if isinstance(r, dict) and r.get('metric') in (
+        said = [r['expected'] for r in (r.get('least') or r for r in requirements if isinstance(r, dict)) if r.get('metric') in (
             'unit_count', 'stated_units_per_level') and type(r.get('expected')) is int]
         if not said:
             return None

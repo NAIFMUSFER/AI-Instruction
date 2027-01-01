@@ -1,7 +1,7 @@
 {
   "schema": "acs.facts/1",
   "version": "1",
-  "_note": "What an AI may write down from a description, and what acs_facts.py holds it to. Only what no other module owns stands here: number words, units, negations, scopes, room families and sides are taken from acs_brief_check and acs_plot_rules when it runs. kinds: measures (any number) and counts (whole numbers) with their limits, codes, what each needs (one of every group), and the scopes it has besides the whole building. roles: ar as printed, forms [one, two, few, many] where acs_brief_check has none, as: how the check names the thing (family or key of acs_brief_check, else roles), room: an element asked for with this role is one of the rooms.",
+  "_note": "What an AI may write down from a description, and what acs_facts.py holds it to. Only what no other module owns stands here: number words, units, negations, scopes, room families and sides are taken from acs_brief_check and acs_plot_rules when it runs. kinds: measures (any number) and counts (whole numbers) with their limits, codes, what each needs (one of every group), and the scopes it has besides the whole building. roles: ar as printed, forms [one, two, few, many] where acs_brief_check has none, as: how the check names the thing (family or key of acs_brief_check, else roles), room: an element asked for with this role is one of the rooms, kin: what a plan must have for it at the least.",
   "kinds": {
     "plot": {"ar": "الأرض", "group": "site", "measures": {"w": [1, 5000], "d": [1, 5000], "area": [10, 10000000]}, "needs": [["w", "d", "area"]]},
     "building": {"ar": "المبنى", "group": "building", "measures": {"w": [1, 2000], "d": [1, 2000], "area": [1, 5000000]}, "codes": {"what": ["footprint", "total"]}, "needs": [["w", "d", "area"]]},
@@ -67,7 +67,7 @@
     "ablution": {"ar": "مكان وضوء", "as": {"roles": ["ablution"]}, "room": true},
     "coffee_corner": {"ar": "ركن قهوة", "as": {"family": "coffee_pantry"}, "room": true},
     "prayer": {"ar": "مصلى", "as": {"key": "prayer"}, "room": true, "forms": ["مصلى واحد", "مصليان", "مصليات", "مصلى"]},
-    "women_prayer": {"ar": "مصلى نساء", "as": {"roles": ["women_prayer"]}, "room": true},
+    "women_prayer": {"ar": "مصلى نساء", "as": {"roles": ["women_prayer"]}, "room": true, "kin": "prayer"},
     "mosque": {"ar": "مسجد", "as": {"key": "mosque"}, "room": false, "forms": ["مسجد واحد", "مسجدان", "مساجد", "مسجدًا"]},
     "guest_room": {"ar": "غرفة فندقية", "as": {"family": "hotel_room"}, "room": true, "the": "الغرفة الفندقية"},
     "suite": {"ar": "جناح", "as": {"roles": ["suite"]}, "room": true, "forms": ["جناح واحد", "جناحان", "أجنحة", "جناحًا"]},

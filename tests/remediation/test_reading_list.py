@@ -55,7 +55,8 @@ REPLY = {"schema": "acs.facts/1", "building_type": "villa", "type_quote": "في�
     {"quote": "ومصعد", "kind": "element", "role": "lift", "state": "asked"},
     {"quote": "بدون قبو", "kind": "basement", "state": "ruled_out"}]}
 STOREYS, LAND, BEDS, MAJLIS, POOL, LIFT, BASEMENT = "1234567"
-VILLA = json.loads((ROOT / "tests/remediation/fixtures/villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
+FIXTURES = ROOT / "tests/remediation/fixtures"
+VILLA = json.loads((FIXTURES / "villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
 
 
 def parsed(reply):
@@ -468,11 +469,11 @@ class Saved(unittest.TestCase):
     def ws(self):
         return S.workspace(self.store, PROJECT, ACTOR)
 
-    def saved(self, command):
-        """(the version, its job) of a design that came back with the villa."""
+    def saved(self, command, building=VILLA):
+        """(the version, its job) of a design that came back with ``building``."""
         job = {"id": JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "expected_head": None, "resume_command": command,
                "checkpoint": {"kind": "designer", "session_id": "sesn_0000000001"}, "created_at": "2026-12-30T10:00:00+00:00"}
-        job["revision_id"] = DW.admit(self.store, PROJECT, ACTOR, job, D.normalise_building(copy.deepcopy(VILLA)))
+        job["revision_id"] = DW.admit(self.store, PROJECT, ACTOR, job, D.normalise_building(copy.deepcopy(building)))
         self.store.jobs.rows[JOB] = job
         return job["revision_id"], job
 
@@ -544,9 +545,9 @@ class Later(Saved):
 
 
 class Differences(Saved):
-    def shown(self, command):
+    def shown(self, command, building=VILLA):
         """[(what was understood, what is drawn, is it asked or does it hold)] of his page."""
-        rid, _ = self.saved(command)
+        rid, _ = self.saved(command, building)
         stops = self.stops(rid)
         return [(l["understood"], l["drawn"], stops[l["requirement_id"]]) for l in S.view(self.store, PROJECT, ACTOR)["differences"]]
 
@@ -606,6 +607,96 @@ class Refused(Differences):
         self.assertEqual(self.code(self.approve, rid), "PLAN_NOT_READY")
         message, = [i["message"] for i in self.ws().review(rid)["issues"]]
         self.assertTrue(message.startswith("طلبتَ «بلا غرفة طعام»، وفي التصميم "), message)
+
+
+class AtLeast(Differences):
+    """A line no measure of today holds in full («3 غرف نوم في كل شقة»، «5 أدوار للمكاتب») is not left as a note when the plan
+    lacks what is sure of it: today's start, which reads the same words by its patterns, shows that difference."""
+    # Three storeys of one flat each: three bedrooms and a kitchen in the first, four in the second, two in the third.
+    FLATS = json.loads((FIXTURES / "floor_program/owner_v1_live.json").read_text(encoding="utf-8"))
+    FLATS = FLATS.get("model", FLATS)
+    STORE = json.loads((FIXTURES / "launch_r1/warehouse_docks.json").read_text(encoding="utf-8"))
+    STORE = STORE.get("model", STORE)
+
+    def of(self, building, words, *facts):
+        self.setUp()
+        text = "مبنى على أرض 18 في 28 متر\n" + words
+        return self.shown(start(stored=kept(text, dict(REPLY, building_type=None, type_quote="", facts=list(facts)))), building)
+
+    def drawn(self, *args):
+        return [(drawn, how) for _, drawn, how in self.of(*args)]
+
+    def test_a_number_in_every_flat_is_counted_in_each(self):
+        flat = {"scope": {"quote": "في كل شقة", "is": "flat"}}
+        beds = lambda n: ("%d غرف نوم في كل شقة" % n, {"quote": "%d غرف نوم" % n, "kind": "rooms", "role": "bedroom", "value": n, **flat})
+        self.assertEqual(self.drawn(self.FLATS, *beds(3)), [("2 في شقة واحدة، 4 في شقة واحدة", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مطبخ في كل شقة", {"quote": "مطبخ", "kind": "rooms", "role": "kitchen", **flat}), [])
+        # A plan that marks no flat holds that many in the whole building at the least, or it is asked.
+        self.assertEqual(self.drawn(self.STORE, *beds(3)), [("لا يوجد", "asked")])
+
+    def test_a_number_in_every_storey_is_counted_in_each(self):
+        floor, upper = ({"scope": {"quote": q, "is": code}} for q, code in (("في كل دور", "floor"), ("فوق", "upper")))
+        beds = {"kind": "rooms", "role": "bedroom", "value": 4}
+        self.assertEqual(self.drawn(VILLA, "4 غرف نوم فوق", {"quote": "4 غرف نوم", **beds, **upper}), [])
+        self.assertEqual(self.drawn(VILLA, "4 غرف نوم في كل دور", {"quote": "4 غرف نوم", **beds, **floor}), [("لا يوجد في الدور الأرضي", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "شقتين فوق", {"quote": "شقتين", "kind": "flats", "value": 2, **upper}),
+                         [("1 في الدور الأول، 1 في الدور الثاني", "asked")])
+
+    def test_a_number_other_lines_add_to_is_the_least_of_the_whole(self):
+        four, master = {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4}, {"quote": "وماستر", "kind": "rooms", "role": "master_bedroom"}
+        self.assertEqual(self.of(VILLA, "4 غرف نوم وماستر", four, master), [("4 غرف نوم", "4", "asked")])
+        self.assertEqual(self.of(VILLA, "3 غرف نوم وماستر", {**four, "quote": "3 غرف نوم", "value": 3}, master), [])
+
+    def test_a_thing_of_a_part_is_looked_for_in_the_whole_plan(self):
+        """In the annex, or of one part of his project: a plan with none of it at all does not have it there either."""
+        annex = {"scope": {"quote": "في الملحق", "is": "annex"}}
+        for words, fact in (("غرفة خادمة في الملحق", {"quote": "غرفة خادمة", "kind": "rooms", "role": "maid_room", **annex}),
+                            ("مسبح خاص في شاليه العائلة", {"quote": "مسبح خاص", "kind": "element", "role": "pool", "only": "شاليه العائلة"}),
+                            ("مصلى نساء", {"quote": "مصلى نساء", "kind": "rooms", "role": "women_prayer"}),
+                            ("مصعد طعام", {"quote": "مصعد طعام", "kind": "element", "role": "other", "name": "مصعد طعام"}),
+                            ("موقفين لكل شقة", {"quote": "موقفين", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}})):
+            with self.subTest(words=words):
+                self.assertEqual(self.drawn(VILLA, words, fact), [("لا يوجد", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مصعد طعام", {"quote": "مصعد طعام", "kind": "element", "role": "other", "name": "مصعد طعام"}), [])
+
+    def test_the_storeys_of_a_part_are_the_least_of_the_building(self):
+        storeys = lambda n, **more: {"quote": "%d أدوار" % n, "kind": "storeys", "total": n, **more}
+        self.assertEqual(self.drawn(VILLA, "مكاتب 4 أدوار", storeys(4, only="مكاتب")), [("دوران", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مكاتب 3 أدوار", storeys(3, only="مكاتب")), [])
+        # «كل بيت دورين» and no other word of the storeys: a plan of three is not that.
+        each = {"quote": "دورين", "kind": "storeys", "total": 2, "scope": {"quote": "كل بيت", "is": "flat"}}
+        self.assertEqual(self.drawn(self.FLATS, "كل بيت دورين", each), [("3 أدوار", "asked")])
+        self.assertEqual(self.drawn(VILLA, "كل بيت دورين", each), [])
+
+    def test_a_room_no_plan_of_work_has_is_asked_about(self):
+        """Read as that room, not matched as a word: a store with no gym is asked about like a villa with none."""
+        for role, words in (("gym", "صالة رياضة"), ("maid_room", "غرفة خادمة"), ("coffee_corner", "ركن قهوة")):
+            with self.subTest(role=role):
+                self.assertEqual(self.drawn(self.STORE, words, {"quote": words, "kind": "rooms", "role": role}), [("لا يوجد", "asked")])
+
+    def test_what_is_not_sure_is_still_only_told(self):
+        """At the most, about, later: a plan without it may be what he meant."""
+        for more in ({"value": 6, "bound": "max"}, {"value": 6, "bound": "about"}):
+            words = "6 غرف نوم على الأكثر" if more["bound"] == "max" else "حوالي 6 غرف نوم"
+            self.assertEqual(self.of(self.STORE, words + " في كل شقة", {"quote": words, "kind": "rooms", "role": "bedroom", **more,
+                                                                        "scope": {"quote": "في كل شقة", "is": "flat"}}), [])
+        self.assertEqual(self.of(VILLA, "مصعد لاحقًا", {"quote": "مصعد لاحقًا", "kind": "element", "role": "lift", "when": "later"}), [])
+
+    def test_a_thing_acs_does_not_draw_is_said_beside_the_line_it_stands_in(self):
+        """«مسبح مع شلال»: the pool is looked for, and the waterfall is said to be undrawn."""
+        words = "مسبح مع شلال واستقبال بارتفاع دورين"
+        facts = {"quote": "مسبح مع شلال", "kind": "element", "role": "pool"}, {"quote": "استقبال بارتفاع دورين", "kind": "rooms", "role": "reception"}
+        rid, job = self.saved(start(stored=read(words, *facts)))
+        self.assertEqual(self.stops(rid), {"read-4": "asked"})
+        self.assertEqual(len(self.notes(rid, ("read-4-beside", "read-5-beside"))), 2)
+        labels = [card["label"] for card in DW.not_done_items(job)]
+        self.assertTrue(any("شلال" in label for label in labels), labels)
+
+    def test_flats_beside_a_villa_are_still_looked_for(self):
+        """The notes of a villa with flats rest on the number of flats; a line only told has it as well."""
+        rows = FACTS.start_rows(*(2 * ("فيلا مع شقتين للإيجار في الملحق",)), FACTS.settled("فيلا مع شقتين للإيجار في الملحق", parsed(dict(
+            REPLY, type_quote="فيلا", facts=[{"quote": "شقتين", "kind": "flats", "value": 2, "scope": {"quote": "في الملحق", "is": "annex"}}]))))
+        self.assertEqual(PL.villa_units("فيلا مع شقتين للإيجار في الملحق", rows)["flats"], 2)
 
 
 class Edited(Differences):

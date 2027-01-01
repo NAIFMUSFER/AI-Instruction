@@ -1975,7 +1975,7 @@ def _thing_row(text, f, read):
     side = {"side": f["side"]} if "side" in f else {}
     if refused(f):
         return {"metric": BC.ABSENT_METRIC, "expected": 0, "label": name, "shown": BC.ABSENT_SHOWN, **selector, **side}
-    if f["kind"] == "element" and f["role"] not in ("other",) and not ROLES[f["role"]]["room"]:
+    if f["kind"] == "element" and f["role"] not in ("other",) and not ROLES[f["role"]]["room"] and _present_key(f) not in BC._PRESENT:
         told = _undrawn(f["quote"])
         if told:
             return {**told, "label": _counted(text, f, n)[0] if n > 1 else name, **side}
@@ -2388,6 +2388,7 @@ class _His:
 # ── the rows of a design that starts from his list ───────────────────────────
 HIS_ROW = "brief:form"        # what he answered or changed holds like a value he typed in a box
 OR_NOT = "-not"               # the second row of «هل تريد مسبحًا أم لا؟» left open
+BESIDE = "-beside"            # the row of a thing ACS does not draw, in the words of another line
 UNTOLD = "لا يقيسه ACS في المخطط؛ راجعه بنفسك"
 
 
@@ -2401,9 +2402,15 @@ def start_rows(text, brief, reading):
     by_n = {"read-%d" % x["n"]: x for x in reading["lines"]}
     street = next((x["fact"]["side"] for x in reading["lines"] if x["state"] == "read" and x["fact"]["kind"] == "street"
                    and x["fact"].get("side") and not narrowed(x["fact"])), None)
+    read = [x["fact"] for x in reading["lines"] if x["state"] == "read"]
     found = [(r, by_n.get(r["id"])) for r in rows(brief, {**reading, "lines": lines})]
-    found += [({"id": "read-%d" % x["n"], "source": "requested", "confirmed": True, **told}, x) for x in reading["lines"]
-              if x["state"] == "read" and x["fact"]["kind"] == "wish" and (told := _undrawn(x["quote"]))]
+    drawn_not = {r["expected"] for r, _ in found if r["metric"] == BC.FEATURE_METRIC}
+    for x in reading["lines"]:                             # «مسبح مع شلال»: said beside the thing its words are of
+        wish = x["fact"]["kind"] == "wish"
+        told = _undrawn(x["quote"]) if (wish or "role" in x["fact"]) and x["state"] == "read" and not refused(x["fact"]) else None
+        if told and told["expected"] not in drawn_not:
+            drawn_not.add(told["expected"])
+            found.append(({"id": "read-%d%s" % (x["n"], "" if wish else BESIDE), "source": "requested", "confirmed": True, **told}, x))
     found += [pair for x in [*reading["lines"], *reading["left"]] if x["state"] == "ask" and x["at"] for pair in _left_open(text, brief, x)]
     out = []
     for row, line in found:
@@ -2416,7 +2423,7 @@ def start_rows(text, brief, reading):
         row = {**row, "source_id": HIS_ROW if his else MARK, "read_by": MARK, "evidence": brief[a:b], "source_span": {"start": a, "end": b}}
         if row["metric"] == "stated_setback_m" and street:
             row["street"] = street
-        out.append(_as_measured(row, line))
+        out.append(_as_measured(text, row, line, read))
     return [r for r in out if r["metric"] != BC.NONE_STATED] or out
 
 
@@ -2445,10 +2452,10 @@ def _left_open(text, brief, line):
     return out
 
 
-def _as_measured(row, line):
+def _as_measured(text, row, line, read):
     """The row as the measures of today can hold it. One they would count wrongly (four bedrooms besides the masters,
-    two bathrooms in every flat, a limit no measure knows) is told to him and never measured; one they can only find,
-    not count or place, says so (``unmeasured``)."""
+    two bathrooms in every flat, a limit no measure knows) is told to him, with what the plan must show of it all the same
+    (_sure); one they can only find, not count or place, says so (``unmeasured``)."""
     fact, metric, bound = line["fact"], row["metric"], row.get("bound")
     whole = row.get("scope") in (None, "building") and "level" not in row
     family, key = row.get("family"), row.get("key")
@@ -2494,9 +2501,51 @@ def _as_measured(row, line):
     if can:
         return row
     kept = {k: row[k] for k in ("id", "source", "source_id", "read_by", "confirmed", "evidence", "source_span", "open") if k in row}
-    about = {"about": {k: row[k] for k in ("metric", "key", "family", "words", "level", "scope", "side", "role", "master", "wc") if k in row}} \
-        if metric in BC._FOLLOWED or BC.thing_of(row) else {}              # a written edit of the same thing takes its place
-    return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about}
+    what = {**(_row(text, fact, read) or row), "part": True} if metric == TOLD and narrowed(fact) else row
+    about = {"about": {k: what[k] for k in ("metric", "key", "family", "words", "level", "scope", "side", "role", "master", "wc", "part") if k in what}} \
+        if what["metric"] in BC._FOLLOWED or BC.thing_of(what) else {}      # a written edit of the same thing takes its place
+    return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about,
+            **_sure(fact, what, read)}
+
+
+def _sure(fact, row, read):
+    """{"least": what a plan must show of a line that no measure holds in full} (acs_brief_check._lacking): the number in
+    each storey or flat it names; of a part («الملحق», «شاليهات VIP»), or of a number that other lines add to, that much in
+    the whole building at the least. {} when nothing is sure of it: for later, if possible, about, at the most."""
+    metric, n = row["metric"], row["expected"]
+    if refused(fact) or fact.get("when") or fact.get("bound") in ("max", "about"):
+        return {}
+    part, least = row.get("part") or bool({"master", "wc", "some"} & set(row)), {"bound": "min"}
+    if metric in ("stated_units_per_level", "stated_room_count") and not row.get("key") and not row.get("roles"):
+        place = {k: row[k] for k in ("scope", "level", "except") if k in row}
+        want = {k: row[k] for k in ("metric", "expected", "family", "words", "bound") if k in row}
+        if row.get("master") is False:                     # «4 غرف نوم + ماستر»: five of them in all
+            n += sum(f.get("value", 1) for f in read if f.get("role") == "master_bedroom" and f["kind"] == "rooms" and f.get("scope") == fact.get("scope"))
+        want = {**want, "expected": n, **least} if part else {**want, **place}
+        sure = metric == "stated_units_per_level" or row.get("family") in BC.FAMILIES
+    elif metric == "level_count":
+        # «كل بيت دورين»: with no other word of the storeys, the building has those two and no more.
+        over = any(f["kind"] == "storeys" and f.get("scope") != "flat" or str(f.get("scope")).startswith("storey:") and int(f["scope"][7:]) >= n for f in read)
+        whole = fact.get("scope") == "flat" and "شق" not in said(fact.get("scope_quote") or "").low and not over
+        want, sure = {"metric": metric, "expected": n, **({} if whole else least)}, True
+    elif metric in ("stated_parking_count", "stated_clear_height_m"):
+        want, sure = {"metric": metric, "expected": n}, True
+    elif metric == "stated_room_size_m":
+        want, sure = {k: row[k] for k in ("metric", "expected", "label", "shown", "sides", "family", "basis", "bound") if k in row}, row.get("family") in BC.FAMILIES
+    else:
+        key = row.get("key") or ROLES.get(fact.get("role"), {}).get("kin") or _named_like(fact)
+        want, sure = {"metric": "stated_space_present", "key": key, "expected": 1}, key in BC._PRESENT
+    return {"least": want} if sure else {}
+
+
+def _named_like(fact):
+    """What a plan is searched for instead of a thing no role names: «مصعد طعام صغير» is a lift, at the least."""
+    low = said(fact["name"]).low if fact.get("role") == "other" else ""
+    for key, (words, _) in BC._PRESENT.items():
+        found = words and re.search(words, low)
+        if found and re.fullmatch(r"\s*و?(?:ال)?", low[:found.start()]):
+            return key
+    return None
 
 
 _MAJLIS = ("majlis", *BC._MAJLIS_NAMED)
