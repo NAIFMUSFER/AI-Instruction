@@ -169,7 +169,7 @@ const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى
 const teenWord = `(?:(?:${TEENS.map(([w]) => w).join('|')})(?:\\s+عشر[ةه]?|[تط]?عشر?))`;
 const teenOf = word => TEENS.find(([w]) => new RegExp(`^(?:${w})(?:\\s+عشر[ةه]?|[تط]?عشر?)$`, 'u').test(word))?.[1];
 // 11 to 19 in two words, on one line (acs_brief_check._TEEN_TWO): never «خمسطعش», «دور واحد عشرة», «لحد عشر», «ثمن عشرة» or «شارع خمسة عشر».
-const TEEN_COUNT = String.raw`(?=\S+[ \t]+عشر[هة]?(?![\p{L}\p{N}_]))(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|ثلث|[ثت]ل|[ثت]من)\s)` + teenWord.replace('\\s+', '[ \\t]+');
+const TEEN_COUNT = String.raw`(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|ثلث|[ثت]ل|[ثت]من)\s)(?:${TEENS.map(([w]) => w).join('|')})[ \t]+عشر[ةه]?(?![\p{L}\p{N}_])`;
 const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
 const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|${teenWord}|عشر[هة]?|${digitWord}(?!\\s+عشر))`;
 function dimensionValue(word) {

@@ -119,7 +119,7 @@ _TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?
 _TEEN_COUNT = r"(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|ثلث|[ثت]ل|[ثت]من)\s)" + _TEEN.replace(r"\s+", r"[ \t]+")
 # Only the two words, whose «عشر» was held as 10. «خمسطعش» was never read but of docks and stays so: «خمسطعش موقف للزوار
 # و60 للسكان» is 60 stalls, and of each storey it would stand as the building's total.
-_TEEN_TWO = r"(?=\S+[ \t]+عشره?(?!\w))" + _TEEN_COUNT
+_TEEN_TWO = _TEEN_COUNT.replace(r"(?:[ \t]+عشره?|[تط]?عشر?)", r"[ \t]+عشره?(?!\w)")
 COUNT = r"(?P<n>\d{1,3}|" + _TEEN_TWO + "|" + _WORD + r")"
 _B = r"(?<![\w.])"          # no letter, digit or decimal point before
 _E = r"(?![\w])"
