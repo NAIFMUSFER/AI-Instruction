@@ -3144,6 +3144,10 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
   request shows it his lines and its reply says what he settled on. The number and the words it quotes must stand in his
   sentence, and a thing he wants none of must be gone from the plan; otherwise the line stays and a note says so. How
   often that answer is right is not measured on real edits yet.
+- No stall of a plan names the storey, the flat or the guests it is for. Such a line is told and never counted; an edit that
+  adds stalls there or takes them away counts as done where some place or name in the plan has more or fewer stalls than
+  before. Stalls for which the list has no line («أبي 4 مواقف في القبو» beside «8 مواقف في الدور الأرضي», «أضف 4 مواقف
+  للزوار» beside «موقفين لكل شقة») are answered with a note, not with a line.
 - «بيت دور واحد، فوق غرفة غسيل» asks a question without the answer he would give, a room on the roof.
 - The same number said twice («4 مكاتب … مكاتب») is held as «4 at the least».
 
