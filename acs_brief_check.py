@@ -7699,11 +7699,11 @@ _PART_MORE = re.compile(r"و\s?(?:نص|نصف|ربع|ثلث|\d|عشر|مي[هة]
 # The whole clause in signs: a number of the thing (Q), one of it (1), it (K: many of it, D: «المجلس»), a number (N), and the signs above.
 _TO_N = re.compile(r"[VARW]?C?KFNTN|[ARW]C?KTN|W?(?:F?Q|FN)TN|W?F[QN]TQ|WTQ|V?C?KT?N(?:O[NQ])?|VC[D1]T?N|V?Q(?:O[NQ1])?")
 # What he says beside the number that leaves it in doubt (_speaks_against).
-_TAKES_BACK = re.compile(r"(?<!\w)(?:ا?قصد(?:ي|ت)?|عفوا|اسف|اسفه|غلط\w*|بالاصح|(?:اكثر|ازيد|اقل)(?=\s*$|\s+و|\s+(?:من\s+(?:كذا|كده|هيك|جذي)|شوي\w*|بكثير)))(?!\w)|^\s*لا+\s*$")
+_TAKES_BACK = re.compile(r"(?<!\w)(?:ا?قصد(?:ي|ت)?|عفوا|اسف|اسفه|غلط\w*|بالاصح|(?:زيد|زود|ضيف|نقص|قلل)\w*\s+(?:واحد|وحد)\w*|(?:اكثر|ازيد|اقل)(?=\s*$|\s+و|\s+(?:من\s+(?:كذا|كده|هيك|جذي)|شوي\w*|بكثير)))(?!\w)|^\s*لا+\s*$")
 _NTH = {"ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8}
 _A_SIZE_AFTER = re.compile(r"\s*(?:[x×*%]|في\s+\d|(?:متر|امتار|م|م2|م²|سم|بالميه|بالمئه)(?!\w))")
 _A_SIZE_BEFORE = re.compile(r"(?:[x×*]|\d\s+في|(?<!\w)[وب]?(?:ال)?(?:عرض|طول|مساح|ارتفاع|مقاس|بعد|سماك|عمق|ارتداد|ميزاني|تكلف|سعر|ايجار|سقف)\w*(?:\s+[^\W\d]+)?)\s*$")
-_NO_NOUN = re.compile(r"\s*(?:$|(?:في|من|على|علي|عند|مع|او|ولا|بس|فقط|كل|كفايه|تكفي|يكفي|افضل|احسن|اذا|لو|مو|مب|مش|ما|عادي|زين|طيب|حلو|ل(?:ل|كل)\w*|ب(?:ال|كل)\w*|و\w+)(?!\w))")
+_NO_NOUN = re.compile(r"\s*(?:$|(?:في|من|على|علي|عند|مع|او|ولا|بس|فقط|كل|كفايه|تكفي|يكفي|افضل|احسن|انسب|اهم|اصح|اوفر|اريح|اكثر|اقل|اذا|لو|مو|مب|مش|ما|عادي|زين|طيب|حلو|ل(?:ل|كل)\w*|ب(?:ال|كل)\w*|و\w+)(?!\w))")
 _A_ROOM_OF = re.compile(r"(?:غرف(?:ه|تين|تان)?|حجر(?:ه|تين)?|اوض(?:ه|تين)?)(?!\w)")
 # A thing of its own beside what the line counts: «والمواقف 8», «ودرج واحد», «والأدوار 4» (not «والأدوار العلوية 4»).
 _ANOTHER_THING = re.compile("|".join("(?:%s)" % family[1] for family in FAMILIES.values())
@@ -7713,12 +7713,14 @@ _STOREYS_IN_ALL = re.compile(r"\s*و?(?:ال)?(?:ادوار|طوابق)\s+(?!ا�
 # What is said of the things counted («تكون ماستر», «وخلهم على الشارع», «للضيوف»): then it may be one of them he speaks of.
 _OF_THEM = re.compile(r"(?<!\w)(?:و?[تي]كون\w*|\w+(?:هم|هن|ها|هما)|و?لل\w+|و?(?:ل|ب|في|من|علي|مع|عند|حق|باب|مدخل|حمام|شباك|درج|مكان|حجم|مساحت|عرض|طول|شكل|موقع)ه"
                       r"|و?(?:خل|اجعل|حط|سو|افتح|كبر|وسع|صغر|قرب|انقل)\w{0,2}ه)(?!\w)")
-# A number without a noun after it is of the things counted where nothing stands before it («أقصد 4»، «خلها 4»), or one of them
-# or a place does («والأخير 4»، «والكبيرة 4»، «وعلى الشارع 4»); else it is of what stands before it («والشارع 15», «والعيال 5»).
-_SAID_FIRST = re.compile(r"\s*(?:(?:و?(?:خل|اجعل|سو|حط|صير)\w*|[تي]?(?:كون|صير)\w*|ا?قصد\w*|لا|بل|يعني|عفوا|اسف\w*|ا?[بن]غ[يا]\w*|ا?ن?بي|ابا|[انت]ريد\w*|ود\w|بدي|عايز|مو|بس|طيب|يمكن|ممكن|حوالي|تقريبا|الي|ل|عدد\w*"
-                         r"|ال(?:عدد|مجموع|اجمالي|افضل|احسن|اصح|صحيح|صح|مطلوب)|مجموع\w*|اجمالي|افضل|احسن|كذا|الحين|نعم|ايه|ا?قول\w*)(?!\w)\s*)*")
-_ITS_PLACE = re.compile(r"(?:في|فيه|فيها|علي|من|عند|جهه|ناحيه|اذا|لو|(?:ال)?(?:قدام|ورا|فوق|تحت))(?!\w)|[بل]?(?:ال|لل)?(?:\w*يه?|ل?لي|اخير\w*|اخر\w*|باق\w*|بقيه|ثان\w*|او[لا]\w*|ثالث\w*|رابع\w*|خامس\w*|سادس\w*|كبير\w*|كبار|صغير\w*|صغار|كبري|صغري|وسط\w*|نص"
-                        r"|متوسط\w*|اكبر|اصغر|فوقان\w*|تحتان\w*|روف|بنتهاوس|دوبلكس\w*|دور|طابق|ادوار|طوابق|شق\w*|وحد\w*|واحد\w*|شاليه\w*|ملحق|سطح|قبو|بدروم|كل|جميع|حد|حاجه)(?!\w)")
+# A number without a noun after it is of something else only where that is sure: a thing is named before it («والشارع 15»،
+# «والجيران عددهم 4»، «وطاولة تكفي 10»), or it is far too many. «أقصد 4»، «هونت خلوها 4»، «المهندس يقول 4» leave his number in doubt,
+# and so do a place and one of them: «والأخير 4»، «والكبيرة 4»، «وعلى الشارع 4»، «والمجموع 9».
+_PUT = re.compile(r"\s*(?:(?:خل|اجعل|سو|حط)\w*\s+)?")
+_ITS_PLACE = re.compile(r"(?:في|فيه|فيها|علي|من|عند|جهه|ناحيه|(?:ال)?(?:قدام|ورا|فوق|تحت))(?!\w)|ال(?:\w*يه?|لي|اخير\w*|اخر\w*|باق\w*|ثان\w*|او[لا]\w*|ثالث\w*|رابع\w*|خامس\w*|سادس\w*|كبير\w*|كبار|صغير\w*|صغار|كبري|صغري"
+                        r"|وسط\w*|نص|متوسط\w*|متكرر\w*|م\w{2,6}ه|فوقان\w*|تحتان\w*|روف|بنتهاوس|دوبلكس\w*|دور|طابق|ادوار|طوابق|شق\w*|وحد\w*|واحد\w*|شاليه\w*|ملحق|سطح|قبو|بدروم|كل|جميع|حاجه"
+                        r"|له|عدد|مجموع|اجمالي|حد|صحيح|صح|مطلوب|افضل|احسن|اهم|اصح|انسب|اقرب|اكثر|اقل|ادني|اعلي|اقصي|اكبر|اصغر)(?!\w)")
+_NAMED_BEFORE = re.compile(r"(?:(?:لان|عشان|علشان|قبل|بعد|مع)\s+)?ال\w+(?:\s+ال\w+)*(?:\s+\w+(?:ه|ها|هم|هن))?\s*|(?:شارع|ممر|جدار|سور|ارض|حوش|عمر|واجه(?:ه|ت\w+))(?:\s+ال\w+)*\s*|.*\w\s+[تي](?:كفي|شيل|سع|وسع|اخذ|حمل|ستوعب)\s*")
 _POLITE = re.compile(r"\s*(?:لو\s+سمحت\w*|من\s+فضلك\w*|فضلا|شكرا|رجاء|الله\s+يعافيك\w*|بس|فقط|تكفي|كذا|خلاص)?\s*$")
 _EACH_PART = re.compile(r"\s*(?:واحد(?:ه)?|وحد(?:ه|ا)|ماستر|رئيسي(?:ه)?|غرفه|حجره|اوضه)(?!\w)")
 
@@ -7777,7 +7779,7 @@ def _in_signs(clause, want, name):
             at = whole.end()
             continue
         signs = [(sign, m.end()) for sign, pattern in _EDIT_SIGNS for m in [pattern.match(clause, at)] if m and not (sign and sign in "VARW" and out)]
-        if clause[at] == "و" and out and out[-1] in "QN1KDMB" and "O" not in [sign for sign, _ in signs]:
+        if clause[at] == "و" and not re.match(r"و(?:را|سط)(?!\w)", clause[at:]) and out and out[-1] in "QN1KDMB" and "O" not in [sign for sign, _ in signs]:
             return out, found, placed, clause[at:]         # «… وحمامين», «… واحدة منها ماستر»
         start = at + 1 if clause[at] == "ب" and at + 1 in numbers else at
         here = thing(at)
@@ -7858,7 +7860,7 @@ def _speaks_against(piece, want, name, n, after):
                                                              or scope in ("upper", "above") and storeys == {"storey:0"})
     if elsewhere:
         return False
-    for a, b, _ in FACTS.numbers(piece):
+    for a, b, values in FACTS.numbers(piece):
         word, rest = piece[a:b].strip(), piece[b:]
         joined = re.match(r"و(?!احد|حد)(?=\w{2})", word)    # «والسعر أقل وغرفتين للعيال»
         if _A_SIZE_AFTER.match(rest) or _A_SIZE_BEFORE.search(piece[:a]) and not joined or word in ("الف", "مليون") or re.match(r"\s+من(?:ها|هم|هن)(?!\w)", rest):
@@ -7871,9 +7873,11 @@ def _speaks_against(piece, want, name, n, after):
             return True
         if not two and _NO_NOUN.match(rest):               # «أقصد 4»، «والأخير 4»; not «والمواقف 8», «ودرج واحد»
             of = re.split(r"(?<!\w)و(?!را(?!\w)|سط|ا?حد)(?=\w{2}|$)", piece[:a])[-1]
-            before = of[_SAID_FIRST.match(of).end():]
-            if name.search(of) or not before.strip() or want.get("family") and re.match("(?:ال)?غرف", before) \
-                    or _ITS_PLACE.match(before) and not re.search(r"(?<!\w)(?:ال)?(?:ادوار|طوابق|شقق)\s*$", of):
+            before = of[_PUT.match(of).end():]
+            place = _ITS_PLACE.match(before) and not re.search(r"(?<!\w)(?:ال)?(?:ادوار|طوابق|شقق)\s*$", before)
+            if min(values) > max(50, 5 * (n or 0)):
+                continue
+            if name.search(of) or place or want.get("family") and re.match("(?:ال)?غرف", before) or not (_ANOTHER_THING.search(before) or _NAMED_BEFORE.fullmatch(before)):
                 return True
     return any(_ONE_OF.match(piece, m.start()) and not re.search(r"(?:^|\s)(?:ال|لل)", m.group(0)) and not re.match(r"\s+من(?:ها|هم|هن)(?!\w)", piece[m.end():]) and not re.search(r"(?<!\w)\w{0,2}(?:كل|في|من|داخل|حجم|شكل|مدخل|باب|مثل|زي)\s+$", piece[:m.start()])
                for m in re.finditer(r"(?<!\w)و?(?=\w)", piece) for m in [name.match(piece, m.end())] if m)
