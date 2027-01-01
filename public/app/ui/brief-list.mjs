@@ -415,8 +415,8 @@ const press=(text,to,key,act,cls='')=>{const b=el('button',text,to,cls);b.type='
 export function openReading({clashes=[],note='',...asked}){
   const flow=readingFlow(asked,event=>draw(event));
   let dialog=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
-  // The line being changed and how it stood when he opened it; whether the whole list is shown.
-  let open=null,was=null,all=false,focused=null;
+  // The line being changed, how it stood when he opened it and before he typed; whether the whole list is shown.
+  let open=null,was=null,sure=null,all=false,focused=null;
   const part=id=>dialog.querySelector('#'+id);
   const say=text=>{if(text&&text!==said){said=text;live.textContent=text;}};
 
@@ -428,14 +428,16 @@ export function openReading({clashes=[],note='',...asked}){
       hidden:['cwPaidConfirmDoubts','cwPaidConfirmHeld','cwPaidConfirmNotDone','cwConfirmGenerate','cwEditRequest'].map(id=>[part(id),part(id).hidden])};
     box=el('section','',null,'cw-reading');live=el('p','',box,'cw-sr');live.setAttribute('role','status');body=el('div','',box);
     text.before(box);dialog.classList.add('cw-reading-dialog');
-    dialog.addEventListener('cancel',held);dialog.addEventListener('close',detach,{once:true});
+    dialog.addEventListener('cancel',held);dialog.addEventListener('close',detach,{once:true});part('cwConfirmGenerate').addEventListener('click',unsettled);
     ticker=setInterval(()=>{if(clock)clock.textContent=elapsedText(flow.clock());},1000);
     flow.start();
   }
   // Esc, and a phone's back gesture, close the open box first.
   const held=e=>{if(open){e.preventDefault();shut(true);}};
+  // Nothing starts while the open box holds a number its line can not: he is brought to it, and told why.
+  const unsettled=e=>{if(!open||settle())return;e.preventDefault();const to=body.querySelector('.cw-reading-box');to.querySelector('input').focus({preventScroll:true});to.scrollIntoView({block:'center'});};
   function detach(){
-    flow.stop();clearInterval(ticker);dialog.removeEventListener('cancel',held);dialog.classList.remove('cw-reading-dialog');
+    part('cwConfirmGenerate').removeEventListener('click',unsettled);flow.stop();clearInterval(ticker);dialog.removeEventListener('cancel',held);dialog.classList.remove('cw-reading-dialog');
     part('cwPaidConfirmText').replaceChildren(...before.words);
     for(const [n,t] of before.texts)n.textContent=t;
     for(const [n,h] of before.hidden)n.hidden=h;
@@ -578,7 +580,7 @@ export function openReading({clashes=[],note='',...asked}){
     }
     const can=l.can;if(!can.drop&&!can.state&&!can.value&&!l.mark)return;
     if(l.dropped){named(press(TEXT.undo,line,'undo '+l.key,()=>{focused='change '+l.key;put(l,null);}),TEXT.undo,l);return;}
-    const on=open===l.key,b=press(on?TEXT.done:TEXT.change,line,'change '+l.key,()=>{if(open===l.key){if(settle())shut(true);return;}open=l.key;was=flow.changeAt(l.n);list('same');
+    const on=open===l.key,b=press(on?TEXT.done:TEXT.change,line,'change '+l.key,()=>{if(open===l.key){if(settle())shut(true);return;}open=l.key;was=sure=flow.changeAt(l.n);list('same');
       const to=body.querySelector('.cw-reading-box');to?.querySelector('[data-key]')?.focus({preventScroll:true});to?.scrollIntoView({block:'nearest'});});
     named(b,on?TEXT.done:TEXT.change,l);b.setAttribute('aria-expanded',String(on));if(on)b.className='cw-reading-done';
     if(on)change(l,li);
@@ -600,11 +602,13 @@ export function openReading({clashes=[],note='',...asked}){
       Object.assign(field,{type:'text',inputMode:'numeric',autocomplete:'off',maxLength:6});field.dataset.key='number '+l.key;
       wrong.setAttribute('role','alert');wrong.hidden=true;wrong.id='cwReadingWrong';field.setAttribute('aria-describedby',wrong.id);
       const refusal=on=>{wrong.textContent=on?rangeText(min,max):'';wrong.hidden=!on;field.setAttribute('aria-invalid',String(on));};
-      const set=n=>{n=Math.min(max,Math.max(min,n));field.value=String(n);refusal(false);put(l,{value:n},true);};
+      const set=n=>{n=Math.min(max,Math.max(min,n));field.value=String(n);refusal(false);sure={value:n};put(l,sure,true);};
+      const typed=()=>{const n=wholeNumber(field.value);return n!==null&&n>=min&&n<=max?n:null;};
       // What he typed, taken when it is a number the line can hold.
-      settle=()=>{const n=wholeNumber(field.value);if(n===null||n<min||n>max){refusal(true);return false;}refusal(false);if(n!==now(flow.view()))put(l,{value:n},true);return true;};
-      field.addEventListener('input',()=>{const n=wholeNumber(field.value);if(n!==null&&n>=min&&n<=max)settle();});
-      field.addEventListener('blur',()=>{if(field.isConnected&&field.value.trim())settle();});
+      settle=()=>{const n=typed();refusal(n===null);if(n!==null&&n!==now(flow.view()))put(l,{value:n},true);return n!==null;};
+      // 4, 40, 400: a number he only passed on the way to one that is refused is not his.
+      field.addEventListener('input',()=>{if(typed()!==null)settle();else if(JSON.stringify(flow.changeAt(l.n))!==JSON.stringify(sure))put(l,sure,true);});
+      field.addEventListener('blur',()=>{if(field.isConnected&&field.value.trim()&&settle())sure=flow.changeAt(l.n);});
       field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(settle())shut(true);}});
       refresh.push(view=>{
         field.setAttribute('aria-label',(lineIn(view,l.key)||l).text);

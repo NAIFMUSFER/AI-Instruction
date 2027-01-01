@@ -240,6 +240,30 @@ async function offline(K){
  server.down=false;await says(page,'3 غرف نوم في الدور الأول');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors.filter(e=>!/fetch/i.test(e)),[]);
 }
+// A number the line can not hold starts nothing: he stays on it and is told why. What he typed on the way to it is not his.
+async function refusedNumber(K){
+ const {server,context,page}=await reads(K,SMALL),box=page.locator('.cw-reading-box input'),sent=()=>actions(context).filter(a=>a==='design').length;
+ const stays=async value=>{
+  await page.locator('#cwConfirmGenerate').click();await delay(600);
+  assert.deepEqual([await page.locator(dialog).evaluate(d=>d.open),sent(),await box.inputValue(),await page.evaluate(()=>document.activeElement.dataset.key),await page.locator('.cw-reading-wrong').innerText()],[true,0,value,'number 6','اكتب عددًا من 1 إلى 40.']);
+  assert.equal(await clear(page,'.cw-reading-wrong'),'');
+ };
+ await ask(page,HOME);await list(page);await press(page,'change 6');
+ await box.fill('70000');await stays('70000');await fits(page);await K.shot(page,'360-4-refused-number');
+ await box.fill('');await stays('');
+ // 4, 40, 400: the 40 he passed is not what he asked for
+ await box.press('Control+A');await box.pressSequentially('400',{delay:500});await stays('400');
+ assert.ok((await lines(page)).includes('4 غرف نوم في الدور الأول'));assert.equal(await page.locator('.cw-reading-mark:visible').count(),0);
+ await page.locator('#cwCancelGenerate').click();await ask(page);await list(page);assert.ok((await lines(page)).includes('4 غرف نوم في الدور الأول'));
+ // a number taken before is what stands again, and a box put back with Esc holds nothing up
+ await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');await box.press('Control+A');await box.pressSequentially('400',{delay:400});await stays('400');
+ await says(page,'5 غرف نوم');await box.fill('7');await box.blur();await says(page,'7 غرف نوم');await box.press('Control+A');await box.pressSequentially('400',{delay:400});await stays('400');await says(page,'7 غرف نوم');
+ await page.keyboard.press('Escape');assert.equal(await box.count(),0);await says(page,'4 غرف نوم');
+ await press(page,'change 6');await box.fill('٦');const from=context.sent.length;
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading.changes,{6:{value:6}},'a number it can hold goes with the start at once');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
 // He corrects the list, completes his description, loads the page again: what he corrected is in the new list, or named.
 async function carried(K){
  const other=line=>Object.assign(line(5),{quote:'ومطبخ',count:[1,1,6]});      // what he wrote of the kitchens reads otherwise now
@@ -331,6 +355,7 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['failed','a reading that fails: another try, or the start as he wrote it',failed],
  ['back','stopped, pressed again, words changed, the page loaded again: nothing is read twice',comingBack],
  ['offline','no connection: said, tried again, and what he changed is kept',offline],
+ ['refused-number','a number the line can not hold starts nothing and is said',refusedNumber],
  ['carried','he completes his description and loads the page again: his corrections stay, or are named',carried],
  ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],
  ['boxes','a box that says otherwise than his words is shown with the list',boxes],
