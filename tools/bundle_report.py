@@ -302,6 +302,8 @@ def build():
         ('public/app/ui/design-report.mjs', 'initial-module'),
         # What step 1 keeps for a project: its draft's parts and its boxes' blank values.
         ('public/app/ui/step-one.mjs', 'initial-module'),
+        # What stands on the land and a roof's edge on the 2D plan, split out under the cap.
+        ('public/app/ui/site-drawing.mjs', 'initial-module'),
         # What is open in a part of the page that goes off screen is closed first.
         ('public/app/ui/dialogs.mjs', 'initial-module'),
         # The assumptions card and the notes the AI wrote in another language (D3-02).

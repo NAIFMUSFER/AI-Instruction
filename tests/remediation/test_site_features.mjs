@@ -1,15 +1,10 @@
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import vm from 'node:vm';
 
 // Owner 2026-11-29: «أضف مسبح» added a pool to the site (site.garden) and the
 // ground-floor plan drew only rooms, so the edit looked lost. siteFeatures (core/site-reading.mjs)
 // reads both shapes the designer writes: site.garden/paths/gates and site.features.
 import * as context from '../../public/app/core/site-reading.mjs';
-const source = fs.readFileSync('public/app/ui/connected-workspace.mjs', 'utf8');
-const start = source.indexOf('const SITE_STYLE=');
-const end = source.indexOf('function drawSiteFeatures(');
-assert.ok(start > 0 && end > start, 'the plan drawing is found');
+import {drawSiteFeatures} from '../../public/app/ui/site-drawing.mjs';
 const kinds = list => list.map(f => [f.kind, f.name]);
 
 // The owner's V2 (garden, paths, gates), as saved by the edit.
@@ -249,16 +244,14 @@ console.log('PASS: a malformed site draws nothing');
 // Launch QA round 2 (V-102, the recovered villa «إطلاق2-فيلا»): its pool deck lies within
 // the back garden and its carport on the front yard. Painted by kind alone, the deck was
 // under the garden and the carport under the yard, and «الحديقة الخلفية» was written half
-// behind the pool. drawSiteFeatures is run here on that site with a recording svg().
+// behind the pool. drawSiteFeatures is run here on that site, with a document that records what it draws.
 {
   const {clearLabelSpot, paintOrder, textEm} = await import('../../public/app/core/plan-labels.mjs');
-  const drawEnd = source.indexOf('// The rectangle on the wall centrelines for the clear size typed');
-  assert.ok(drawEnd > end, 'the site drawing is found');
   const made = [];
-  const svg = (tag, attrs, parent, text) => { const node = {tag, attrs, parent, text: text ?? null}; made.push(node); return node; };
-  const plan = {tag: 'svg'};
-  const page = vm.createContext({svg, $: () => plan, clearLabelSpot, paintOrder, siteFeatures: context.siteFeatures, siteParking: context.siteParking});
-  vm.runInContext(source.slice(start, drawEnd) + ';globalThis.drawSiteFeatures=drawSiteFeatures;', page);
+  const node = tag => ({tag, attrs: {}, parent: null, text: null, setAttribute(k, v) { this.attrs[k] = v === '' || isNaN(v) ? v : Number(v); },
+    set textContent(text) { this.text = text; }, append(child) { child.parent = this; made.push(child); }});
+  const plan = node('svg');
+  globalThis.document = {createElementNS: (_, tag) => node(tag), getElementById: id => id === 'cwPlan' ? plan : null};
   const villa = {w: 18, d: 28, streets: ['S'], features: [
     {id: 'garden_back', kind: 'green', name: 'الحديقة الخلفية', rect: [0, 0, 18, 9.6]},
     {id: 'pool_1', kind: 'pool', name: 'المسبح', rect: [9.5, 2.5, 6, 3], depth: 1.4},
@@ -268,7 +261,7 @@ console.log('PASS: a malformed site draws nothing');
     {id: 'gate_car', kind: 'gate', name: 'بوابة السيارات', edge: 'S', width: 5, x: 14.75}]};
   // The villa's rooms stand between the garden and the front yard.
   const rooms = [[1.5, 9.6, 15, 12.6]];
-  const kinds = page.drawSiteFeatures(villa, 30, rooms);
+  const kinds = drawSiteFeatures(villa, 30, rooms);
   const groups = made.filter(n => n.tag === 'g'), name = g => made.find(n => n.tag === 'text' && n.parent === g);
   const painted = groups.map(g => name(g)?.text || g.attrs['data-site-feature']);
   assert.deepEqual(painted, ['الفناء الأمامي', 'الحديقة الخلفية', 'موقف مظلل لسيارتين', 'سطح المسبح', 'المسبح 6 × 3 م'],
@@ -291,7 +284,7 @@ console.log('PASS: a malformed site draws nothing');
   assert.ok(yard.attrs.x === 9 && Math.abs(yard.attrs.y - 25.1) < 1e-9 && !('data-label-moved' in yard.attrs), 'a name nothing covers stays in the middle');
   const panel={kind:'pool_fence',h:1.5,material:'clear glass',rect:[3,3,.12,5]};
   made.length=0;
-  page.drawSiteFeatures({w:14,d:16,features:[panel,{...panel,kind:'screen',rect:[5,3,.12,5]}]},16,[]);
+  drawSiteFeatures({w:14,d:16,features:[panel,{...panel,kind:'screen',rect:[5,3,.12,5]}]},16,[]);
   assert.deepEqual(made.filter(n=>n.tag==='rect').map(n=>n.attrs.fill),['#8abac6','#625951']);
   console.log('PASS: the villa\'s deck and carport are painted on the garden and the yard, and every name is in the clear');
 

@@ -86,6 +86,8 @@ import './ui/assumption-notes.mjs';
 import './ui/design-report.mjs';
 /* The ready designs of «ابدأ بمثال», and the way back to a design left running. */
 import './ui/ready-examples.mjs';
+/* What stands on the land and a roof's edge on the 2D plan, split out under the cap. */
+import './ui/site-drawing.mjs';
 import './ui/connected-workspace.mjs';
 /* Expose server-held stable nested locks (racks/docks/lanes/cores/etc.) through
    the same single entry; lock authority remains in the canonical command path. */
