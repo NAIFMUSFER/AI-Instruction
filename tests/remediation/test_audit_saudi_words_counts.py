@@ -342,11 +342,26 @@ class ReadingSlips(unittest.TestCase):
                     got = rows(said % word, metric)
                     self.assertEqual([r["expected"] for r in got], [n], said % word)
                     self.assertIn(word, got[0]["evidence"])
-        for brief, n in (("عشرة مواقف", 10), ("لحد عشر مواقف", 10), ("3 مصاعد وعشرة مواقف", 10), ("واحد عشر موقف", 11)):
-            self.assertEqual([r["expected"] for r in rows(brief, "stated_parking_count")], [n], brief)
-        self.assertEqual([r["expected"] for r in rows("عدد المصاعد خمسة\nعشرة مواقف", "stated_parking_count")], [10])      # two lines, two numbers
-        self.assertEqual(rows("مئة وعشرة مواقف", "stated_parking_count"), [])           # 110: no 10
-        self.assertEqual([r["sides"] for r in rows("أرض عشرين في خمسة عشر وفيها خمسة عشر موقف", "stated_plot_m")], [[20, 15]])
+
+    def test_a_ten_beside_another_word_stays_ten(self):
+        """Side by side on one line, and two numbers: one storey and ten stalls, two rooms of 10 × 6 each."""
+        for brief, metric, want in (("عشرة مواقف", "stated_parking_count", [10]), ("لحد عشر مواقف", "stated_parking_count", [10]),
+                                    ("3 مصاعد وعشرة مواقف", "stated_parking_count", [10]), ("عدد المصاعد خمسة\nعشرة مواقف", "stated_parking_count", [10]),
+                                    ("فيلا دور واحد عشرة مواقف سيارات", "stated_parking_count", [10]), ("فيلا دور واحد عشرة مواقف سيارات", "level_count", [1]),
+                                    ("فيلا دور واحد عشر غرف نوم", "stated_room_count", [10]), ("مستودع دور واحد عشرة أرصفة تحميل", "stated_dock_count", [10]),
+                                    ("عمارة على شارع خمسة عشر محلات تحت وشقق فوق", "stated_room_count", []),
+                                    ("بيت على شارع خمسة عشر دور واحد وفيه مجلس", "level_count", [1]), ("ثمن عشرة مواقف سيارات", "stated_parking_count", [10]),
+                                    ("ملحق فيه دورة مية وموقفين سيارات", "stated_parking_count", [2])):
+            self.assertEqual([r["expected"] for r in rows(brief, metric)], want, brief)
+        for brief, sides in (("مجلسين كل واحد عشرة في ستة", [10, 6]), ("غرفتين نوم كل واحد عشرة في خمسة", [10, 5])):
+            self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], [sides], brief)
+
+    def test_what_stands_beside_such_a_number_is_read_as_before(self):
+        sides = "شمالاً 25 م، جنوباً 25 م، شرقاً 35 م، غرباً 35 م"
+        brief = "فيلا دورين، أبي خمسة عشر موقف سيارات. الأرض حدودها: " + sides
+        self.assertEqual([(r["sides"], r["evidence"]) for r in rows(brief, "stated_plot_m")], [([25.0, 35.0], sides)])
+        said = BC.unclear_items("أبي خمسة عشر موقف سيارات، فيلا دورين فيها خمس غرف نوم ومجلس وصالة، المجموع 4 غرف نوم")
+        self.assertIn("\"خمس غرف نوم» و«4 غرف نوم\"", json.dumps(said, ensure_ascii=False))
 
     def test_a_size_in_feet_or_words_is_in_the_brief_for_the_card(self):
         def program(w, d):

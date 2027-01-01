@@ -767,17 +767,6 @@ function plainMap(brief) {
   }
   return {low: out.toLowerCase(), where};
 }
-const TEEN_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])([وف]?(?:ال|لل|[بلك])|[وف])?(${teenWord})(?![\\p{L}\\p{N}_])`, 'gu');
-// 11 to 19 said in words are written in digits, each at its own place; «لحد عشر» is «up to ten» (acs_brief_check._teens_in_digits).
-function teensInDigits({low, where}) {
-  for (const m of [...low.matchAll(TEEN_SAID)].reverse()) {
-    if (m[2].includes('\n') || m[1] && /^حد[اي]? /.test(m[2])) continue;
-    const a = m.index + (m[1] || '').length, b = a + m[2].length;
-    low = low.slice(0, a) + teenOf(m[2]) + low.slice(b);
-    where.splice(a, b - a, where[a], where[b - 1]);
-  }
-  return {low, where};
-}
 /** Rows for the sides the brief states for the main and guests' entrance (metric
  *  stated_entrance_side), as acs_brief_check.extract makes them: none where its words name
  *  two sides for one, or rule it out. */
@@ -1139,8 +1128,10 @@ const W = '[\\p{L}\\p{N}_]';
 const TB = `(?<![\\p{L}\\p{N}_.])`, TE = `(?!${W})`;
 // The words for 1–10 the room sizes read (over plain text, so the «ة» forms never match).
 const COUNT_WORD = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.length).join('|');
-const TCOUNT = `(?<n>[0-9]{1,3}|${COUNT_WORD})`;
-const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v];
+// 11 to 19 in words, on one line (acs_brief_check._TEEN_COUNT): never «دور واحد عشرة», «لحد عشر», «ثمن عشرة» or «شارع خمسة عشر».
+const TEEN_COUNT = String.raw`(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|[ثت]من)\s)` + teenWord.replace('\\s+', '[ \\t]+');
+const TCOUNT = `(?<n>[0-9]{1,3}|${TEEN_COUNT}|${COUNT_WORD})`;
+const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v] ?? teenOf(v);
 // Check a saved total against an explicit split, such as «واحدة في الأرضي وثلاث في الأول».
 // Never turn an ambiguous split into a new client requirement.
 export function splitBedroomTotal(text) {
@@ -2304,7 +2295,7 @@ export function unclearQuestion({quote, word, bare, feminine, others = [], how =
  *  a majlis for men or women, a lift shaft reserved for later), stated_room_count
  *  (acs_room_words.json's counted kinds) and stated_capacity. */
 export function statedRooms(brief) {
-  const text = String(brief ?? ''), {low, where} = teensInDigits(plainMap(text)), chars = Array.from(text), out = [];
+  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
   const throughMarks = b => { while (b < chars.length && /[ً-ْٰـ]/u.test(chars[b])) b++; return b; };
   const lines = [];
   for (let at = 0; at <= low.length;) {
@@ -2355,7 +2346,7 @@ export function statedRooms(brief) {
   for (const c of roomWords.counts) {
     const qual = `(?!${W})(?<qual>(?:[ \\t]+[^\\s0-9،.؛:()]+){0,3})`;
     const prefix = c.family === 'bed' ? '[وف]?(?:ب(?=[0-9]))?' : '[وف]?';
-    const patterns = [[re(`${TB}${prefix}(?<n>[0-9]{1,4}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
+    const patterns = [[re(`${TB}${prefix}(?<n>[0-9]{1,4}|${TEEN_COUNT}|${COUNT_WORD})[ \\t]+(?<noun>${jsWords(c.plural + (c.single ? '|' + c.single : ''))})` + qual, 'gud'), false]];
     if (c.dual) patterns.push([re(`${TB}[وف]?(?<noun>${jsWords(c.dual)})` + qual, 'gud'), true]);
     for (const [pattern, dual] of patterns) for (const m of low.matchAll(pattern)) {
       const start = m.index, end = start + m[0].length;

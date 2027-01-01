@@ -108,7 +108,16 @@ _WORDS = {"واحد": 1, "واحده": 1, "اثنان": 2, "اثنين": 2, "ا�
           "اربع": 4, "اربعه": 4, "خمس": 5, "خمسه": 5, "ست": 6, "سته": 6, "سبع": 7, "سبعه": 7, "ثمان": 8,
           "ثماني": 8, "ثمانيه": 8, "تسع": 9, "تسعه": 9, "عشر": 10, "عشره": 10}
 _WORD = "|".join(sorted(_WORDS, key=len, reverse=True))
-COUNT = r"(?P<n>\d{1,3}|" + _WORD + r")"
+# «عشرين في خمسة عشر» is 20 × 15 m, «خمسطعش» as he says it; never its first word alone. brief-program.mjs (TEENS) reads the same.
+_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"[ثت]لا?[ثت]?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
+          (r"ست?ه?", 16), (r"سبعه?", 17), (r"[ثت]ما?ن(?:يه?)?", 18), (r"تسعه?", 19))
+_TEEN = r"(?:(?:" + "|".join(w for w, _ in _TEENS) + r")(?:\s+عشره?|[تط]?عشر?))"
+_TEEN_VALUES = tuple((re.compile(r"(?:" + w + r")(?:\s+عشره?|[تط]?عشر?)"), n) for w, n in _TEENS)
+_TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?:ون|ين)"
+# A count of 11 to 19 («خمسة عشر موقف» was held as 10), on one line. «دور واحد عشرة مواقف» is one storey and ten stalls,
+# «لحد عشر» is «up to ten», «ثمن» a price, and «شارع خمسة عشر» a street's width. brief-program.mjs TEEN_COUNT does the same.
+_TEEN_COUNT = r"(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|[ثت]من)\s)" + _TEEN.replace(r"\s+", r"[ \t]+")
+COUNT = r"(?P<n>\d{1,3}|" + _TEEN_COUNT + "|" + _WORD + r")"
 _B = r"(?<![\w.])"          # no letter, digit or decimal point before
 _E = r"(?![\w])"
 # «5 × 6»، «5x6 م»، and the spoken «5 في 6» (review of the intent research, 2026-12-08).
@@ -248,36 +257,14 @@ def _deducted(low, start):
     return True
 
 
-def _count(value):
-    value = value.strip()
-    return int(value) if value.isdigit() else _WORDS.get(value)
-
-
-# «عشرين في خمسة عشر» is 20 × 15 m, «خمسطعش» as he says it; never its first word alone. brief-program.mjs (TEENS) reads the same.
-_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"[ثت]لا?[ثت]?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
-          (r"ست?ه?", 16), (r"سبعه?", 17), (r"[ثت]ما?ن(?:يه?)?", 18), (r"تسعه?", 19))
-_TEEN = r"(?:(?:" + "|".join(w for w, _ in _TEENS) + r")(?:\s+عشره?|[تط]?عشر?))"
-_TEEN_VALUES = tuple((re.compile(r"(?:" + w + r")(?:\s+عشره?|[تط]?عشر?)"), n) for w, n in _TEENS)
-_TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?:ون|ين)"
-
-
 def _teen(word):
     """11 to 19 when ``word`` says one of them in words, else None."""
     return next((n for said, n in _TEEN_VALUES if said.fullmatch(word)), None)
 
 
-_TEEN_SAID = re.compile(r"(?<![\w])(?P<lead>[وف]?(?:ال|لل|[بلك])|[وف])?(?P<n>" + _TEEN + r")(?![\w])")
-
-
-def _teens_in_digits(text, where):
-    """(text, where) of normal() with 11 to 19 said in words written in digits: «خمسة عشر موقف» was
-    held as 10. Each keeps its place in the brief, and «لحد عشر» is «up to ten».
-    brief-program.mjs teensInDigits does the same."""
-    for m in reversed(list(_TEEN_SAID.finditer(text))):
-        if "\n" not in m["n"] and not (m["lead"] and m["n"].startswith(("حد ", "حدا ", "حدي "))):
-            a, b = m.span("n")
-            text, where[a:b] = text[:a] + str(_teen(m["n"])) + text[b:], [where[a], where[b - 1]]
-    return text, where
+def _count(value):
+    value = value.strip()
+    return int(value) if value.isdigit() else _WORDS.get(value) or _teen(value)
 
 
 # A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
@@ -468,8 +455,8 @@ _PLURAL = {"bedroom": "عدد غرف النوم", "bathroom": "عدد الحما
 # («فصلاً»), so each kind has its singular too; brief-program.mjs (statedRooms) reads them alike.
 _MORE_COUNTED = tuple((c["family"], c["plural"], c["dual"], c["single"]) for c in ROOM_WORDS["counts"])
 _PLURAL.update({c["family"]: c["label"] for c in ROOM_WORDS["counts"]})
-_COUNT_WIDE = r"(?P<n>\d{1,4}|" + _WORD + r")"
-# «خمسة عشر فصلاً»: «عشر» is the end of a compound number this reader does not add up.
+_COUNT_WIDE = r"(?P<n>\d{1,4}|" + _TEEN_COUNT + "|" + _WORD + r")"
+# «خمسة وعشرة فصول»: «عشرة» is the end of a compound number this reader does not add up.
 _COMPOUND_BEFORE = re.compile(r"(?:^|\s)(?:" + _WORD + r"|\d+)\s+(?:و\s*)?$")
 _QUAL_STOP = {"مع", "في", "على", "من", "الى", "منها", "بحيث", "لكل", "كل", "او", "ثم", "حول", "قرب", "بجوار"}
 _STOP = {"منطقه", "غرفه", "غرف", "قاعه", "مساحه", "بمساحه", "مساحتها", "مساحته", "نحو", "حوالي", "تقريبا",
@@ -512,7 +499,7 @@ class _Reader:
     def __init__(self, brief, steps=False):
         self.brief = brief
         self.steps = steps
-        self.text, self.where = _teens_in_digits(*normal(brief))
+        self.text, self.where = normal(brief)
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
         self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
@@ -2541,12 +2528,12 @@ def _setbacks(reader):
 # more takes the singular «سيارة», and a big one its thousands comma), and the bare dual
 # «وموقفين» at the end of a house's list: two car places, unless trucks, buses or
 # loading are named with it.
-_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _WORD + r")"
+_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _TEEN_COUNT + "|" + _WORD + r")"
 _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
 # Readiness A09-08 (2026-12-16): one or two plain words may stand between «مواقف» and
 # its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
 # eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
-_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))[^\d\s،.؛:]+){0,2}"
+_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل)|ل?" + _TEEN_COUNT + r"(?!\w))[^\d\s،.؛:]+){0,2}"
 # «كراج لسيارتين»، «جراج يكفي 3 سيارات»: the garage is where the cars are parked (readiness D1-41).
 _GARAGE = r"(?:ال)?[كجق]راج"
 _PARKING = (
@@ -2560,15 +2547,13 @@ _PARKING = (
     # The line a parking box of one is sent as.
     (re.compile(_B + r"[وب]?موقف\s+(?:واحد\s+لل?سيار|ل?سياره\s+واحد)" + _TAIL + _E + r"(?!\s+(?:ل|في\s+)?كل)"), 1),
 )
-_HUNDRED_BEFORE = re.compile(r"(?<![\w])م(?:ا?ئ|ي)(?:ه|ت[اي]ن)\s+$")      # «مئة وعشرة مواقف» is no 10
 _EACH_BEFORE = re.compile(r"كل\s+\S+\s+(?:(?:لها|له|فيها|فيه|معها|معه)\s+)?$")     # «لكل شقة موقف واحد للسيارات»
 
 
 def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
-        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])) and not (
-                m.group(0)[0] == "و" and _HUNDRED_BEFORE.search(reader.low[:m.start()])):
+        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])):
             n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)
