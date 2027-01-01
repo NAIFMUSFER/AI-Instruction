@@ -68,6 +68,19 @@ def kept(text=TEXT, reply=REPLY, building_type=None):
 
 
 EXAMPLE = kept(FR.EXAMPLE, FR.EXAMPLE_REPLY)
+# The villa as it is drawn; what a test writes after it is what the plan does not have.
+HOUSE = "فيلا من دورين على أرض 18 في 28 متر\nفيها 4 غرف نوم"
+
+
+def read(more, *facts, house=3):
+    """A finished reading of the villa with ``more`` written after it: lines 1 to 3 are true of the plan, ``facts`` come after."""
+    base = [{"quote": "دورين", "kind": "storeys", "total": 2}, {"quote": "أرض 18 في 28 متر", "kind": "plot", "w": 18, "d": 28},
+            {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4}]
+    return kept(HOUSE + "\n" + more, dict(REPLY, facts=base[:house] + list(facts)))
+
+
+def storey(n, quote):
+    return {"scope": {"quote": quote, "is": "storey:%d" % n}}
 
 
 def start(changes=None, answers=None, stored=None, **more):
@@ -526,6 +539,64 @@ class Later(Saved):
         told = lambda brief: json.dumps(JUDGE.request(VILLA, brief, command["requirements"]), ensure_ascii=False)
         self.assertIn("تصحيح مني", told(command["brief"]).replace(command["brief"], ""))
         self.assertNotIn("تصحيح مني", told(TEXT))
+
+
+class Refused(Saved):
+    """What he does not want is measured like what he wants: a refused room that is drawn is shown to him, and stops what he
+    pressed. Before, it was a note («لا يقيس ACS هذا البند») and the plan was approved without a word about it."""
+
+    def shown(self, command):
+        rid, _ = self.saved(command)
+        return [(l["understood"], l["drawn"], self.stops(rid)[l["requirement_id"]]) for l in S.view(self.store, PROJECT, ACTOR)["differences"]]
+
+    def test_every_refused_room_that_is_drawn_is_a_difference(self):
+        """One by one, each kind of room the villa has."""
+        drawn = {"dining": "بدون غرفة طعام", "majlis": "بدون مجلس", "kitchen": "بدون مطبخ", "living": "بدون صالة", "bathroom": "بدون حمامات"}
+        for role, words in drawn.items():
+            with self.subTest(role=role):
+                self.setUp()
+                one, = self.shown(start(stored=read(words, {"quote": words, "kind": "rooms", "role": role, "state": "ruled_out"})))
+                self.assertEqual(one[2], "asked")
+                self.assertTrue(one[0].startswith("بلا "), one)
+
+    def test_a_kind_acs_can_find_is_never_only_told(self):
+        """The ones the villa lacks too: a maid's room, a driver's room, a laundry, a gym, an outdoor kitchen…"""
+        for role, spec in FACTS.ROLES.items():
+            words = "بدون " + spec["ar"]
+            fact = {"quote": words, "kind": "rooms" if spec["room"] else "element", "role": role, "state": "ruled_out"}
+            found = row(start(stored=read(words, fact, house=2)), 3)
+            if found is None:
+                self.assertEqual(role, "guest_room")       # «غرفة ضيوف» of a home is asked about by itself
+                continue
+            key = spec["as"].get("family") or spec["as"].get("key")
+            measured = key in BC._ABSENT_KIND or key in {*BC.FAMILIES, *BC._WC_FAMILIES} and not {"master", "wc"} & set(spec["as"])
+            self.assertEqual("told" not in found, measured, role)
+            self.assertEqual(found["expected"], 0 if measured else 1, role)
+
+    def test_a_room_refused_in_one_storey_is_looked_for_there_alone(self):
+        words = "بدون مجلس في الدور %s"
+        for name, n, stands in (("الأول", 1, []), ("الأرضي", 0, [("بلا مجلس في الدور الأرضي", "asked")])):
+            with self.subTest(storey=n):
+                self.setUp()
+                place = "في الدور " + name
+                found = self.shown(start(stored=read(words % name, {"quote": words % name, "kind": "rooms", "role": "majlis", "state": "ruled_out",
+                                                                    **storey(n, place)})))
+                self.assertEqual([(x[0], x[2]) for x in found], stands)
+        words = "بدون حمام في الدور الأول"
+        self.setUp()
+        (said, _, how), = self.shown(start(stored=read(words, {"quote": words, "kind": "rooms", "role": "bathroom", "state": "ruled_out",
+                                                                **storey(1, "في الدور الأول")})))
+        self.assertEqual((said, how), ("بلا حمامات في الدور الأول", "asked"))
+
+    def test_what_he_pressed_away_holds(self):
+        """«لا أريده» on the dining room: the plan has one, so it is not approved as it is."""
+        command = start({"4": {"state": "ruled_out"}}, stored=read("وغرفة طعام", {"quote": "وغرفة طعام", "kind": "rooms", "role": "dining"}))
+        self.assertEqual(command["brief"].split("\n")[-1], "تصحيح مني: بلا غرفة طعام")
+        rid, _ = self.saved(command)
+        self.assertEqual(self.stops(rid), {"read-4": "holds"})
+        self.assertEqual(self.code(self.approve, rid), "PLAN_NOT_READY")
+        message, = [i["message"] for i in self.ws().review(rid)["issues"]]
+        self.assertTrue(message.startswith("طلبتَ «بلا غرفة طعام»، وفي التصميم "), message)
 
 
 # Each reads one thing out of the description by a pattern.

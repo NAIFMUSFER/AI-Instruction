@@ -5296,12 +5296,12 @@ def _stalls(model):
     return found["drawn"], found["usable"], found["short"]
 
 
-def _pools(model):
+def _pools(model, level=None):
     import acs_site_features as SITE
-    out = [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
+    out = [] if level else [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
     # «صالة مطلة على المسبح» and «سطح المسبح» describe a view or an
     # adjacent surface. Their dimensions cannot fulfil a requested pool size.
-    for _, room in _rooms(model):
+    for _, room in _rooms(model, level):
         role = _role(room)
         if role in ("pool", "swimming_pool"):
             out.append(_rect(room))
@@ -5347,16 +5347,17 @@ def docks_by_use(model):
     return out if groups else None
 
 
-def _things(model):
-    """Every room, object in a room and site item of ``model`` (a roof tank or plant counts as well)."""
+def _things(model, level=None):
+    """Every room, object in a room and site item of ``model`` (a roof tank or plant counts as well), or of its
+    one storey ``level``: the site is the ground storey's."""
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
     things = []
-    for floor in floors.values():
+    for floor in floors.values() if level is None else [floors.get(t) for i, t in _levels_of(model) if i == level]:
         for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
             if isinstance(room, dict):
                 things.append(room)
                 things += [o for o in room.get("objects") or [] if isinstance(o, dict)]
-    return things + _site_items(model)
+    return things if level else things + _site_items(model)
 
 
 def _thing_text(thing):
@@ -5425,21 +5426,22 @@ def ruled_storeys(model, keys):
     return [lv for lv in model.get("levels") or [] if isinstance(lv, dict) and storey_kind(model, lv) in kinds]
 
 
-def absent_found(model, key):
+def absent_found(model, key, level=None):
     """What ``model`` draws of a thing the brief rules out (ABSENT_SPECS ``key``), in plain
-    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
+    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none.
+    ``level``: in that storey alone («بلا مجلس في الدور الأول»)."""
     kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
     if kind == "storey":
         levels = ruled_storeys(model, [key])
         return ("أكثر من " * (len(levels) > 1) + label + said_storeys(levels[:4], model["levels"], label)) if levels else None
     if kind == "majlis":
-        named = [r for _, r in _rooms(model) if in_family(r, "majlis")
+        named = [r for _, r in _rooms(model, level) if in_family(r, "majlis")
                  and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]
         return "%s («%s»)" % (label, _name(named[0]).strip()[:40]) if named else None
     if key == "pool":
-        return label if _pools(model) else None
+        return label if _pools(model, level) else None
     words, roles = _PRESENT[key]
-    for thing in _things(model):
+    for thing in _things(model, level):
         role = str(thing.get("role") or thing.get("kind") or "").strip().lower()
         text = _thing_text(thing)
         if key == "elevator" and (role in _SHAFT_ROLES or _SHAFT_NAME.search(text)):
@@ -6259,7 +6261,7 @@ def _measured(model, row, used, brief):
         key = row.get("key")
         if key not in _ABSENT_KIND:
             return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
-        found = absent_found(model, key)
+        found = absent_found(model, key, level)
         if type(expected) in (int, float) and expected >= 1:     # the owner took the design's value
             return "ok", "", 1 if found else 0
         if found is None:
@@ -6271,6 +6273,8 @@ def _measured(model, row, used, brief):
         if row.get("source_id") == CHAT_SOURCE:
             return "mismatch", "طلبتَ في تعديلك ألّا يكون في التصميم %s، وفيه %s." % (
                 _ABSENT_LABEL[key], found), 1, told
+        if row.get("read_by") == READ_MARK and row.get("source_id") != READ_MARK:      # pressed on his list, or a box
+            return "mismatch", "طلبتَ «%s»، وفي التصميم %s." % (understood(row), found), 1, told
         return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s." % (
             " ".join(str(row.get("evidence") or row.get("label") or "").split())[:80], found), 1, told
     if metric == LEVEL_MAX_METRIC:

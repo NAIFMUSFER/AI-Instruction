@@ -2430,8 +2430,15 @@ def _as_measured(row, line):
         can = bound in (None, "min")
     elif metric == "stated_clear_height_m":
         can = whole and bound in (None, "min")
-    elif metric == BC.ABSENT_METRIC:
-        can = whole and key in BC._ABSENT_KIND and "side" not in row and "when" not in row
+    elif metric == BC.ABSENT_METRIC:                       # refused in the whole building, or in one storey of it
+        can, key = row.get("scope") in (None, "building") and not {"side", "when", "master", "wc"} & set(row), key or family
+        if key in BC._ABSENT_KIND:
+            can, row = can and ("level" not in row or BC._ABSENT_KIND[key] != "storey"), {**row, "key": key}
+        elif can and (key in BC.FAMILIES or key in BC._WC_FAMILIES):       # «بلا مطبخ»: none of them is counted
+            n = "0" if key in BC._ASK_COUNTS else "بلا " + row["label"]
+            row = {**row, "metric": "stated_room_count", "label": BC._PLURAL.get(key) or row["label"], "shown": n}
+        else:
+            can = False
     elif metric in ("stated_plot_m", "stated_pool_size_m", "level_count"):
         can = bound is None
     else:
