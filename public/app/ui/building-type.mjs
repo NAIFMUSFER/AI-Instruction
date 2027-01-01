@@ -287,6 +287,11 @@ export function createBuildingType(root,{storageKey,onAsk=()=>{}}){
       const id=chosen||namedType(ownerText(brief.value));
       return id&&!quickRoute(id)?{id,label:typeName(id)}:null;
     },
+    // «نوع آخر، أختاره فوق وصفي»: every type in front of him, on a phone too, where they stand above his words.
+    show(){
+      if(!expanded)$('cwMoreTypes')?.click();
+      buttons.querySelector('[data-type]')?.focus({preventScroll:true});group.scrollIntoView({block:'start'});
+    },
     // An uploaded plan's type, chosen before it is read or designed (FB-01 re-review): '' when
     // chosen, else the request to choose, the chips shown and the first one focused.
     forUpload(){

@@ -1156,7 +1156,7 @@ class RateLimiter(object):
             return ("بلغت حد التوليد خلال 24 ساعة (%s). أعِد المحاولة بعد %s."
                     % (count_text(self.limits["gen_day"], *times), wait_text(wait)))
         if scope == SCOPE_EDIT_HOUR:
-            return ("بلغت حد التعديلات في الساعة. أعِد المحاولة بعد %s."
+            return ("بلغت حد قراءة الوصف والتعديل في الساعة. أعِد المحاولة بعد %s."
                     % wait_text(wait))
         return global_message(wait)
 

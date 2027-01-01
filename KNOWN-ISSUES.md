@@ -3137,6 +3137,13 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
 - In eight long practice descriptions, 5 of 487 facts were left out and 7 were wrong: a thing said twice,
   a room of one part of a building read as the building's.
 - What he words as a wish («أقفال ذكية») is told back to him and never measured.
+- Two sealed measurements on new descriptions (31 December 2026) missed the mark by little: 93.4 % and
+  94.8 % right where 95 % is asked, wrong 0.6 % and 0.3 %, none in land, storeys or refusals.
+- A written edit turns a line of the list only when its clause says the number, the thing and the line's
+  own place, and nothing else. «خل كل شقة 3 غرف نوم أكبر» or «حوّل المكتب إلى غرفة نوم في كل شقة» leaves the
+  line as it was, and he takes the design's value with one press.
+- «بيت دور واحد، فوق غرفة غسيل» asks a question without the answer he would give, a room on the roof.
+- The same number said twice («4 مكاتب … مكاتب») is held as «4 at the least».
 
 ---
 
@@ -3154,14 +3161,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **66,859 B** |
-| first-party JavaScript, all modules | **6,080,746 B in 148 modules** |
-| account/sign-in entry (static modules + boot) | **1,999,908 B** |
-|   of which core modules | **1,878,205 B in 60 modules** |
+| first-party JavaScript, all modules | **6,091,756 B in 148 modules** |
+| account/sign-in entry (static modules + boot) | **2,000,745 B** |
+|   of which core modules | **1,879,042 B in 60 modules** |
 | additional when the local guest studio is entered | **3,208,174 B in 67 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **712,930 B in 19 modules** |
-| what ACS understood from a description, where the server reads it | **39,108 B in 1 modules** |
+| what ACS understood from a description, where the server reads it | **49,281 B in 1 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **67.1 %** |
+| share of first-party JS deferred from account entry | **67.2 %** |
 | largest single module | **306,932 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:

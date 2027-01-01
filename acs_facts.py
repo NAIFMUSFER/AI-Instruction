@@ -123,6 +123,36 @@ def _where_it_stands(text, facts):
     return [placed(f) for f in facts]
 
 
+# «فوق», «في الأعلى», «طابق علوي», «فوق المعرض»: above, and no word that it is so in each storey there.
+_ONLY_ABOVE = re.compile(r"\s*[وف]?(?:في\s+)?(?:[بل]?(?:ال)?(?:اعلي|علوي|علويه)|(?:ال|ل)?(?:دور|طابق|طبقه)\s+(?:ال)?علويه?|فوق(?:ه|ها|هم|هن|نا)?(?:\s+(?:ال)\w+)?)\s*")
+
+
+# «والادوار العلوية ست شقق»: of several storeys, and no word that it is so in each.
+_THE_UPPER_ONES = re.compile(r"\s*[وف]?(?:في\s+)?(?:[بل]?(?:ال)?(?:باقي|بقيه)\s+)?[بل]?(?:ال|لل)?(?:ادوار|طوابق)(?:\s+(?:ال)?(?:علويه|عليا|باقيه|ثانيه|اللي\s+فوقه?|الي\s+فوقه?|فوقه?))*\s*|\s*[وف]?(?:اللي|الي)\s+فوقه?\s*")
+
+
+def _only_above(text, fact):
+    if fact.get("scope") != "upper" or not _ONLY_ABOVE.fullmatch(said(fact.get("scope_quote", "")).low):
+        return False
+    return not any(scope_at(said(text).low, a, b) for a, b in places(text, fact["quote"]))
+
+
+def _above(text, facts):
+    """«4 غرف نوم فوق» of two storeys is the first storey's. Of more it is no number of each of them: several things are
+    asked about (g5), and one of them, or a number in a building whose storeys he does not count, stands with his own word."""
+    found = [f for f in facts if _only_above(text, f)]
+    levels = _levels_known([f for f in facts if f["kind"] == "storeys" and not guards(text, f)]) if found else None
+
+    def stands(f):
+        if levels == 2 or levels == 1 and not refused(f):  # of one storey, g7 asks which of the two he means
+            return {**f, "scope": "storey:1"}
+        if refused(f) or levels and f.get("value", 1) > 1:      # «بدون صالة فوق»: in none of them
+            return f
+        bare = {k: v for k, v in f.items() if k not in ("scope", "scope_quote")}
+        return {**bare, "only": "%s، %s" % (f["only"], f["scope_quote"]) if "only" in f else f["scope_quote"]}
+    return [stands(f) if any(f is x for x in found) else f for f in facts]
+
+
 def _words(value):
     return value.strip() if isinstance(value, str) else ""
 
@@ -326,7 +356,7 @@ def _fits(fact):
     scope, kind = fact.get("scope") or "building", fact["kind"]
     if scope == "room":
         return _ensuite(fact)
-    return scope == "building" or scope.split(":")[0] in KINDS[kind].get("scopes", ())
+    return scope == "building" or {"above": "upper"}.get(scope, scope.split(":")[0]) in KINDS[kind].get("scopes", ())
 
 
 def _ensuite(fact):
@@ -1186,6 +1216,9 @@ def g5(text, fact):
     found = [scope_at(low, a, b) for a, b in places(text, fact["quote"])]
     if fact.get("scope") == "room" and "جناح" in said(fact.get("scope_quote", "")).low:
         return None                                        # a suite is a room of the hotel and a home of its own
+    if fact.get("value", 1) > 1 and not refused(fact) and (_only_above(text, fact) or fact.get("scope") == "upper" and max(_storeys_said(low)[1], default=0) > 2
+                                                           and _THE_UPPER_ONES.fullmatch(said(fact.get("scope_quote", "")).low)):
+        return "above"                                     # «والشقق ست فوق»: six in all, or in each?
     if fact.get("scope"):                                  # «كل شقة 3 غرف، وكل دور شقتين»: the rooms are not the storey's
         flats = set(found) == {"flat"} and fact["scope"] not in ("flat", "building") and fact["kind"] != "flats"
         if fact["scope"] == "flat" and _ONE_FLAT_EACH.search(said(fact.get("scope_quote", "")).low) and _in_that_flat(text, fact):
@@ -1296,6 +1329,8 @@ def g8(text, fact):
                     return min(a, m.start()), b
             for limit, words in _AFTERWARDS:
                 m = words.match(low, y)
+                if m and limit == "min" and low[:m.end()].endswith("فوق") and re.match(r"[ \n]+[\w(]", low[m.end():]):
+                    continue                               # «صالتين وفوق خمس غرف»: above, not «or more»
                 if m and bound != limit:
                     return a, max(b, m.end())
             if fact["kind"] == "storeys" and not bound and any(a <= at < x for at, _ in refusals(low)):
@@ -1468,6 +1503,10 @@ def _clash(one, two):
     for storeys, other in ((one, two), (two, one)):
         if storeys["kind"] == "storeys" and storeys.get("bound") in (None, "max") and str(other.get("scope")).startswith("storey:"):
             return int(other["scope"][7:]) >= _storeys(storeys)
+        if storeys["kind"] == "storeys" and storeys.get("bound") in (None, "max") and other.get("scope") == "upper" and not refused(other):
+            return _storeys(storeys) < 2                   # «غرفتين في كل دور فوق», of one storey
+        if storeys["kind"] in ("basement", "annex") and refused(storeys) and other.get("scope") == storeys["kind"] and not refused(other):
+            return True                                    # a cinema in the basement he does not want
     things = [_thing(f) for f in (one, two)]
     return things[0] is not None and things[0] == things[1] and refused(one) != refused(two)
 
@@ -1496,16 +1535,22 @@ def check(text, reply, building_type=None):
     home = bool(kind) and P.family(kind["id"]) == "residential"
     house = {"guest_room": "guest_bedroom"} if home else {"room": "guest_room"} if kind and kind["id"] in ("hotel", "resort") else {}
     facts = _where_it_stands(text, [{**f, "role": house.get(f["role"], f["role"])} if "role" in f else f for f in reply["facts"]])    # «غرف» of a hotel are its guests'
+    facts = _above(text, facts)
     whys = [guards(text, f) for f in facts]
     pairs = g7([(i, f) for i, f in enumerate(facts) if not whys[i]])
     for i in pairs:
         whys[i] = ["G7"]
     read = [f for f, why in zip(facts, whys) if not why]
     lines = [{"n": n, "state": "ask" if why else "read", "why": why, "text": _line(text, f, read), "quote": f["quote"],
-              "fact": {k: v for k, v in f.items() if k != "why"}} for n, (f, why) in enumerate(zip(facts, whys), 1)]
+              "fact": {k: v for k, v in f.items() if k != "why"}, **({} if places(text, f["quote"]) else {"unsaid": True}),
+              **({"each": True} if _of_each_one(text, f) else {})}
+             for n, (f, why) in enumerate(zip(facts, whys), 1)]                        # ``unsaid``: the AI quotes what he did not write; ``each``: «كل مكتب له حمامه»
     aside = [dict(x) for x in reply["not_asked"] if places(text, x["quote"])]
     return {"schema": "acs.reading/1", "version": VERSION, "type": kind, "lines": lines,
             "questions": _questions(text, lines, pairs, asked_type), "mentioned": _mentioned(text, reply, lines), "aside": aside}
+
+
+_KINDS_OF_BUILDING = ("residential", "office", "commercial")      # offered where the AI names none of ACS's types: a gym, a charity's seat, a room for his mother
 
 
 def _type(text, reply, chosen):
@@ -1513,13 +1558,15 @@ def _type(text, reply, chosen):
     chosen = chosen.lower() if isinstance(chosen, str) and P.program(chosen) else None
     said_type, quote = reply["building_type"], reply["type_quote"]
     if not (chosen or said_type):
-        return None, None
-    his = bool(quote) and bool(places(text, quote))
+        return None, {"n": 0, "why": "type_unknown", "quote": "", "text": SPEC["questions"]["type_unknown"],
+                      "choices": [{"code": t, "text": P.program(t)["name_ar"]} for t in _KINDS_OF_BUILDING]}
+    his = bool(quote) and bool(places(text, quote) or places(text, "هال" + quote.removeprefix("ال")))      # «هالدوبلكس» is «this duplex»
     name, rooms_of = lambda pid: P.program(pid)["name_ar"], lambda pid: P.program(pid)["categories"]
-    named = P.named_type(quote) if his else None
+    own = _NOT_THE_TYPE.sub(" ", said(quote).low)          # without who lives in it
+    named = P.named_type(own if own != said(quote).low else quote) if his and not _OF_WORK.search(own) else None
     ask, words = None, SPEC["questions"]
     if not chosen and not his:
-        ask = (words["not_said"].format(text=SPEC["titles"]["type"] + " " + name(said_type)), _choices("yes", "no"))
+        ask = (words["type_not_said"].format(name=name(said_type)), _choices("yes", "no"))
     elif chosen and said_type and _another_type(chosen, said_type) and not (named and not _another_type(chosen, named)):
         ask = (words["type" if his else "type_unsaid"].format(name=name(chosen), quote=_cut(quote), text=name(said_type)),
                [{"code": t, "text": name(t)} for t in (chosen, said_type)])
@@ -1528,6 +1575,15 @@ def _type(text, reply, chosen):
                [{"code": t, "text": name(t)} for t in (said_type, named)])         # «عمارة شقق» read as a hotel
     kind = {"id": chosen or said_type, "quote": quote if his else "", "state": "ask" if ask else "read"}
     return kind, ask and {"n": 0, "why": "type", "quote": _cut(kind["quote"]), "text": ask[0], "choices": ask[1]}
+
+
+# «لطالبات الجامعة» says who lives in it, and «بيت لله» is no home.
+_NOT_THE_TYPE = re.compile(r"(?<!\w)ل(?:طالبات|طلاب|طلبه|موظفين|موظفات|موظفي|عمال|معلمين|معلمات|منسوبي|ممرضات|زوار|مرضي|سكان|اهل)\s+ال\w+"
+                           r"|(?<!\w)[وبل]?(?:بيت|بيوت)\s+(?:الله|لله)(?!\w)")
+
+
+# «عمارة مكاتب», «عمارة تجارية»: a building of work, whatever «عمارة» alone is taken for.
+_OF_WORK = re.compile(r"(?<!\w)(?:ال)?عمار[هت]\s+(?:كلها\s+|كامله\s+)?(?:ال)?(?:مكاتب|مكتبيه|اداريه|تجاريه|محلات|معارض|عيادات|فندقيه)(?!\w)")
 
 
 def _another_type(one, other):
@@ -1542,12 +1598,14 @@ _FIRST = ("G1", "G6", "G5", "G4", "G7", "G2", "G8", "G9", "shape", "unclear")
 
 
 def _questions(text, lines, pairs, asked_type, most=QUESTIONS):
-    """At most three, the ones that change most first. Two lines that cannot both be true ask once."""
-    out = [(0, 0, asked_type)] if asked_type else []
+    """At most three, the ones that change most first. Two lines that cannot both be true ask once. A question is only
+    what he can answer, and whose answer changes something: of any other doubt the line stands under «نحتاج تأكيدك», and
+    is held no more than one he was asked about."""
+    out, levels = [(0, 0, asked_type)] if asked_type else [], _levels_known([x["fact"] for x in lines if x["state"] == "read"])
     for line in lines:
         i, fact = line["n"] - 1, line["fact"]
         if line["why"] and not (i in pairs and pairs[i] < i and lines[pairs[i]]["why"]):
-            out.append((_rank(fact), line["n"], _question(text, line, lines[pairs[i]] if i in pairs else None)))
+            out.append((_rank(fact), line["n"], _question(text, line, lines[pairs[i]] if i in pairs else None, levels)))
     out += [(_rank(line["fact"]), line["n"], {"n": line["n"], "why": why, "quote": _cut(line["quote"]), "choices": [],
                                               "text": SPEC["questions"][why].format(quote=_cut(line["quote"]))}) for why, line in _missing(lines)]
     return [q for _, _, q in sorted(out, key=lambda x: x[:2]) if q][:most]
@@ -1569,45 +1627,133 @@ def _missing(lines):
         yield "parts", storeys[0]
 
 
-def _question(text, line, other):
+def _question(text, line, other, levels):
+    """The question of a line in doubt, or None when there is nothing he could answer, or nothing would change by it."""
     fact, words, quote = line["fact"], SPEC["questions"], _cut(line["quote"])
-    why = min(line["why"], key=_FIRST.index)
+    why, his = min(line["why"], key=_FIRST.index), bool(places(text, fact["quote"]))
     if why == "G8":
         x, y = said(text).span(*g8(text, fact))
         quote = _cut(text[x:y])                            # with the word the fact leaves out: «مصعد مستقبلًا»
-    if fact["kind"] == "unclear":
-        if why == "G1":
-            return None                                    # no word of it is his: there is nothing to ask
-        why = "unclear"
     out = lambda text, choices, quote=quote: {"n": line["n"], "why": why, "quote": quote, "text": text, "choices": choices}
-    if why in ("G1", "G6"):
-        return out(words["not_said"].format(text=line["text"]), _choices("yes", "no"), quote if why == "G6" else "")
+    yes_no = _choices("yes", "no")
+    if fact["kind"] == "unclear":
+        why, meant = "unclear", _meanings(fact) if his else {}
+        return out(words["unclear"].format(quote=quote), [{"code": c, "text": name} for c, (name, _) in meant.items()]) if meant else None
     if why == "G5":
-        code, name = _scope_answer(text, fact)
-        return out(words["scope" if fact["kind"] in _NAMED and "value" in fact else "scope_of_it"].format(quote=quote, scope=name), [{"code": code, "text": name}] + _choices("building"))
+        found = _places_in_doubt(text, fact, levels)
+        found = sorted(found) if all(code.startswith("storey:") for code in found) else found
+        names = [_place_asked(text, fact, code, found) for code in found]
+        if len(found) < 2:
+            return None
+        if "above" in found:
+            quote = _cut(_with_its_place(text, fact))      # «وفوق خمس غرف نوم»
+        ask = "above" if "above" in found else "where" if "building" not in found else "scope" if fact["kind"] in _NAMED and "value" in fact else "scope_of_it"
+        return out(words[ask].format(quote=quote, scope=names[0], one=names[0], other=names[-1]), [{"code": c, "text": name} for c, name in zip(found, names)], quote)
     if why == "G4" and "state" in KINDS[fact["kind"]].get("codes", ()):
-        return out(words["refused"].format(quote=quote, name=_name(text, fact)), _choices("asked", "ruled_out"))
+        name = _several(fact) or _name(text, fact)
+        if _a_sentence(fact):                              # «هل تطلب هذا؟» of it can be answered two ways
+            return None
+        whole = len(name.split()) > 3                      # «هل تريد النساء ما لهم قسم حاليًا أم لا؟» asks nothing
+        return out(words["wanted" if whole or not name else "refused"].format(quote=quote, name=name), _choices("asked", "ruled_out"))
     if why == "G7":
-        his = [_cut(x["fact"]["scope_quote"] if y["fact"]["kind"] == "storeys" != x["fact"]["kind"] else x["quote"])
-               for x, y in ((line, other), (other, line))]               # «دورين» against «الدور الثاني», not against what stands in it
-        return out(words["two"].format(quote=his[0], other=his[1]), [{"code": "n%d" % x["n"], "text": q} for x, q in zip((line, other), his)])
-    if why == "unclear":
-        return out(words["unclear"].format(quote=quote), [])
-    return out(words["understood"].format(quote=quote, text=line["text"]), _choices("yes", "no"))
+        both = [_cut(_with_its_place(text, x["fact"]) if x["fact"]["kind"] != y["fact"]["kind"] in ("storeys", "basement", "annex") else x["quote"])
+                for x, y in ((line, other), (other, line))]
+        return out(words["two"].format(quote=both[0], other=both[1]),
+                   [{"code": "n%d" % x["n"], "text": q, "drops": y["text"]} for x, y, q in zip((line, other), (other, line), both)])
+    if _says_no_more(text, line, quote if his else "") or why == "G2" and fact["kind"] == "storeys" and fact.get("bound") == "min":
+        return None                                        # «يعلوه مصلى» is two storeys at the least, whatever he answers
+    if why == "G6" or not his:
+        return out(words["not_said"].format(text=line["text"]), yes_no, quote if his else "")
+    return out(words["understood"].format(quote=quote, text=line["text"]), yes_no)
+
+
+def _with_its_place(text, fact):
+    """«دورين» against «الدور الثاني», not against what stands in it; where his words name no storey, «وسينما في القبو» whole."""
+    quote, where = fact["quote"], fact.get("scope_quote") or fact["quote"]
+    if re.search(r"(?<!\w)\w{0,3}(?:دور|طابق|طبقه|floor)(?!\w)", said(where).low):
+        return where
+    low = said(text).low
+    here = [(a, b, c, d) for a, b in places(text, quote) for c, d in places(text, where)]
+    near = [(a, d) for a, b, c, d in here if b <= c and not low[b:c].strip()] + [(c, b) for a, b, c, d in here if d <= a and not low[d:a].strip(" و")]
+    if near:
+        return text[slice(*said(text).span(*near[0]))]
+    first = [low[d:a] for a, _, _, d in here if d <= a and not re.search(r"[.؛;\n؟?]", low[d:a])]      # «وفوق صالة واربع غرف نوم»
+    return "%s … %s" % (where.strip(), quote.strip()) if first and len(min(first, key=len)) <= 80 else quote
+
+
+def _a_sentence(fact):
+    """Is the thing he is said to refuse his whole sentence («النساء ما لهم قسم حاليًا»)?"""
+    return refused(fact) and len(fact.get("name", "").split()) > 3 and said(fact["name"]).low == said(fact["quote"]).low
+
+
+def _says_no_more(text, line, quote):
+    """Is what was understood only the kind and his own words («الشارع: «على شارعين»»), or a size of a thing without a name?"""
+    fact, plain = line["fact"], lambda words: re.findall(r"\w+", said(words).low)
+    return "shape" in line["why"] or fact.get("role") == "other" and not _name(text, fact) \
+        or line["text"] == KINDS[fact["kind"]]["ar"] or line["text"].endswith(": «%s»" % _cut(line["quote"])) or plain(line["text"]) == plain(quote)
+
+
+_EITHER = re.compile(r"(?<!\w)(?:او|or)(?!\w)")
+
+
+def _meanings(fact):
+    """{code: (name, fact)} of what words that are not clear can mean: of a land or a building, which area; of a height,
+    from where; of storeys, with the ground one or above it. Only where they hold one number and no more."""
+    low = said(fact["quote"]).low
+    found, out = numbers(low), {}
+    if "when" in fact or len(found) != 1 or len(found[0][2]) != 1 or _EITHER.search(low):
+        return out
+    n = int(found[0][2][0]) if found[0][2][0] == int(found[0][2][0]) else found[0][2][0]
+    for code in SPEC["meanings"].get(fact.get("about"), ()):
+        spec = SPEC["meant"][code]
+        if n >= spec["least"]:
+            name = spec["ar"].format(n=BC.storeys_said(n)) if spec["fact"]["kind"] == "storeys" else spec["ar"]
+            out[code] = name, {**{k: fact[k] for k in ("quote", "bound", "only") if k in fact}, **spec["fact"], spec["number"]: n}
+    return out
+
+
+def _levels_known(read):
+    """The number of storeys of the building, where a line says it and nothing more or less, or None."""
+    return next((_storeys(f) for f in read if f["kind"] == "storeys" and not narrowed(f) and not {"bound", "when"} & set(f)), None)
+
+
+def _places_in_doubt(text, fact, levels):
+    """The places his thing may stand in, the one his words name first; one alone when that is settled: a storey the
+    building has not, a first storey that is the one at the street, or «كل شقة» where each storey is one flat."""
+    code, own, low = g5(text, fact), fact.get("scope"), said(text).low
+    if own in (None, "building"):
+        rooms = code != "room" or re.search(r"غرف|حجر|اوض|جناح|room", low)      # «ولكل منهما دورات مياه» is of no room
+        return [code, "building"] if rooms else ["building"]
+    if code in ("above", "building"):
+        return [own, code]
+    if {own, code} == {"flat", "floor"} and _ONE_FLAT_EACH.search(said(fact.get("scope_quote", "")).low):
+        return [own]
+    if own.startswith("storey:") and code.startswith("storey:"):
+        first, named = "ارضي" not in low and int(code[7:]) - int(own[7:]) == 1, max(_named_storeys(low), default=0)
+        if levels and first and named == levels:           # «دورين، الأول حديد والثاني أجهزة»
+            return [own]
+        return [c for c in (code, own) if not levels or int(c[7:]) < levels] or [code]
+    return [code, own]
+
+
+def _place_asked(text, fact, code, among):
+    if code.startswith("storey:") and "building" not in among:
+        n, names = int(code[7:]), SPEC["storeys_in_doubt"]
+        return names[n] if n < len(names) else "في " + BC.floor_name(n) + " فوق الأرضي"
+    return SPEC["answers"][code] if code in ("above", "building") else _scope_name(text, fact, code)
 
 
 def _choices(*codes):
     return [{"code": c, "text": SPEC["answers"][c]} for c in codes]
 
 
-def _scope_answer(text, fact):
-    """(code, «لكل دور») of the scope his words name."""
-    code = g5(text, fact)
+def _scope_name(text, fact, code):
+    """«لكل دور»، «للدور الأول وحده»."""
     if code.startswith("storey:"):
         name = "ل" + BC.floor_name(int(code[7:])).removeprefix("ال")
-        return code, SPEC["answers"]["storey_above" if code != "storey:0" and _from_one(said(text).low) else "storey"].format(name=name)
+        return SPEC["answers"]["storey_above" if code != "storey:0" and _from_one(said(text).low) else "storey"].format(name=name)
     flat = code == "flat" and "شق" in said(fact.get("scope_quote") or text).low
-    return code, SPEC["answers"]["unit" if code == "flat" and not flat else code]
+    return SPEC["answers"]["unit" if code == "flat" and not flat else code]
 
 
 def _cut(words, limit=QUOTE):
@@ -1626,6 +1772,10 @@ def _touches(span, spans):
 
 
 _LOST = ("number", "refusal", "words")
+
+
+# A clause that is a greeting and nothing else says nothing of his building.
+_GREETING = re.compile(r"\W*(?:(?:ال)?سلام\s+عليكم(?:\s+ورحم[هة]\s+الله)?(?:\s+وبركاته)?|بسم\s+الله\s+الرحمن\s+الرحيم|(?:مساء|صباح)\s+الخير\s+(?:جميعا|عليكم))\W*")
 
 
 def _mentioned(text, reply, lines):
@@ -1653,7 +1803,7 @@ def _mentioned(text, reply, lines):
             if inner:                                      # cut before a number, not inside it
                 words, shown = _part(him, start, inner, s)
             out.append({"quote": words, "why": min((w for x, _, w, _ in inside if s <= x < max(shown, e)), key=_LOST.index)})
-        if not inside and len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every):
+        if not inside and len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every) and not _GREETING.fullmatch(low, a, b):
             out.append({"quote": _part(him, a, b, a)[0], "why": "words"})
     return list({x["quote"]: x for x in reversed(out)}.values())[::-1]
 
@@ -1762,7 +1912,7 @@ def rows(text, reading):
         a, b = said(text).span(*found[min(seen.get(words, 0), len(found) - 1)])      # said twice: each line its own place
         seen[words] = seen.get(words, 0) + 1
         what = _row(text, fact, read)
-        if what is None or _told(fact, read):
+        if what is None or _told(fact, read) or line.get("each") and "value" in fact:
             what = {**({"bound": fact["bound"]} if "bound" in fact else {}), "metric": TOLD, "expected": 1, "label": line["text"], "shown": ""}
         else:
             what.update(_beside(fact, read, what))
@@ -1829,7 +1979,10 @@ def _line(text, fact, read):
     kind = KINDS[fact["kind"]]["ar"]
     his = fact["quote"] if places(text, fact["quote"]) else ""
     if fact.get("when") == "you_choose":
-        return SPEC["text"]["left_to_us"] + (_name(text, fact) if "role" in fact else kind)
+        named = lambda: _counted(text, fact, fact["value"])[0] + _bound(fact) if "value" in fact else _several(fact) or _name(text, fact)
+        return SPEC["text"]["left_to_us"] + ("«%s»" % _cut(his) if fact["kind"] == "wish" and his else named() if "role" in fact else kind)
+    if his and refused(fact) and refusals(said(fact.get("name", "")).low):      # «دون أي باب يربط بينهما»: his words refuse it already
+        return _cut(his)
     if "why" not in fact:
         if fact["kind"] == "coverage":
             return "%s %s٪%s" % (kind, BC._f(fact["value"]), _bound(fact))
@@ -1838,6 +1991,8 @@ def _line(text, fact, read):
             return BC.understood({**row, "source_id": MARK})
     if fact["kind"] in ("wish", "unclear"):
         return his or kind
+    if fact["kind"] in ("room_size", "room_area") and "role" in fact:
+        kind = (kind + " " + _name(text, fact, the=True)).strip()                # «مقاس الممر: «…»»
     return "%s: «%s»" % (kind, _cut(his)) if his else kind
 
 
@@ -1859,7 +2014,11 @@ def _row(text, fact, read):
         out["level"] = int(scope[7:])
     elif fact["kind"] in ("flats", "parking") or scope not in (None, "room", "building"):
         out["scope"] = scope or "building"
-    place = " ".join(x for x in (_place(text, fact), "(«%s»)" % fact["only"] if places(text, fact.get("only") or "") else "") if x)
+    kind = _the_kind_refused(text, fact) if "label" in what else None
+    if kind:
+        what["label"] = kind
+    his = None if kind else fact["only"] if places(text, fact.get("only") or "") else _of_each_one(text, fact)
+    place = " ".join(x for x in (_place(text, fact), "(«%s»)" % his if his else "") if x)
     if place:
         out["place"] = place
     out.update(what)
@@ -1870,16 +2029,37 @@ def _row(text, fact, read):
     return out
 
 
+_NO_NAME = re.compile(r"(?<!\w)[وف]?(?:اي|(?:ما)?(?:بي|نبي|ابي|نبغي|نبغا|ابغي|ابغا|بغي|بغينا|نريد|اريد|نحتاج|احتاج|ودنا|ودي|بدنا|بدي|نحب|احب)|يكون|تكون|فيه|فيها|يصير|تصير|any)(?!\w)")
+
+
+def _the_kind_refused(text, fact):
+    """«مكاتب مقفلة», «غرف نوم صغيرة», where he refuses one kind of the thing and not the thing: never «بلا مكتب». What stands
+    between his refusal and the kind, in his own words."""
+    if not refused(fact) or not fact.get("only") or not places(text, fact["quote"]):
+        return None
+    him = said(fact["quote"])
+    for a, b in places(fact["quote"], fact["only"]):
+        start = max([0, *(m.end() for m in _NO_NAME.finditer(him.low[:a])), *(y for x, y in refusals(him.low) if y <= a)])
+        start = max([start, *(m.start(1) for m in re.finditer(r"(?<=\w )و(\w{2})", him.low[:a]) if m.start() > start + 1)])      # «بدون مسبح وصالة كبيرة»
+        name, own = re.fullmatch(r"\s*(?:و(?=ال))?(\w+(?: \w+){0,3})\s+", him.low[start:a]), _own_words(fact)
+        if name and (start or " " not in name.group(1) or own and own.search(name.group(1))):
+            x, y = him.span(start + name.start(1), b)
+            return re.sub("اً|ًا", "", him.text[x:y + (him.text[y:y + 1] == "ً")])      # «بلا درج داخلي», of «لا نريد درجًا داخليًا»
+    return None
+
+
 def _place(text, fact):
     """The words the scope is printed with."""
     scope, words = fact.get("scope"), fact.get("scope_quote") or ""
+    if fact["kind"] == "parking" and scope == "flat" and "شق" in said(words).low:
+        return SPEC["text"]["each_flat"]                   # the cars of a flat do not stand in it
     if not scope:
         return ""
     if scope.startswith("storey:"):
         return "في " + BC.floor_name(int(scope[7:]))
     if scope == "flat" and "شق" not in said(words).low:
         return "(«%s»)" % _cut(words) if places(text, words) else SPEC["each_unit"]
-    return SCOPES[scope]
+    return SPEC["above"] if scope == "above" else SCOPES[scope]
 
 
 # The name of a thing, and how the check looks for it.
@@ -1902,21 +2082,96 @@ def _present_key(fact):
 def _name(text, fact, the=False):
     """«مختبر», or «المختبر»; a thing no role names is called by his own word."""
     if fact.get("role") == "other":
-        name = fact.get("name", "") if places(text, fact.get("name", "")) else KINDS["element"]["ar"]
-        return "«%s»" % name if the else name
+        name = fact.get("name", "") if places(text, fact.get("name", "")) else ""      # never «عنصر في المبنى», our word for it
+        return "«%s»" % name if the and name else name
     spec = ROLES[fact["role"]] if fact.get("role") in ROLES else KINDS[fact["kind"]]
-    return spec.get("the") or BC.definite(spec["ar"]) if the else spec["ar"]
+    his = _called(text, fact)
+    return BC.definite(his) if the and his else his or (spec.get("the") or BC.definite(spec["ar"]) if the else spec["ar"])
+
+
+def _called(text, fact):
+    """His own word for a thing whose role is wider than it: a «بوفيه» is no larder and «مراجيح» no pitch. None for the role's own name."""
+    his = said(fact["quote"]).low if places(text, fact["quote"]) else ""
+    found = next((ar for words, ar in SPEC["called"].get(fact.get("role"), ()) if re.search(r"(?<!\w)[وفبل]?(?:ال|لل)?(?:%s)(?:ها|هم|نا|ين|ان|ات)?(?!\w)" % words, his)), None)
+    return found if found != ROLES.get(fact.get("role"), {}).get("ar") else None
 
 
 def _counted(text, fact, n):
     """(«3 غرف نوم», does acs_brief_check count this thing by itself)."""
     key = _key(_selector(fact))
     spec = ROLES.get(fact.get("role")) or KINDS[fact["kind"]]
-    if "forms" in spec:
+    if "forms" in spec and not _called(text, fact):
         return BC.ar_count(n, *spec["forms"]), False
     if key in BC._ASK_COUNTS:
         return BC.counted(n, key), True
-    return "%s: %d" % (_name(text, fact), n), False
+    name = _name(text, fact)
+    his = said(fact["quote"]) if fact.get("role") == "other" and name and places(text, fact["quote"]) else None
+    for a, b, values in numbers(his.low) if his else ():
+        if n in values and re.match(r"\s+" + re.escape(said(name).low) + r"(?!\w)", his.low[b:]):      # «أربع دشات», as he wrote it
+            return his.text[slice(*his.span(a, b))] + " " + name, False
+    return name if any(n in values for _, _, values in numbers(said(name).low)) else SPEC["text"]["how_many"].format(name=name, n=n), False
+
+
+def _plurals():
+    """{role or kind: (how several are printed, his words for them)}."""
+    out, own = {}, {"flats": "unit", "parking": "stall", "docks": "dock"}
+    for name, spec in [*ROLES.items(), *KINDS.items()]:
+        forms = spec.get("forms") or BC._ASK_COUNTS.get(own.get(name) or _key(spec.get("as", {})))
+        if forms and name not in out:
+            first = forms[2].split()[0]
+            words = {said(w).low.strip() for w in (first, *spec.get("many", ()), *(("اوض", "حجر") if first == "غرف" else ()))}
+            out[name] = spec.get("plural") or forms[2], re.compile(r"(?<!بين )(?<!من )(?<!في )(?<!فوق )(?<!تحت )(?<!جنب )(?<!عند )(?<!\w)[وفب]?(?:ال|لل|ل)?" + _any(words) + r"(?:ها|هم|هن|نا)?(?!\w)")
+    return out
+
+
+_PLURALS = _plurals()
+
+
+_EACH_OF = r"(?<!\w)و?((?:ل|ب|في\s+)?كل\s+(?!شي|هم|\d|ما(?!\w)|من(?!\w))\w+"
+_EACH_ONE = re.compile(_EACH_OF + r"|(?:each|every)\s+\w+)")
+
+
+# The same before his words for the thing: «كل غرفتين [بينهم حمام]», and all that «كل واحد له» is followed by up to the next stop:
+# «كل محل له حمام و[مستودع]». «صالة تجمع كل العائلة [ومجلس]» says nothing of the majlis.
+_EACH_JUST_BEFORE = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها))?\s+$")
+_EACH_HAS = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها))?\s+(?:(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي)(?!\w)|(?=ب(?!ين)\w))"
+                       r"((?:(?!(?<!\w)\w{0,3}(?:كل|فوق|تحت|دور|ادوار|طابق|طوابق|ارضي|سطح|حوش|قبو|ملحق)(?:ه|ها|هم|هن)?(?!\w))(?!(?<!\w)و(?:ال|لل))[^،,.؛:؟?\n])*)$")
+_A_STOREY = re.compile(r"(?:دور|ادوار|طابق|طوابق|طبقه|شقه|شقق)$")
+_ALL_OF = re.compile(r"كل\s+ال\w")                          # «كل العيال» is all of them together
+_FOR_ALL = re.compile(r"(?<!\w)(?:مشترك\w*|للكل|للجميع|عام|عامه|رئيسيه?|واحده?\s+(?:للكل|للجميع|مشترك\w*))(?!\w)")
+
+
+def _of_each_one(text, fact):
+    """«لكل قسم», of a thing whose line says no «كل» of its own: «كل فصل بحمامه» is never told as one bathroom, nor «كل قسم
+    فيه حمامين» as two in all, nor «كل دور مكتبين وكل مكتب له حمامه» as one in each storey."""
+    counted = "value" in fact
+    if refused(fact) or fact["kind"] not in ("rooms", "element", "flats", "parking") or fact.get("scope") in ("flat", "room") \
+            or counted and fact.get("scope") not in (None, "building"):
+        return None
+    him = said(fact["quote"])
+    if counted and not any(fact["value"] in values and not re.search(r"(?<!\w)كل(?!\w)", him.low[y:]) or fact["value"] in values and re.match(r"[^،,.؛:\n]{0,24}?(?<!\w)ل?كل(?!\w)", him.low[y:])
+                           for _, y, values in numbers(him.low)):
+        return None                                        # «عيالي الأربعة، كل واحد له حجرة» is four rooms in all
+    found = next((m for m in _EACH_ONE.finditer(him.low) if not _A_STOREY.search(m.group(1)) and not (counted and _ALL_OF.search(m.group(1)))), None)
+    if not found:
+        him = said(text)
+        for a, b in places(text, fact["quote"])[:1]:
+            if re.match(r"وال|ولل", him.low[a:]) or him.low[max(0, a - 1):a + 2] == "وال":
+                continue                                   # «كل غرفة بحمامها والسواق غرفته»: of somebody else
+            at = a + 1 if him.low.startswith("و", a) else a
+            near = None if at > a else _EACH_JUST_BEFORE.search(him.low, max(0, a - 40), a)
+            found = near if near and not _ALL_OF.search(near.group(1)) else _EACH_HAS.search(him.low, max(0, a - 120), at)
+            if found and re.search(r"\w$", him.low[:at]) and not re.search(r"(?<!\w)[وب]{1,2}$", him.low[:at]) or found and _FOR_ALL.search(him.low[a:b] + _NEXT.split(him.low[b:b + 40])[0]):
+                found = None                               # in the middle of a word, or one thing for all of them
+    if not found or _A_STOREY.search(found.group(1)):
+        return None
+    return him.text[slice(*him.span(*found.span(1)))]
+
+
+def _several(fact):
+    """«محلات», where he says there are several and not how many: a line never tells him «محل» for them. None for one."""
+    printed, words = _PLURALS.get(fact.get("role") or fact["kind"] == "flats" and _home_of(fact) or fact["kind"], (None, None))
+    return printed if words and "value" not in fact and words.search(said(fact["quote"]).low) else None
 
 
 def _plot(text, f, read):
@@ -1965,7 +2220,7 @@ def _levels(text, f, read):
     n = _storeys(f)
     if f.get("bound") == "max":
         return {"metric": BC.LEVEL_MAX_METRIC, "expected": n, "label": BC.LEVEL_MAX_LABEL, "shown": BC.level_max_kept(n)}
-    parts = SPEC["text"]["ground_and"].format(n=f["above"]) if f.get("above") else ""
+    parts = SPEC["text"]["ground_and"].format(n=f["above"]) if f.get("above") and "bound" not in f else ""      # «دوران على الأقل» says no more
     return {"metric": "level_count", "expected": n, "label": KINDS["storeys"]["ar"], "shown": BC.storeys_said(n) + _bound(f) + parts}
 
 
@@ -1975,18 +2230,18 @@ def _thing_row(text, f, read):
     side = {"side": f["side"]} if "side" in f else {}
     if refused(f):
         return {"metric": BC.ABSENT_METRIC, "expected": 0, "label": name, "shown": BC.ABSENT_SHOWN, **selector, **side}
-    if f["kind"] == "element" and f["role"] not in ("other",) and not ROLES[f["role"]]["room"]:
-        told = _undrawn(f["quote"])
+    if f["kind"] == "element" and f["role"] not in ("other",) and not ROLES[f["role"]]["room"] and _present_key(f) not in BC._PRESENT:
+        told = _undrawn(f["quote"]) or _undrawn(ROLES[f["role"]]["ar"])
         if told:
-            return {"metric": BC.FEATURE_METRIC, "expected": told[0], "label": _counted(text, f, n)[0] if n > 1 else name, "shown": told[1], **side}
-    counted = _counted(text, f, n)[0] + _bound(f) if n > 1 or f.get("bound") == "max" else "موجود"
+            return {**told, "label": _counted(text, f, n)[0] if n > 1 else name, **side}
+    counted = _counted(text, f, n)[0] + _bound(f) if n > 1 or f.get("bound") == "max" else _several(f) or "موجود"
     return {"metric": "stated_space_present", "expected": n, "label": name, "shown": counted, **_least(f), **selector, **side}
 
 
 @functools.lru_cache(maxsize=512)
 def _undrawn(quote):
-    """(key, what ACS draws instead) of a thing it does not draw yet («قبة»), as acs_brief_check says it."""
-    return next(((r["expected"], r["shown"]) for r in BC.extract(quote) if r["metric"] == BC.FEATURE_METRIC), None)
+    """What the row of a thing ACS does not draw yet says («قبة»): its key, its name and what is drawn instead."""
+    return next(({k: r[k] for k in ("metric", "expected", "label", "shown")} for r in BC.extract(quote) if r["metric"] == BC.FEATURE_METRIC), None)
 
 
 def _least(f):
@@ -2004,7 +2259,7 @@ def _rooms(text, f, read):
     side = {"side": f["side"]} if "side" in f else {}
     label = ROLES.get(f["role"], {}).get("label") or (BC._PLURAL.get(selector.get("family")) if own else None) or name
     return {"metric": "stated_room_count", "expected": n, "label": label,
-            "shown": name if "value" not in f else (str(n) if own else words) + _bound(f), **_least(f), **selector, **side}
+            "shown": _several(f) or name if "value" not in f else (str(n) if own else words) + _bound(f), **_least(f), **selector, **side}
 
 
 _HOMES = {role: ROLES[role].get("forms") or BC._ASK_COUNTS["unit" if role == "flat" else role] for role in SPEC["homes"]["roles"]}
@@ -2012,13 +2267,18 @@ _HOME_SAID = {role: re.compile(r"(?<!\w)\w{0,3}" + _any({said(form).low.split()[
               for role, forms in _HOMES.items()}
 
 
+def _home_of(fact):
+    """The dwelling he names, or None: «٢٤ وحدة»."""
+    return next((role for role, words in _HOME_SAID.items() if words.search(said(fact["quote"]).low)), None)
+
+
 def _flats(text, f, read):
     """Dwellings under the name he gave them: «7 فلل» are not told as flats, and «٢٤ وحدة» names no kind."""
     row, kind = _count("stated_units_per_level")(text, f, read), KINDS["flats"]
-    home = next((role for role, words in _HOME_SAID.items() if words.search(said(f["quote"]).low)), None)
+    home = _home_of(f)
     if home == "flat" and "value" in f:
         return row
-    named = ROLES[home]["ar"] if home else kind["alone"]
+    named = _several(f) or (ROLES[home]["ar"] if home else kind["alone"])
     return {**row, "label": kind["ar" if home == "flat" else "homes"],
             "shown": BC.ar_count(row["expected"], *_HOMES.get(home, kind["forms"])) + _bound(f) if "value" in f else named}
 
@@ -2028,7 +2288,7 @@ def _count(metric, label=None):
     def make(text, f, read):
         n, kind = f.get("value", 1), KINDS[f["kind"]]
         side = {"side": f["side"]} if "side" in f else {}
-        return {"metric": metric, "expected": n, "label": label or kind["ar"], "shown": str(n) + _bound(f) if "value" in f else kind["alone"],
+        return {"metric": metric, "expected": n, "label": label or kind["ar"], "shown": str(n) + _bound(f) if "value" in f else _several(f) or kind["alone"],
                 **_least(f), **side}
     return make
 
@@ -2036,14 +2296,16 @@ def _count(metric, label=None):
 def _capacity(text, f, read):
     if "role" not in f:
         return None                                        # «لثمانين طفلًا»: of no room, so it is told in his words
-    return {"metric": "stated_capacity", "expected": f["value"], "label": "سعة " + _name(text, f, the=True), "shown": BC._f(f["value"]) + _bound(f),
-            **_selector(f)}
+    label, whose = "سعة " + _name(text, f, the=True), ""
+    if f["role"] == "other":                               # «السعة 45 («موظفونا»)»: a name of his own may be whoever it holds
+        label, whose = KINDS["capacity"]["ar"], " (%s)" % _name(text, f, the=True) if _name(text, f) else ""
+    return {"metric": "stated_capacity", "expected": f["value"], "label": label, "shown": BC._f(f["value"]) + _bound(f) + whose, **_selector(f)}
 
 
 def _how_many(f, read):
-    """How many rooms a size is said of: with «كل واحدة», as many as the line that counts them, and the
-    least of them where two lines do."""
-    if not f.get("each"):
+    """How many rooms a size is said of: with «كل واحدة» or «غرف النوم ما تقل عن 4 في 5», as many as the line that
+    counts them, and the least of them where two lines do."""
+    if not (f.get("each") or _several(f)):
         return 1
     alike = lambda x: x["kind"] == "rooms" and all(x.get(k) == f.get(k) for k in ("role", "name", "scope", "only"))
     return min((x["value"] for x in read if alike(x) and "value" in x), default=1)
@@ -2056,14 +2318,14 @@ def _room_size(text, f, read):
     if f["role"] == "pool":
         return {"metric": "stated_pool_size_m", "expected": size["expected"], "label": _name(text, f, the=True), "shown": BC._pair(f["w"], f["d"]) + _bound(f),
                 "sides": size["sides"]}
-    return {"metric": "stated_room_size_m", "expected": size["expected"], "label": "مقاس " + _name(text, f, the=True),
+    return {"metric": "stated_room_size_m", "expected": size["expected"], "label": ("مقاس " + _name(text, f, the=True)).strip(),
             "shown": BC._pair(f["w"], f["d"]) + " " + BC.BASIS_AR["clear"] + _bound(f), "sides": size["sides"], **_selector(f),
             "count": _how_many(f, read), "basis": "clear"}
 
 
 def _room_area(text, f, read):
-    clear = "" if f["role"] in SPEC["homes"]["roles"] else " صافية"
-    return {"metric": "stated_room_area_m2", "expected": f["value"], "label": "مساحة " + _name(text, f, the=True),
+    clear = "" if f["role"] in SPEC["homes"]["roles"] else " " + SPEC["text"]["inside"]
+    return {"metric": "stated_room_area_m2", "expected": f["value"], "label": ("مساحة " + _name(text, f, the=True)).strip(),
             "shown": BC._f(f["value"]) + " م²" + clear + _bound(f), **_selector(f), "count": _how_many(f, read), "basis": "clear"}
 
 
@@ -2089,15 +2351,24 @@ _MAKERS = {"plot": _plot, "building": _building, "coverage": _no_row, "street": 
 def lines(reading):
     """[{"title", "lines": [{"n", "text", "quote", "change", …}]}]: what was read, what he refused, what goes to
     the designer in his own words, what needs his answer, and what was left out. Empty groups are left out.
-    A numbered line says what he may change of it (_possible)."""
+    A numbered line says what he may change of it (_possible). A wish whose words stand in the quote of another line is
+    told by that one: it is listed again when he drops it. A line in doubt is shown in his words beside its question, and
+    without one as it was understood."""
     groups = {code: [] for code in SPEC["titles"]}
     kind = reading["type"]
     if kind:
-        groups["ask" if kind["state"] == "ask" else "type"].append({"n": None, "text": P.program(kind["id"])["name_ar"], "quote": kind["quote"]})
+        groups["ask" if kind["state"] == "ask" else "type"].append({"n": None, "text": _type_name(kind), "quote": kind["quote"]})
+    told = [said(words).low for words in [(kind or {}).get("quote", ""), *(x["quote"] for x in reading["lines"] if x["fact"]["kind"] != "wish" and not x.get("unsaid"))]]
+    asked = {q["n"] for q in reading["questions"]}
     for line in reading["lines"]:
-        fact, invented = line["fact"], "G1" in line["why"]
+        fact, invented = line["fact"], line.get("unsaid")
+        if fact["kind"] == "wish" and not invented and any(places(words, fact["quote"]) for words in told):
+            continue
+        if invented and line["text"] == KINDS[fact["kind"]]["ar"]:
+            continue                                       # no word of his and nothing understood: there is nothing to show
         group = "ask" if line["state"] == "ask" else "refused" if refused(fact) else KINDS[fact["kind"]]["group"]
-        groups[group].append({"n": line["n"], "text": line["text"] if group != "ask" or invented else line["quote"],
+        his = group == "ask" and not invented and (line["n"] in asked or "shape" in line["why"] or _a_sentence(fact))
+        groups[group].append({"n": line["n"], "text": line["quote"] if his else line["text"],
                               "quote": "" if invented else line["quote"], **_possible(line)})
     for x in reading["mentioned"]:
         groups["mentioned"].append({"n": None, "text": x["quote"], "quote": x["quote"]})
@@ -2107,6 +2378,12 @@ def lines(reading):
     return [{"title": SPEC["titles"][code], "lines": found} for code, found in groups.items() if found]
 
 
+def _type_name(kind):
+    """«عمارة سكنية», where he wrote «عمارة» and the type is every home's."""
+    block = kind["id"] == "residential" and re.search(r"(?<!\w)\w{0,3}(?:عماره|عماير|عمائر)", said(kind["quote"]).low)
+    return SPEC["text"]["flats_block"] if block else P.program(kind["id"])["name_ar"]
+
+
 # ── his answers and his changes ──────────────────────────────────────────────
 class NotHis(ValueError):
     """An answer to no question, or a change no line takes: refused, and nothing starts."""
@@ -2114,6 +2391,8 @@ class NotHis(ValueError):
 
 FIXED, MEANT, NOT_MEANT = "تصحيح مني: ", "توضيح مني: ", "لا أقصد: "
 SENTENCE = 300                # characters of one sentence, as a line of his boxes is limited
+TYPED = {"storeys": 99, "parking": 500}      # the most he may type on a line: what acs_storey_names names, what a plot rule takes, and
+TYPED_MOST = 200              # of all else what a written edit takes (acs_plan_commands); twice his own number when he wrote a larger one
 
 
 def _possible(line):
@@ -2122,15 +2401,22 @@ def _possible(line):
     fact, change, more = line["fact"], ["drop"], {}
     if "shape" in line["why"] or fact["kind"] in ("wish", "unclear") or fact.get("when") == "you_choose" or _ensuite(fact):
         return {"change": change}
-    limits, no = KINDS[fact["kind"]].get("counts", {}), refused(fact)
-    if limits and not no and (fact["kind"] in ("storeys", "rooms", "flats", "parking", "docks") or "value" in fact):
-        low, high = limits["total" if fact["kind"] == "storeys" else "value"]
+    no = refused(fact)
+    if "counts" in KINDS[fact["kind"]] and not no and (fact["kind"] in ("storeys", "rooms", "flats", "parking", "docks") or "value" in fact):
         change.append("value")
-        more = {"value": _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", 1), "min": max(1, low), "max": high}
+        now = _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", None if fact["kind"] == "parking" else 1)      # «موقف سيارات» is for many
+        more = {"value": None if _several(fact) or line.get("each") and "value" not in fact else now, "min": 1, "max": _most(fact)}
     if fact["kind"] != "setback" and "state" in KINDS[fact["kind"]].get("codes", ()):
         change.append("state")
         more["state"] = "ruled_out" if no else "asked"
     return {"change": change, **more}
+
+
+def _most(fact):
+    """The largest number he may type on the line."""
+    limits = KINDS[fact["kind"]]["counts"]
+    now = _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", 0)
+    return min(limits["total" if fact["kind"] == "storeys" else "value"][1], max(TYPED.get(fact["kind"], TYPED_MOST), 2 * now))
 
 
 def settled(text, reply, building_type=None, answers=None, changes=None):
@@ -2154,6 +2440,7 @@ def settled(text, reply, building_type=None, answers=None, changes=None):
         else:
             raise NotHis("type")
         base = check(text, reply, building_type)
+        base["questions"] = [q for q in base["questions"] if q["n"] != 0]          # asked once: «لا» names no other type
     his = _His(text, base)
     if any(n not in his.numbers for n in (*answers, *changes)):
         raise NotHis("line")
@@ -2171,11 +2458,30 @@ def settled(text, reply, building_type=None, answers=None, changes=None):
     return out
 
 
-_ANSWER = re.compile("|".join(SPEC["answers"]) + r"|storey:\d+|n\d+")
+_ANSWER = re.compile("|".join([*SPEC["answers"], *SPEC["meant"]]) + r"|storey:\d+|n\d+")
 
 
 def _codes(question):
     return {c["code"] for c in question["choices"]}
+
+
+def _turned(fact, state):
+    """The fact as a thing he asks for, or one he refuses, in the place the line names."""
+    if refused(fact) == (state == "ruled_out"):
+        return dict(fact)
+    if state == "ruled_out":
+        fact = {k: v for k, v in fact.items() if k not in ("value", "bound", "side", "part_of", "each", "when")}
+        role = fact.get("role") or KINDS[fact["kind"]].get("thing")
+        if role and fact["kind"] not in ("basement", "annex"):
+            fact.update(kind="element", role=role)
+        return {**fact, "state": "ruled_out"}
+    fact = {k: v for k, v in fact.items() if k != "state" and not (k == "value" and v == 0)}
+    role = fact.get("role")
+    if role in ROLES:
+        fact["kind"] = _THINGS.get(role) or ("rooms" if ROLES[role]["room"] else "element")
+        if fact["kind"] in _THINGS.values():
+            del fact["role"]
+    return fact
 
 
 class _His:
@@ -2188,7 +2494,7 @@ class _His:
         self.whys = [[] if x["why"] == ["G7"] else x["why"] for x in base["lines"]]      # G7 is of two lines: found anew each time
         self.facts = [{**x["fact"], "why": x["why"]} if "shape" in x["why"] else dict(x["fact"]) for x in base["lines"]]
         self.first = list(self.facts)
-        self.his, self.gone, self.more, self.unread = {}, {}, {}, []
+        self.his, self.gone, self.more, self.unread = {}, {}, {}, {}
 
     # what stands now
     def look(self):
@@ -2222,14 +2528,20 @@ class _His:
         if not any(narrowed(f) or "when" in f for f in (one, two)) and _clash(one, two):
             return True
         thing = lambda f: f.get("role") or KINDS[f["kind"]].get("thing")
-        if refused(two) and not refused(one) and "when" not in one and thing(two) and thing(one) == thing(two) \
-                and two.get("name") in (None, one.get("name")) and two.get("scope", "building") in ("building", one.get("scope")):
+        where = lambda f: f.get("scope") or "building"
+        alike = thing(two) and thing(one) == thing(two) and two.get("name") in (None, one.get("name")) and "when" not in one
+        if alike and refused(two) and not refused(one) and where(two) in ("building", where(one)) and two.get("only") in (None, one.get("only")):
             return True                                    # «بلا مجلس», and its size or one part of it stands elsewhere
+        if alike and one["kind"] == two["kind"] and not any(narrowed(f) or refused(f) or f.get("part_of") or where(f) != "building" for f in (one, two)):
+            total, part = (one, two) if one.get("scope") else (two, one)
+            if total.get("scope") and total.get("bound") in (None, "max") and part.get("bound") != "max" \
+                    and (part.get("value", 1) > total.get("value", 1) or part.get("scope") and part.get("value") != total.get("value")):
+                return True                                # «المجموع 5 غرف نوم», and he now counts 6 of them
         whole = max((j for j in range(i) if self.first[j]["kind"] == one["kind"] and not self.first[j].get("part_of")), default=None)
         if one.get("part_of") and whole == k and not refused(one) and "when" not in one \
                 and (refused(two) or "bound" not in two and one.get("value", 1) > two.get("value", 1)):
             return True                                    # «منها مطبخ خارجي»، of kitchens he now refuses
-        same = lambda f: [f.get(x) for x in ("kind", "role", "name", "scope", "only", "part_of", "value")]
+        same = lambda f: [where(f), *(f.get(x) for x in ("kind", "role", "name", "only", "part_of", "value"))]
         return "value" in one and was.get("value") != two.get("value") and same(one) == same(was)
 
     def open(self, lines, pairs, most=QUESTIONS):
@@ -2248,9 +2560,10 @@ class _His:
             code = answers.pop(n)
             if code not in _codes(questions[n]):
                 raise NotHis("choice")
-            self._answered(n - 1, questions[n]["why"], code, lines, pairs)
+            self._answered(n - 1, questions[n], code, lines, pairs)
 
-    def _answered(self, i, why, code, lines, pairs):
+    def _answered(self, i, question, code, lines, pairs):
+        why = question["why"]
         fact, others = self.facts[i], [w for w in self.whys[i] if w != why]
         if why == "G7":
             keep = int(code[1:]) - 1
@@ -2258,15 +2571,18 @@ class _His:
             self.his.pop(lost, None)
             self.gone[lost] = lines[lost]["text"]
             self.his.setdefault(keep, "meant")
-        elif code == "no":                                 # what was understood is wrong: his words stay, read by nobody
-            self.gone[i] = None
-            self.unread += [fact["quote"]] if places(self.text, fact["quote"]) else []
+        elif code == "no":                                 # what was understood is wrong: his words stay, and stay open
+            self.gone[i] = lines[i]["text"]
+            words = next((q for q in (question["quote"], fact["quote"]) if places(self.text, q)), None)
+            self.unread.update({i: words} if words else {})
         elif code == "yes":
             if "shape" in self.whys[i]:
                 self.facts[i] = {"kind": "wish", "quote": fact["quote"]}
             self.his[i] = "meant"
+        elif why == "unclear":
+            self.facts[i], self.his[i] = _meanings(fact)[code][1], "meant"
         elif code in ("asked", "ruled_out"):
-            self.facts[i] = self._turned(i, code)
+            self.facts[i] = _turned(fact, code)
             self.his[i] = "placed" if others and code == "asked" else "meant"
         else:                                              # where it belongs
             self.facts[i] = {k: v for k, v in fact.items() if k != "scope" and (k != "scope_quote" or code != "building")}
@@ -2285,17 +2601,16 @@ class _His:
             raise NotHis("change")
         lines, _ = self.look()
         line, fact = lines[i], self.facts[i]
-        can = _possible({**line, "why": self.whys[i], "fact": self.first[i]})
+        first, whys = (self.first[i], self.whys[i]) if self.first[i]["kind"] != "unclear" else (fact, [])      # what he said he meant by it
+        can = _possible({**line, "why": whys, "fact": first})
         if what == "drop" and value is True:
             self.his.pop(i, None)
             self.gone[i] = line["text"]
             return
         if what == "value" and ("value" in can["change"] or can.get("state") == "ruled_out"):      # «بلا مسبح»، then two of them
-            counts = KINDS[self._turned(i, "asked")["kind"]]["counts"]
-            low, high = counts["total" if fact["kind"] == "storeys" else "value"]
-            if type(value) is not int or not max(1, low) <= value <= high:
+            if type(value) is not int or not 1 <= value <= _most(_turned(first, "asked")):
                 raise NotHis("value")
-            fact = self._turned(i, "asked") if refused(fact) else dict(fact)
+            fact = _turned(fact, "asked") if refused(fact) else dict(fact)
             if fact["kind"] == "storeys":
                 if fact.get("bound") == "min" and "above" in fact:
                     del fact["bound"]                      # «والدور الثاني شقتان» meant two above at the least; now he counts them
@@ -2305,43 +2620,20 @@ class _His:
             if fact.get("bound") == "about":
                 del fact["bound"]
         elif what == "state" and "state" in can["change"] and _one_of(value, ("asked", "ruled_out")):
-            fact = self._turned(i, value)
+            fact = _turned(fact, value)
         else:
             raise NotHis("change")
         self.more.pop(i, None)
         self.facts[i], self.his[i] = fact, "fixed"
-
-    def _turned(self, i, state):
-        """The fact as a thing he asks for, or one he refuses: named in one place alone, it is refused everywhere."""
-        fact = self.facts[i]
-        if refused(fact) == (state == "ruled_out"):
-            return dict(fact)
-        if state == "ruled_out":
-            fact = {k: v for k, v in fact.items() if k not in ("value", "bound", "side", "part_of", "each", "when")}
-            role = fact.get("role") or KINDS[fact["kind"]].get("thing")
-            alike = [f for k, f in enumerate(self.facts) if k != i and k not in self.gone and not refused(f) and f["kind"] in _NAMED
-                     and (f.get("role") or KINDS[f["kind"]].get("thing"), f.get("name")) == (role, fact.get("name"))]
-            if not alike:
-                fact = {k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}
-            if role and fact["kind"] not in ("basement", "annex"):
-                fact.update(kind="element", role=role)
-            return {**fact, "state": "ruled_out"}
-        fact = {k: v for k, v in fact.items() if k != "state" and not (k == "value" and v == 0)}
-        role = fact.get("role")
-        if role in ROLES:
-            fact["kind"] = _THINGS.get(role) or ("rooms" if ROLES[role]["room"] else "element")
-            if fact["kind"] in _THINGS.values():
-                del fact["role"]
-        return fact
 
     # what comes out
     def reading(self):
         lines, pairs = self.look()
         base = self.base
         kinds = [q for q in base["questions"] if q["n"] == 0]
-        unread = [{"quote": _cut(q), "why": "words"} for q in dict.fromkeys(self.unread)]
+        unread = [{"quote": q, "why": "words"} for q in dict.fromkeys(map(_cut, self.unread.values()))]
         shown = {x["quote"] for x in unread}
-        said_so = [{"n": i + 1, "text": words} for i in range(len(lines)) if (words := self._sentence(i, lines[i]))]
+        said_so = [{"n": i + 1, "text": words} for i in range(len(lines)) if (words := self._sentence(i, lines))]
         spans, seen = [], {}
         for line in base["lines"]:                         # said twice: each line its own place
             words, found = said(line["quote"]).flat.strip(), places(self.text, line["quote"])
@@ -2349,58 +2641,120 @@ class _His:
             seen[words] = seen.get(words, 0) + 1
             spans.append(said(self.text).span(*found[at]) if found else None)
         touched = [spans[i] for i in {*self.his, *self.gone} if spans[i]]
-        return {**base, "said": said_so, "touched": sorted(touched),
+        left = [{"n": i + 1, "state": "ask", "why": ["unclear"], "text": words, "quote": words, "fact": {"kind": "unclear", "quote": words},
+                 "at": spans[i] if words == base["lines"][i]["quote"] else said(self.text).span(*places(self.text, words)[0])}
+                for i, words in self.unread.items()]
+        return {**base, "said": said_so, "touched": sorted(touched), "left": left,
                 "lines": [{**x, "at": spans[i]} for i, x in enumerate(lines) if x["state"] != "gone"],
                 "questions": (kinds + self.open(lines, pairs))[:QUESTIONS],
                 "mentioned": [x for x in base["mentioned"] if x["quote"] not in shown] + unread}
 
-    def _sentence(self, i, line):
+    def _sentence(self, i, lines):
         """What the designer is told of the line, in the list's own words, on one line."""
-        if self.gone.get(i, ""):
-            words = NOT_MEANT + self.gone[i]
-        elif i not in self.his or line["fact"]["kind"] == "wish":
+        line, was = lines[i], self.base["lines"][i]
+        if i not in self.gone and (i not in self.his or line["fact"]["kind"] == "wish"):
             return None                                    # his own words say it
+        found, quote = places(self.text, was["quote"]), self.unread.get(i, was["quote"])
+        alike = [x for k, x in enumerate(self.base["lines"]) if k != i and k not in self.gone and x["text"] == was["text"]]
+        which = ""
+        if found and (alike or i in self.unread) and quote not in was["text"]:      # «محل»، of two of them
+            which = " (في قولي «%s»)" % _cut(quote)
+        if found and any(said(x["quote"]).flat.strip() == said(was["quote"]).flat.strip() for x in alike):
+            nth = [x["n"] for x in self.base["lines"] if said(x["quote"]).flat.strip() == said(was["quote"]).flat.strip()].index(i + 1)
+            which = " (في قولي «%s» في المرة %d)" % (_cut(was["quote"]), nth + 1)
+        if i in self.gone:
+            if alike and not found:
+                return None                                # words that are not his: what he did say of it stands
+            words = NOT_MEANT + self.gone[i] + which
         else:
             fact = line["fact"]
             wants = refused(self.first[i]) and not refused(fact)
-            words = (FIXED if self.his[i] == "fixed" else MEANT) + "أريد: " * wants + line["text"] + self.more.get(i, "")
+            words = (FIXED if self.his[i] == "fixed" else MEANT) + "أريد: " * wants + line["text"] + self.more.get(i, "") + which
         return _cut(" ".join(words.split()), SENTENCE)
 
 
 # ── the rows of a design that starts from his list ───────────────────────────
 HIS_ROW = "brief:form"        # what he answered or changed holds like a value he typed in a box
+OR_NOT = "-not"               # the second row of «هل تريد مسبحًا أم لا؟» left open
+BESIDE = "-beside"            # the row of a thing ACS does not draw, in the words of another line
 UNTOLD = "لا يقيسه ACS في المخطط؛ راجعه بنفسك"
 
 
 def start_rows(text, brief, reading):
     """The rows of settled() for ``brief``: ``text``, and after it each sentence of ``said`` on a line of its own. What
-    he settled rests on its sentence and is his; what he left standing rests on his words and is only asked about. Every
-    row says that an AI read the brief (``read_by``), so no pattern reads it again (acs_brief_check.read_by_ai)."""
+    he settled rests on its sentence and is his; what he left standing rests on his words and is only asked about; so
+    does a question he left open (_left_open). Every row says that an AI read the brief (``read_by``), so no pattern
+    reads it again (acs_brief_check.read_by_ai)."""
     sentences = {x["n"]: x["text"] for x in reading["said"]}
     lines = [x if x["at"] else {**x, "fact": {**x["fact"], "quote": sentences.get(x["n"]) or text[:1]}} for x in reading["lines"]]
     by_n = {"read-%d" % x["n"]: x for x in reading["lines"]}
     street = next((x["fact"]["side"] for x in reading["lines"] if x["state"] == "read" and x["fact"]["kind"] == "street"
                    and x["fact"].get("side") and not narrowed(x["fact"])), None)
+    read = [x["fact"] for x in reading["lines"] if x["state"] == "read"]
+    found = [(r, by_n.get(r["id"])) for r in rows(brief, {**reading, "lines": lines})]
+    drawn_not = {r["expected"] for r, _ in found if r["metric"] == BC.FEATURE_METRIC}
+    for x in reading["lines"]:                             # «مسبح مع شلال»: said beside the thing its words are of
+        wish = x["fact"]["kind"] == "wish"
+        told = _undrawn(x["quote"]) if (wish or "role" in x["fact"]) and x["state"] == "read" and not refused(x["fact"]) else None
+        if told and told["expected"] not in drawn_not:
+            drawn_not.add(told["expected"])
+            found.append(({"id": "read-%d%s" % (x["n"], "" if wish else BESIDE), "source": "requested", "confirmed": True, **told}, x))
+    found += [pair for x in [*reading["lines"], *reading["left"]] if x["at"] and (x["state"] == "ask" or x["fact"].get("when") == "you_choose")
+              for pair in _left_open(text, brief, x, read)]
     out = []
-    for row in rows(brief, {**reading, "lines": lines}):
-        line = by_n.get(row["id"])
+    for row, line in found:
         if line is None:                                   # the row that says there is none
             out.append({**row, "read_by": MARK})
             continue
-        his, sentence = line.get("his") in ("fixed", "meant"), sentences.get(line["n"])
+        his, sentence = line.get("his") in ("fixed", "meant"), line.get("his") and sentences.get(line["n"])
         a = brief.rfind(sentence) if sentence else line["at"][0]
         b = a + len(sentence) if sentence else line["at"][1]
         row = {**row, "source_id": HIS_ROW if his else MARK, "read_by": MARK, "evidence": brief[a:b], "source_span": {"start": a, "end": b}}
         if row["metric"] == "stated_setback_m" and street:
             row["street"] = street
-        out.append(_as_measured(row, line))
+        out.append(_as_measured(text, row, line, read))
+    return [r for r in out if r["metric"] != BC.NONE_STATED] or out
+
+
+def _left_open(text, brief, line, read):
+    """[(row, line)] of a line he was asked about and did not answer: what was read of it, marked ``open``. The plan is
+    compared with it, and a difference is asked about once; it never holds. Is a thing asked for or refused: whichever
+    the plan does, one of the two rows asks. Words nothing was read of are told. None of words that are not his."""
+    fact, why = line["fact"], line["why"]
+    if line.get("unsaid"):
+        return []
+    ours = fact.get("when") == "you_choose"
+    if "shape" in why or "G1" in why:
+        fact = {"kind": "unclear", "quote": fact["quote"]}
+    elif ours and "bound" in fact:                         # a choice he left to us keeps to the limit he gave
+        fact = {k: v for k, v in fact.items() if k != "when"}
+    elif ours or fact["kind"] == "unclear" and "when" not in fact:
+        got, totals = _storeys_said(said(fact["quote"]).low)
+        either = bool(totals) and bool(_EITHER.search(said(fact["quote"]).low))
+        if either or len(totals) == 1 and not ours:        # «دور أو دورين» is two at the most; «أربعة أدوار» is a number all the same
+            most, bound = int(max(totals)), {"bound": "max"} if either else {} if fact.get("about") == "storeys" else {"bound": "min"}
+            fact = {"kind": "storeys", "total": most + (either and most + 1 in got), "quote": fact["quote"], **bound}      # «أربعة أدوار متكررة والأرضي مواقف» is four at the least
+        elif ours:
+            return []
+    elif "G5" in why:                                      # «وبكل دور شقتان»: in the place his words name
+        found = _places_in_doubt(text, fact, _levels_known(read))
+        fact = {**fact, "scope": found[0]}
+        if "above" in found:                               # he said neither of the two: his own word, and that many there at the least
+            fact = {**{k: v for k, v in fact.items() if k not in ("scope", "scope_quote")}, "only": fact["scope_quote"]}
+    both = [(fact, "")]
+    if "G4" in why and "state" in KINDS[fact["kind"]].get("codes", ()):
+        both.append((_turned(fact, "asked" if refused(fact) else "ruled_out"), OR_NOT))
+    out = []
+    for one, mark in both:
+        x = {**line, "state": "read", "fact": one, "text": _line(text, one, [one])}
+        out += [({**row, "id": row["id"] + mark, "open": True}, x) for row in rows(brief, {"lines": [x]})]
     return out
 
 
-def _as_measured(row, line):
+def _as_measured(text, row, line, read):
     """The row as the measures of today can hold it. One they would count wrongly (four bedrooms besides the masters,
-    two bathrooms in every flat, a limit no measure knows) is told to him and never measured; one they can only find,
-    not count or place, says so (``unmeasured``)."""
+    two bathrooms in every flat, a limit no measure knows) is told to him, with what the plan must show of it all the same
+    (_sure); one they can only find, not count or place, says so (``unmeasured``)."""
     fact, metric, bound = line["fact"], row["metric"], row.get("bound")
     whole = row.get("scope") in (None, "building") and "level" not in row
     family, key = row.get("family"), row.get("key")
@@ -2430,18 +2784,88 @@ def _as_measured(row, line):
         can = bound in (None, "min")
     elif metric == "stated_clear_height_m":
         can = whole and bound in (None, "min")
-    elif metric == BC.ABSENT_METRIC:
-        can = whole and key in BC._ABSENT_KIND and "side" not in row and "when" not in row
+    elif metric == BC.ABSENT_METRIC:                       # refused in the whole building, or in one storey of it
+        can, key = row.get("scope") in (None, "building") and not {"side", "when", "master", "wc"} & set(row), key or family
+        if key in BC._ABSENT_KIND:
+            can, row = can and ("level" not in row or BC._ABSENT_KIND[key] != "storey"), {**row, "key": key}
+        elif can and (key in BC.FAMILIES or key in BC._WC_FAMILIES):       # «بلا مطبخ»: none of them is counted
+            n = "0" if key in BC._ASK_COUNTS else "بلا " + row["label"]
+            row = {**row, "metric": "stated_room_count", "label": BC._PLURAL.get(key) or row["label"], "shown": n}
+        else:
+            can = False
     elif metric in ("stated_plot_m", "stated_pool_size_m", "level_count"):
         can = bound is None
     else:
         can = metric in (BC.LAND_AREA, BC.OTHER_AREA, BC.FEATURE_METRIC, BC.LEVEL_MAX_METRIC, "stated_capacity", "stated_entrance_side")
     if can:
-        return row
-    kept = {k: row[k] for k in ("id", "source", "source_id", "read_by", "confirmed", "evidence", "source_span")}
-    about = {"about": {k: row[k] for k in ("metric", "family", "words", "level", "side", "role", "master") if k in row}} \
-        if metric in BC._FOLLOWED else {}                  # a written edit of the same thing takes its place
-    return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about}
+        return {**row, **_sure(fact, row, read)} if metric in ("stated_capacity", "stated_units_per_level") or row.get("words") else row
+    kept = {k: row[k] for k in ("id", "source", "source_id", "read_by", "confirmed", "evidence", "source_span", "open") if k in row}
+    what = {**(_row(text, fact, read) or row), "part": True} if metric == TOLD and (narrowed(fact) or line.get("each")) else row
+    about = {"about": {k: what[k] for k in ("metric", "key", "family", "words", "level", "scope", "side", "role", "master", "wc", "part") if k in what}} \
+        if what["metric"] in BC._FOLLOWED or BC.thing_of(what) else {}      # a written edit of the same thing takes its place
+    return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about,
+            **_sure(fact, what, read)}
+
+
+def _sure(fact, row, read):
+    """{"least": what a plan must show of a line that no measure holds in full} (acs_brief_check._lacking): the number in
+    each storey or flat it names; of a part («الملحق», «شاليهات VIP»), or of a number that other lines add to, that much in
+    the whole building at the least. {} when nothing is sure of it: for later, if possible, about, at the most."""
+    metric, n, role = row["metric"], row["expected"], fact.get("role")
+    if refused(fact):
+        return _none_of(fact, row)
+    if fact.get("when") or fact.get("bound") in ("max", "about") and "value" in fact and metric != "stated_capacity":
+        return {}
+    flats, least = metric == "stated_units_per_level", {"bound": "min"}
+    if flats or metric == "stated_room_count" and row.get("family") in BC.FAMILIES:
+        place = {k: row[k] for k in ("scope", "level", "except") if k in row}
+        if row.get("part") or row.get("some") and not flats:      # one flat described alone need not be as «كل شقة»
+            place = {}
+        if row.get("master") is False:                     # «4 غرف نوم + ماستر»: five of them in all
+            n += sum(f.get("value", 1) for f in read if f["kind"] == "rooms" and f.get("role") == "master_bedroom" and f.get("scope") == fact.get("scope"))
+        want = {**{k: row[k] for k in ("metric", "family", "bound") if k in row}, "expected": n, **place,
+                **(least if not place or {"master", "wc", "some"} & set(row) else {})}
+    elif metric == "level_count":
+        # «كل بيت دورين»: with no other word of the storeys, the building has those two and no more.
+        over = any(f["kind"] == "storeys" and f.get("scope") != "flat" or str(f.get("scope")).startswith("storey:") and int(f["scope"][7:]) >= n for f in read)
+        whole = fact.get("scope") == "flat" and "شق" not in said(fact.get("scope_quote") or "").low and not over
+        want = {"metric": metric, "expected": n, **({} if whole else least)}
+    elif metric in ("stated_parking_count", "stated_dock_count", "stated_clear_height_m"):
+        want = {"metric": metric, "expected": n}
+    elif metric == "stated_room_size_m":
+        want = {k: row[k] for k in ("metric", "expected", "label", "shown", "sides", "family", "basis", "bound") if k in row}
+    elif metric == "stated_room_count" and role in SPEC["homes"]["roles"]:
+        want = {"metric": "stated_units_per_level", "expected": n, "words": [ROLES[role]["ar"]], **least}
+    else:                                                  # «المصلى يكفي 250»: a plan with no prayer hall is not that
+        spec = ROLES.get(role) or KINDS[fact["kind"]]
+        key = spec.get("kin") or (_named_like(fact) if role == "other" else _key(spec.get("as") or {}))
+        want = {"metric": "stated_space_present", "key": key, "expected": 1, "label": fact["name"] if role == "other" else spec["ar"]}
+        if key not in BC._PRESENT and key not in _MAJLIS and key != "basement":
+            return {}
+    return {"least": want}
+
+
+def _none_of(fact, row):
+    """The same of a thing he refuses that no measure looks for: «كل شقة بدون مجلس», «بدون بلكونات». None of it in the
+    place he names. {} where his words limit it otherwise, or where a plan has no word for it."""
+    key, roles = row.get("key") or row.get("family"), SPEC["drawn_as"].get(fact.get("role"))
+    if fact.get("when") or fact.get("only") or {"side", "master", "wc", "except", "some"} & set(row) or not (key in BC.FAMILIES or roles):
+        return {}
+    return {"least": {"metric": "stated_room_count", "expected": 0, **({"family": key} if key in BC.FAMILIES else {"roles": roles}),
+                      **{k: row[k] for k in ("scope", "level") if k in row}}}
+
+
+_ROOM_OF = re.compile(r"\s*و?(?:(?:غرفه|صاله|قاعه|مكان|ركن)\s+)?(?:ال|لل|ل)?")
+
+
+def _named_like(fact):
+    """What a plan is searched for instead of a thing no role names: «مصعد طعام صغير» is a lift, at the least."""
+    low = said(fact["name"]).low if fact.get("role") == "other" else ""
+    for key, (words, _) in BC._PRESENT.items():
+        found = words and re.search(words, low)
+        if found and _ROOM_OF.fullmatch(low, 0, found.start()):
+            return key
+    return None
 
 
 _MAJLIS = ("majlis", *BC._MAJLIS_NAMED)

@@ -709,7 +709,7 @@ def designed_value(model, metric, row=None, brief="", rows=()):
     """What the design holds for one of DESIGNED_METRICS, or for a brief row the
     owner may settle by the design's value (acs_brief_check.ACCEPTABLE), or None."""
     import acs_brief_check as BRIEF
-    if isinstance(row, dict) and metric in BRIEF.ACCEPTABLE:
+    if isinstance(row, dict) and BRIEF.acceptable(row):
         return BRIEF.design_value(model, row, brief, rows)
     if metric in ("site_width_m", "site_depth_m"):
         from acs_plan_review import land_axis
@@ -748,12 +748,26 @@ def mismatch_message(model, row, code):
         DESIGNED_METRICS[row["metric"]], who, _shown(row["metric"], row["expected"]), _shown(row["metric"], actual))
 
 
+def in_words(row, value):
+    """Whether ``value`` is what the design has of a line of his list, in words («3 في شقتين»), and no value of the row itself
+    (the side of the main entrance is a word too)."""
+    return isinstance(value, str) and isinstance(row.get("least"), dict)
+
+
 def _owner_decision(model, brief, requirements, index, value, stated_row):
     """The owner's decision on requirement ``index`` in the review: the row now holds
     ``value`` (what the design draws), the brief carries his words as its evidence.
     Changes ``requirements`` in place; returns (brief, label, was, shown)."""
     import acs_brief_check as BRIEF
     row = requirements[index]
+    if in_words(row, value):            # a line of his list compared only in part: what the design has of it, in words
+        was = BRIEF.understood({k: v for k, v in row.items() if k != "taken"})
+        shown = "كما في التصميم" + ("" if value == BRIEF.NONE_THERE else "، وفيه " + value)
+        brief = brief + "\n" + "قرار المالك في المراجعة (بدل «%s»): %s" % (was, shown)
+        requirements[index] = {**{k: v for k, v in row.items() if k not in ("open", "unmeasured")}, "label": was, "shown": shown,
+                               "taken": value, "source": "requested", "source_id": "review:owner", "confirmed": True, "evidence": shown,
+                               "source_span": {"start": len(brief) - len(shown), "end": len(brief)}}
+        return brief, was, "«%s»" % was, shown
     # Docks he asked for by use: his decision takes the design's own split («4 (1 للاستلام و3 للشحن)»).
     built = BRIEF.docks_by_use(model) if row["metric"] == "stated_dock_count" and BRIEF.dock_uses(row) else None
     uses = {use: n for use, n in built.items() if n} if built else None
@@ -811,7 +825,7 @@ def accept_design_value(store, project_id, actor_id, command):
     index = next((i for i, r in enumerate(requirements)
                   if isinstance(r, dict) and r.get("id") == command.get("requirement_id")), None)
     row = requirements[index] if index is not None else None
-    stated_row = row is not None and row.get("metric") in BRIEF.ACCEPTABLE
+    stated_row = row is not None and BRIEF.acceptable(row)
     if row is None or (row.get("metric") not in DESIGNED_METRICS and not stated_row):
         raise PlanError("REQUIREMENT_NOT_FOUND", "هذا المتطلب ليس مما يمكن أخذه من التصميم.")
     value = designed_value(before.model, row["metric"], row, before.brief, requirements)
@@ -826,7 +840,8 @@ def accept_design_value(store, project_id, actor_id, command):
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
     brief, label, was, shown = _owner_decision(before.model, before.brief, requirements, index, value, stated_row)
     revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
-                          note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown))
+                          note=("غيّر المالك %s إلى ما في التصميم (%s)" % (was, value) if in_words(row, value) else
+                                "غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown)))
     result = _view_result(ws, "accept_design_value", revision.id, reference_revision_id=expected)
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result
@@ -863,7 +878,7 @@ def accept_repair(store, project_id, actor_id, command):
         if finding.get("requirement_id") in missed or index is None:
             continue
         row = requirements[index]
-        stated_row = row.get("metric") in BRIEF.ACCEPTABLE
+        stated_row = BRIEF.acceptable(row)
         value = designed_value(candidate, row.get("metric"), row, brief, requirements) \
             if stated_row or row.get("metric") in DESIGNED_METRICS else None
         if value is None:

@@ -447,7 +447,7 @@ class Wire(unittest.TestCase):
         edit = lim.check("1.1.1.1", "edit", now=HOUR0 + 60)
         # Audit AR-06: «1 عمليات» was said for one generation.
         self.assertEqual(gen["message"], "بلغت حد التوليد في الساعة (عملية واحدة). أعِد المحاولة بعد 59 دقيقة.")
-        self.assertEqual(edit["message"], "بلغت حد التعديلات في الساعة. أعِد المحاولة بعد 59 دقيقة.")
+        self.assertEqual(edit["message"], "بلغت حد قراءة الوصف والتعديل في الساعة. أعِد المحاولة بعد 59 دقيقة.")
 
 
 if __name__ == "__main__":

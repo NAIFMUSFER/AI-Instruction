@@ -34,7 +34,9 @@ def raw(facts, kind=None, quote="", left=()):
 
 
 def read(text, *facts, kind=None, quote="", left=(), chosen=None):
-    return F.check(text, F.parse(raw(facts, kind, quote, left)), chosen)
+    """The reading of a few words. That they name no building is asked first, and is the subject of test_reading_list alone."""
+    found = F.check(text, F.parse(raw(facts, kind, quote, left)), chosen)
+    return dict(found, questions=[q for q in found["questions"] if q["why"] != "type_unknown"])
 
 
 def one(text, **fields):
@@ -68,7 +70,7 @@ FACTS = [
 PRINTED = """نوع المبنى: عمارة سكنية
 الأرض والموقع: أرض 18 × 27 م | شارع من الغرب، عرضه 15 م
 المبنى والأدوار: 4 أدوار (أرضي + 3)
-الغرف والعناصر: 3 غرف نوم في كل شقة | المجلس 4 × 5.5 م صافيًا، في كل شقة | مصعد
+الغرف والعناصر: 3 غرف نوم في كل شقة | المجلس 4 × 5.5 م من الداخل، في كل شقة | مصعد
 ما لا تريده: بلا قبو | بلا مسبح
 نحتاج تأكيدك: وبكل دور شقتان
 ذكرتَه ولم نضعه في بند: وصالة رياضة 40 م²"""
@@ -117,8 +119,8 @@ class ShortExamples(unittest.TestCase):
 
     def test_only_a_part_is_told(self):
         text = "ما نبي مسبح مشترك"
-        self.case(text, [fact("element", text, role="pool", state="ruled_out", only="مشترك")], ["بلا مسبح («مشترك»)"],
-                  [{"metric": "stated_told", "expected": 1, "label": "بلا مسبح («مشترك»)", "shown": "", "key": None}])
+        self.case(text, [fact("element", text, role="pool", state="ruled_out", only="مشترك")], ["بلا مسبح مشترك"],
+                  [{"metric": "stated_told", "expected": 1, "label": "بلا مسبح مشترك", "shown": "", "key": None}])
 
     def test_if_possible(self):
         self.case("مصعد إن أمكن", [fact("element", "مصعد إن أمكن", role="lift", when="optional")], ["مصعد (اختياري — إن أمكن)"],
@@ -131,7 +133,7 @@ class ShortExamples(unittest.TestCase):
 
     def test_a_thing_without_a_number(self):
         text = "ومخازن في القبو"
-        self.case(text, [fact("rooms", text, role="store", scope="basement", scope_quote="في القبو")], ["مخزن في القبو"],
+        self.case(text, [fact("rooms", text, role="store", scope="basement", scope_quote="في القبو")], ["مخازن في القبو"],
                   [{"metric": "stated_room_count", "expected": 1, "bound": "min", "scope": "basement"}])
 
     def test_what_gives_no_row(self):
@@ -172,7 +174,8 @@ class Reply(unittest.TestCase):
         reading = read("3 غرف نوم", "نص", {}, fact("غريب", "3 غرف نوم"), fact("rooms", None, role="bedroom"), fact("rooms", "3 غرف نوم", role="bedroom", value=3))
         self.assertEqual([(x["n"], x["state"], x["why"]) for x in reading["lines"]],
                          [(1, "ask", ["G1"]), (2, "ask", ["G1"]), (3, "ask", ["shape"]), (4, "ask", ["G1"]), (5, "read", [])])
-        self.assertEqual([q["n"] for q in reading["questions"]], [4, 3], "a line with no word of his and no kind has nothing to ask")
+        self.assertEqual(reading["questions"], [], "a line with no word of his, or with his words alone, has nothing to ask")
+        self.assertEqual([x["n"] for group in F.lines(reading) for x in group["lines"]], [5, 3], "and one with neither has nothing to show")
 
     def test_one_shape_for_one_sense(self):
         for given, want in ((fact("element", "مطبخ", role="kitchen", state="asked", value=2), {"kind": "rooms", "role": "kitchen", "value": 2}),
@@ -294,7 +297,7 @@ class Guards(unittest.TestCase):
 
     def test_g4_a_refusal_in_a_kind_that_can_not_be_refused(self):
         for text, given, name in (("ما نبي المدخل من الشمال", dict(kind="entrance", side="N"), "المدخل الرئيسي من الشمال"),
-                                  ("ما ابي مجلس 4 في 4", dict(kind="room_size", role="majlis", w=4, d=4), "المجلس 4 × 4 م صافيًا"),
+                                  ("ما ابي مجلس 4 في 4", dict(kind="room_size", role="majlis", w=4, d=4), "المجلس 4 × 4 م من الداخل"),
                                   ("ما نبي ارتفاع الدور 3 متر", dict(kind="height", what="floor", value=3), "ارتفاع الدور 3 م")):
             with self.subTest(text):
                 reading = read(text, dict(given, quote=text))
@@ -372,7 +375,7 @@ class Guards(unittest.TestCase):
 
     def test_g5_the_scope_left_out(self):
         text = "كل دور فيه شقتين\nكل شقة ٣ غرف نوم ومجلس"
-        reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
+        reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"), chosen="apartment")
         self.assertEqual([x["why"] for x in reading["lines"]], [["G5"]] * 3)
         self.assertEqual([[c["text"] for c in q["choices"]] for q in reading["questions"]],
                          [["لكل دور", "للمبنى كله"], ["لكل شقة", "للمبنى كله"], ["لكل شقة", "للمبنى كله"]])
@@ -407,7 +410,9 @@ class Guards(unittest.TestCase):
         self.assertEqual(self.why(text, good), [])
         reading = read(text, dict(good, scope="storey:2"))
         self.assertEqual(reading["lines"][0]["why"], ["G5"])
-        self.assertEqual(reading["questions"][0]["choices"][0], {"code": "storey:1", "text": "للدور الأول وحده"})
+        question, = reading["questions"]
+        self.assertEqual(question["text"], "كتبتَ «4 غرف نوم». هل هذا في أول دور فوق الأرضي أم في ثاني دور فوق الأرضي؟")
+        self.assertEqual(question["choices"], [{"code": "storey:1", "text": "في أول دور فوق الأرضي"}, {"code": "storey:2", "text": "في ثاني دور فوق الأرضي"}])
         self.assertEqual(self.why("كل شقة فيها حمامين", fact("rooms", "حمامين", role="bathroom", value=2, scope="floor", scope_quote="كل شقة")), ["G5"])
         self.assertEqual(self.why("الأدوار العلوية فيها حمامين", fact("rooms", "حمامين", role="bathroom", value=2, scope="upper", scope_quote="الأدوار العلوية")), [])
 
@@ -420,8 +425,7 @@ class Guards(unittest.TestCase):
         asked = read(text, *facts(1, 2))                                  # no plan of two storeys has a second storey above the ground
         self.assertEqual([x["why"] for x in asked["lines"]], [[], ["G5"], ["G5"]])
         self.assertEqual([(q["text"], q["choices"][0]["code"]) for q in asked["questions"]],
-                         [("كتبتَ «مجلس». هل هذا للدور الأرضي وحده أم للمبنى كله؟", "storey:0"),
-                          ("كتبتَ «4 غرف نوم». هل هذا العدد للدور الأول فوق الأرضي وحده أم للمبنى كله؟", "storey:1")])
+                         [("كتبتَ «مجلس». هل هذا في الدور الأرضي أم في أول دور فوق الأرضي؟", "storey:0")], "the building has no other storey for the bedrooms")
         for named in ("فيلا دورين، الأرضي مجلس، والدور الأول 4 غرف نوم", "فيلا 3 أدوار، والدور الأول 4 غرف نوم", "عندي دور، وأبي فوقه، والدور الأول 4 غرف نوم"):
             with self.subTest(named):
                 beds = fact("rooms", "4 غرف نوم", role="bedroom", value=4, scope="storey:1", scope_quote="والدور الأول")
@@ -538,11 +542,12 @@ class Guards(unittest.TestCase):
                 self.assertEqual(one(text, **bad)["why"], ["G9"])
         self.assertEqual(one("3 شقق بغرف نوم كبيرة", kind="flats", value=3)["why"], [], "a dwelling is named")
 
-    def test_an_unclear_fact_is_asked_and_gives_no_row(self):
+    def test_an_unclear_fact_is_open_and_gives_no_row(self):
         text = "وناخذ راحتنا فوق"
         reading = read(text, fact("unclear", text, about="storeys"))
         self.assertEqual((reading["lines"][0]["state"], reading["lines"][0]["why"]), ("ask", ["unclear"]))
-        self.assertEqual(reading["questions"], [{"n": 1, "why": "unclear", "quote": text, "text": "كتبتَ «%s». ما المقصود؟" % text, "choices": []}])
+        self.assertEqual(reading["questions"], [], "there is no answer to offer him")
+        self.assertEqual([(g["title"], [x["text"] for x in g["lines"]]) for g in F.lines(reading)], [("نحتاج تأكيدك", [text])])
         self.assertEqual(F.rows(text, reading)[0]["metric"], "stated_none")
 
 
@@ -551,10 +556,10 @@ class Questions(unittest.TestCase):
     def test_at_most_three_and_the_heaviest_first(self):
         text = "- 3 غرف نوم\n- بدون قبو\n- أرض 20 في 30\n- دورين\n- موقفين"
         reading = read(text, fact("parking", "موقفين", value=9), fact("rooms", "3 غرف نوم", role="bedroom", value=9), fact("basement", "بدون قبو"),
-                       fact("storeys", "دورين", total=9), fact("plot", "أرض 20 في 30", w=20, d=99))
+                       fact("storeys", "دورين", total=9), fact("plot", "أرض 20 في 30", w=20, d=99), chosen="villa")
         self.assertEqual([x["state"] for x in reading["lines"]], ["ask"] * 5)
         self.assertEqual([q["n"] for q in reading["questions"]], [5, 4, 3])
-        self.assertEqual(len(F.lines(reading)[0]["lines"]), 5, "the others stay in the list")
+        self.assertEqual(len(F.lines(reading)[1]["lines"]), 5, "the others stay in the list, after the type he chose")
 
     def test_one_side_of_the_land(self):
         text = "أرضي واجهتها 20 متر"
@@ -654,6 +659,8 @@ class LeftOut(unittest.TestCase):
         self.assertEqual(self.named(text, room, room), [])
 
     def test_a_long_clause_shows_the_part_that_matters(self):
+        for hello in ("السلام عليكم ورحمة الله وبركاته", "بسم الله الرحمن الرحيم", "السلام عليكم ورحمة الله"):
+            self.assertEqual(read(hello + "، أبغى دورين.", fact("storeys", "دورين", total=2))["mentioned"], [], hello)
         text = "السلام عليكم ورحمة الله وبركاته عندنا أرض كبيرة في أطراف المدينة نبغى نسوي عليها استراحة فيها 7 غرف"
         quote, why = self.named(text)[0]
         self.assertEqual(why, "number")
@@ -720,9 +727,9 @@ class RightReadings(unittest.TestCase):
 
     def test_what_he_refuses_of_one_kind_forbids_no_other(self):
         self.assertEqual(self.told("ابي فيلا، بدون مواقف داخليه", fact("element", "بدون مواقف داخليه", role="parking", state="ruled_out", only="داخليه")),
-                         ["بلا مواقف سيارات («داخليه»)"])
+                         ["بلا مواقف داخليه"])
         self.assertEqual(self.told("كل شاليه فيه جلسة. مابي مسبح مشترك", fact("element", "مابي مسبح مشترك", role="pool", state="ruled_out", only="مشترك")),
-                         ["بلا مسبح («مشترك»)"])
+                         ["بلا مسبح مشترك"])
         text = "ابي البيت على الشارع مباشره بدون ارتداد امامي، ومن الجوانب متر ونص"
         rows = self.rows(text, fact("setback", "بدون ارتداد امامي", side="front", state="ruled_out"), fact("setback", "ومن الجوانب متر ونص", side="sides", value=1.5))
         self.assertEqual([(r["metric"], r["expected"], r["label"]) for r in rows],
@@ -753,7 +760,7 @@ class RightReadings(unittest.TestCase):
 
     def test_dwellings_keep_the_name_he_gave_them(self):
         for quote, value, printed in (("7 فلل", 7, "7 فلل"), ("فيلتين", 2, "فيلتان"), ("4 شاليهات", 4, "4 شاليهات"), ("6 شقق", 6, "6 شقق"), ("شقة", None, "شقة"),
-                                      ("24 وحدة", 24, "24 وحدة سكنية"), ("وحدات", None, "وحدة سكنية"), ("10 استوديوهات", 10, "10 استوديوهات")):
+                                      ("24 وحدة", 24, "24 وحدة سكنية"), ("وحدات", None, "وحدات سكنية"), ("10 استوديوهات", 10, "10 استوديوهات")):
             with self.subTest(quote):
                 line = one(quote, kind="flats", **({"value": value} if value else {}))
                 self.assertEqual((line["why"], line["text"]), ([], printed))

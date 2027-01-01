@@ -297,11 +297,44 @@ def checked(text, reply, building_type=None):
             reply = FACTS.parse(reply)
             if "\\u0000" in canonical(reply).replace("\\\\", ""):     # typed out, it is only six letters
                 return None
-        return reply, FACTS.check(text, reply, building_type)
+        reading = FACTS.check(text, reply, building_type)
+        closed = closed_type(text, reading)
+        return reply, {**reading, "closed": closed} if closed else reading
     except (FACTS.FactsError, PlanError):
         return None
     finally:
         forget()
+
+
+def type_of(reading):
+    """The type of a list: the one that was read for sure, or his own answer; None while it is asked about."""
+    kind = reading["type"]
+    return kind["id"] if kind and (kind.get("his") or kind["state"] == "read") else None
+
+
+def closed_type(text, reading):
+    """What he is told of a list whose building is of a type closed during the trial (acs_type_scopes), or None. Said
+    with the list, before he corrects forty lines of a building that no start would take."""
+    import acs_type_scopes as TS
+    found = type_of(reading) and TS.closed_request(text, type_of(reading), read=reading["type"]["quote"])
+    if found:
+        return found["message"]
+    # «معرض تحت وفوقه عيادات ومختبر»: an open type, and a plan of it that would be refused once it is drawn and paid for.
+    rooms = [(x["quote"], FACTS.ROLES.get(x["fact"]["role"], {}).get("ar", "") + " " + str(x["fact"].get("name") or ""),
+              x["fact"].get("value") or 1 + bool(_CLINICS.search(x["quote"])))
+             for x in reading["lines"] if x["state"] in ("read", "ask") and x["fact"]["kind"] == "rooms" and x["fact"].get("role") and not FACTS.refused(x["fact"])]
+    words = TS.listed_clinics(rooms, type_of(reading))
+    return TS.rooms_message(words) if words else None
+
+
+_CLINICS = re.compile(r"عيادات|عيادتين|عيادتان|غرف\s+(?:ال)?كشف|غرفت(?:ين|ان|ي)\s+(?:ال)?كشف")
+
+
+def open_type(text, reading):
+    """The same, of a list with his answers, as the refusal it is."""
+    closed = closed_type(text, reading)
+    if closed:
+        raise PlanError("TRIAL_TYPE_CLOSED", closed)
 
 
 def forget():
@@ -330,7 +363,8 @@ def shown(checkpoint):
     """What the page is given of a reading: its lines and its questions, never the reply. A job's row can
     be written by its owner, so one that cannot be read shows nothing instead of failing his page."""
     try:
-        return {"facts": FACTS.lines(checkpoint["reading"]), "questions": list(checkpoint["reading"]["questions"])}
+        reading = checkpoint["reading"]
+        return {"facts": FACTS.lines(reading), "questions": list(reading["questions"]), **({"closed": reading["closed"]} if reading.get("closed") else {})}
     except Exception:                       # noqa: BLE001
         return {"facts": None, "questions": []}
 
@@ -338,6 +372,7 @@ def shown(checkpoint):
 # ── his answers and changes on that list, and the start that carries them ────
 STALE = "تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم."
 NOT_TAKEN = "إجاباتك أو تصحيحاتك على ما فهمناه غير صالحة. لم يبدأ التصميم ولم يُحتسب عليك شيء. حدّث الصفحة ثم أعد المحاولة."
+CLOSED = "قائمة «فهمنا من وصفك» متوقفة الآن. لم يبدأ التصميم ولم يُحتسب عليك شيء. حدّث الصفحة، ثم ابدأ التصميم من وصفك كما كتبته."
 PRESSES = 60                 # answers, and changes, of one list
 _JOB = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
 _LINE = re.compile(r"0|[1-9][0-9]{0,3}")
@@ -401,6 +436,7 @@ def answered(command, stored):
             raise PlanError("INVALID_BUILDING_TYPE", "اختر نوع المبنى من القائمة.")
         chosen = chosen.lower()
     found = settle(stored, command["reading"], chosen)
+    open_type(stored["brief"], found)
     return {"facts": FACTS.lines(found), "questions": found["questions"]}
 
 

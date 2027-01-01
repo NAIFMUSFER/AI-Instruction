@@ -321,24 +321,28 @@ def _words(brief, type_id):
     return ("…" if begin else "") + piece.strip() + ("…" if begin + len(piece) < len(segment) else "")
 
 
-def closed_request(brief, explicit=None):
+def closed_request(brief, explicit=None, read=None):
     """{"type", "words", "message"} when the request resolves to a type closed
     during the trial: the owner's choice when he made one (an open type he chose
-    wins over his words), else the type his own words name. None otherwise."""
+    wins over his words), else the type his own words name. None otherwise.
+    ``read``: the words an AI reading took ``explicit`` from ("" where it quotes
+    none): one request was sent, so the message does not say that none was."""
     closed = closed_types()
     chosen = _chosen(explicit, brief)
     type_id = (chosen if chosen in closed else None) if chosen is not None else _read_closed(brief)
     if type_id is None or chosen is None and beside_closed(brief) is not None:
         return None                          # beside another building it is asked (closed_tie)
-    words = _words(brief, type_id)
+    words = _words(brief, type_id) if read is None or len(read) > int(_trial()["words_max"]) else read.strip()
+    if read is not None and words.lstrip("وبل").removeprefix("ال") == type_name(type_id):
+        words = ""                           # as _words says it: «طلبت تصميم عيادة» (N2)
     return {"type": type_id, "words": words,
-            "message": _trial()["request_ar"] % (type_name(type_id), " («%s»)" % words if words else "")}
+            "message": _trial()["request_ar" if read is None else "read_ar"] % (type_name(type_id), " («%s»)" % words if words else "")}
 
 
-def refuse_closed(brief, explicit=None):
+def refuse_closed(brief, explicit=None, read=None):
     """Raise TRIAL_TYPE_CLOSED for a request of a closed type: before any job row,
     quota or paid call."""
-    found = closed_request(brief, explicit)
+    found = closed_request(brief, explicit, read)
     if found is not None:
         from acs_plan_review import PlanError
         raise PlanError("TRIAL_TYPE_CLOSED", found["message"])
@@ -420,6 +424,31 @@ def room_type(model):
     return "hospital" if kinds & set(spec.get("hospital_kinds") or ()) else "clinic"
 
 
+# What lets its storeys or flats to others: «عيادات» in one of these are clinics of their own, with their rooms and all.
+# Two rooms of a school's or a club's own nurse are not.
+_LET = {None, "commercial", "mixed_use", "retail", "office", "apartment", "residential", "villa"}
+
+
+def listed_clinics(rooms, type_id=None):
+    """The words of the first clinic in what he asks for of any building, or None: a plan of it would be refused at its
+    admission (room_type), after the design is paid for. ``rooms``: [(text, role words, how many)] of a list read from his
+    words. Different clinical kinds (min_kinds; an exam room is a clinic's), or several clinics in a building that lets them."""
+    spec, kinds, several = _trial().get("clinical_rooms") or {}, {}, None
+    import acs_programs as P
+    for text, named, n in rooms:
+        low = P.fold(" ".join((str(text) + " " + str(named)).lower().split()))
+        for kind, pattern in _room_kinds():
+            if pattern.search(low):
+                kinds.setdefault("clinic" if kind == "exam" else kind, text)
+                if kind in ("exam", "clinic") and n > 1:
+                    several = several or text
+    if not spec or not closed_types():
+        return None
+    if len(kinds) >= int(spec.get("min_kinds") or 2):
+        return next(iter(kinds.values()))
+    return several if type_id in _LET else None
+
+
 def plan_closed(model, label=None):
     """The closed type a plan shows by itself, else None: its own type (plan_type;
     else ``label``, the type the designer wrote in program.json, when building.json
@@ -468,6 +497,13 @@ def refuse_closed_plan(model, brief="", explicit=None, *, read_from_file=True):
     if type_id is not None:
         from acs_plan_review import PlanError
         raise PlanError("TRIAL_TYPE_CLOSED", _trial()["file_ar" if read_from_file else "plan_ar"] % type_name(type_id))
+
+
+def rooms_message(words):
+    """What he is told of clinics in a building of an open type, by his own words."""
+    words = " ".join(str(words).split())
+    most = int(_trial()["words_max"])
+    return _trial()["rooms_ar"] % (words if len(words) <= most else words[:most].rsplit(" ", 1)[0] + "…")
 
 
 def closed_note(reading):
