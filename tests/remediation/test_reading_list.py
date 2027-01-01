@@ -1231,6 +1231,68 @@ class AtLeast(Differences):
                 self.edit(rid, "ما أبي مجالس", *told, change=gone)
                 self.assertEqual([(r["metric"], r["expected"]) for r in json.loads(self.after.requirements_json) if "مجلس" in str(r.get("label")) or "مجالس" in str(r.get("label"))], [("stated_room_count", 0)])
 
+    def parked(self, n, model=None):
+        """``n`` stalls in front of the building: of the fixture, or as the change of an edit."""
+        def change(plan):
+            site = plan.setdefault("site", {})
+            site["paths"] = [p for p in site.get("paths") or [] if p.get("kind") != "parking"] + [
+                {"id": "pk_%d" % i, "kind": "parking", "name": "موقف %d" % i, "x0": i * 2.5, "y0": -6, "x1": i * 2.5 + 2.5, "y1": -1} for i in range(n)]
+        if model is None:
+            return change
+        plan = copy.deepcopy(model)
+        change(plan)
+        return plan
+
+    def test_a_toilet_of_visitors_or_staff_stands_on_the_list(self):
+        """Counted, and no family of rooms of its own: every written edit of such a project failed before its request."""
+        room = lambda role, n, quote, **more: {"quote": quote, "kind": "rooms", "role": role, "value": n, **more}
+        for words, fact in (("6 مكاتب ودورة مياه للزوار", room("visitor_wc", 1, "دورة مياه للزوار")),
+                            ("6 مكاتب ودورتين مياه للموظفين", room("staff_wc", 2, "دورتين مياه للموظفين")),
+                            ("6 مكاتب ودورة مياه للموظفين في الدور الأرضي", room("staff_wc", 1, "دورة مياه للموظفين", **storey(0, "في الدور الأرضي")))):
+            with self.subTest(words):
+                rid = self.listed(words, room("office", 6, "6 مكاتب"), fact)
+                lines = self.lines(self.ws().get(rid))
+                self.assertEqual(lines[0], "6 مكاتب")
+                self.assertEqual(self.edit(rid, "لون المطبخ أبيض"), (lines, []))
+
+    def test_stalls_of_a_place_follow_the_reply(self):
+        """«8 مواقف في الدور الأرضي» then «خلها 6 مواقف»: the line turns; passed over, he is told, and never two numbers of one thing."""
+        stall = lambda n, quote, **more: {"quote": quote, "kind": "parking", "value": n, **more}
+        down, ground = {"scope": {"quote": "في القبو", "is": "basement"}}, storey(0, "في الدور الأرضي")
+        each = {"scope": {"quote": "لكل شقة", "is": "flat"}}
+        cases = (("8 مواقف في الدور الأرضي", [stall(8, "8 مواقف", **ground)], 8, "خلها 6 مواقف", (1, 6), 6, ["6 مواقف سيارات في الدور الأرضي"]),
+                 ("12 موقف في القبو", [stall(12, "12 موقف", **down)], 12, "خلها 8 مواقف في القبو", (1, 8), 8, ["8 مواقف سيارات في القبو"]),
+                 ("12 موقف في القبو", [stall(12, "12 موقف", **down)], 12, "شيل موقف", (1, ("by", -1)), 11, ["11 موقف سيارة في القبو"]),
+                 ("20 موقف، منها 12 في القبو", [stall(20, "20 موقف"), stall(12, "12 في القبو", **down)], 20, "خل المواقف 25", (1, 25), 25, ["25 موقف سيارة", "12 موقف سيارة في القبو"]),
+                 ("20 موقف، منها 12 في القبو", [stall(20, "20 موقف"), stall(12, "12 في القبو", **down)], 20, "بدون مواقف", (1, 0), 0, ["بلا مواقف سيارات"]),
+                 ("موقفين للضيوف", [stall(2, "موقفين للضيوف", only="للضيوف")], 6, "خل مواقف الضيوف 3", (1, 3), 7, ["3 مواقف سيارات («للضيوف»)"]),
+                 ("موقفين لكل شقة", [stall(2, "موقفين", **each)], 6, "خل لكل شقة 3 مواقف", (1, 3), 9, ["3 مواقف سيارات لكل شقة"]))
+        for words, facts, had, text, (line, asks), drawn, after in cases:
+            with self.subTest(text, words=words):
+                rid = self.listed(words, *facts, building=self.parked(had, self.FLATS))
+                self.assertEqual(self.edit(rid, text, (line, asks, text), change=self.parked(drawn)), (after, []))
+        rid = self.listed("8 مواقف في الدور الأرضي", stall(8, "8 مواقف", **ground), building=self.parked(8, self.FLATS))
+        lines, notes = self.edit(rid, "خلها 6 مواقف", change=self.parked(6))
+        self.assertEqual((lines, len(notes)), (["8 مواقف سيارات في الدور الأرضي"], 1), "the reply passed over it: said, and no second number beside it")
+
+    def test_his_newer_size_takes_the_place_of_the_older_one(self):
+        """«صالة العائلة 5 في 6» then «خل صالة العائلة 3 في 4»: one size of it, and another room's stays."""
+        size = lambda role, w, d, quote, **more: {"quote": quote, "kind": "room_size", "role": role, "w": w, "d": d, **more}
+        for words, fact, text, n in (("صالة العائلة 5 في 6", size("living", 5, 6, "صالة العائلة 5 في 6", only="العائلة"), "خل صالة العائلة 3 في 4", 1),
+                                     ("مجلس الرجال 5 في 7", size("majlis", 5, 7, "مجلس الرجال 5 في 7", only="الرجال"), "خل مجلس الرجال 3 في 4", 1),
+                                     ("مجلس الرجال 5 في 7", size("majlis", 5, 7, "مجلس الرجال 5 في 7", only="الرجال"), "خل مجلس النساء 3 في 4", 2)):
+            with self.subTest(text, words=words):
+                self.edit(self.listed(words, fact), text)
+                found = [str(r.get("label")) + str(r.get("shown")) for r in json.loads(self.after.requirements_json) if "×" in str(r.get("label")) + str(r.get("shown")) and "أرض" not in str(r.get("label"))]
+                self.assertEqual(len(found), n, found)
+
+    def test_a_toilet_of_a_storey_outlives_the_number_of_bathrooms(self):
+        """«4 حمامات، ودورة مياه للضيوف في الدور الأرضي» then «خل الحمامات 5»: the toilet of the ground storey is still asked for."""
+        rid = self.listed("4 حمامات، ودورة مياه للضيوف في الدور الأرضي", {"quote": "4 حمامات", "kind": "rooms", "role": "bathroom", "value": 4},
+                          {"quote": "دورة مياه للضيوف", "kind": "rooms", "role": "wc", "value": 1, **storey(0, "في الدور الأرضي")})
+        was = self.lines(self.ws().get(rid))
+        self.assertEqual(self.edit(rid, "خل الحمامات 5", (1, 5, "خل الحمامات 5")), (["5 حمامات", was[1]], []))
+
     def test_each_number_has_a_thing_of_its_own(self):
         """One sentence, two things and one number: both lines follow, whether the reply cut his words or not."""
         rid = self.listed(self.TWO, self.BEDS, self.BATHS)
