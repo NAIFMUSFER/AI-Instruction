@@ -39,6 +39,16 @@ for(const c of cases){
     else assert.deepEqual([f.generic,f.receiving.count,f.shipping.count],[null,c.receiving,c.shipping]);
   });
 }
+ok('local warehouse: eleven to nineteen in words are not ten, and «12 رصيفا للشحن» is twelve',()=>{
+  for(const [said,generic,receiving,shipping] of [['مستودع خمسة عشر رصيف تحميل',15,null,null],['مستودع أحد عشر رصيف شحن',null,null,11],
+    ['مستودع فيه ثلاثة عشر رصيفًا للاستلام واثنا عشر رصيفا للشحن',null,13,12],['مستودع فيه 15 رصيفًا للاستلام و12 رصيفا للشحن',null,15,12],
+    ['مستودع عشرة أرصفة تحميل',10,null,null],['مكاتب خمسة\nعشرة أرصفة تحميل',10,null,null],['مستودع لحد عشر أرصفة شحن',null,null,10],['مستودع فيه رصيفا تفريغ ورصيفا للشحن',null,2,1],
+    ['مستودع دور واحد عشرة أرصفة تحميل',10,null,null],['مستودع 60×40 رصيفا شحن ورصيفا استلام',null,2,2],['مستودع مساحته 2000 م2 رصيفا للشحن',null,null,1],
+    ['مستودع 60 في 40 رصيفا للشحن ورصيفا للاستلام',null,1,1]]){
+    const f=viewer(said);
+    assert.deepEqual([f.generic,f.receiving.count,f.shipping.count],[generic,receiving,shipping],said);
+  }
+});
 ok('local warehouse: the owner\'s «ورصيفان للاستلام ورصيفان للشحن» is two of each',()=>{
   const f=viewer(owner.brief);
   assert.deepEqual([f.generic,f.receiving.count,f.shipping.count],[null,2,2]);

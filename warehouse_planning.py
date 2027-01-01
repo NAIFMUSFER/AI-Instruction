@@ -19,6 +19,7 @@ import re
 from decimal import ROUND_HALF_UP, Decimal
 
 from acs_api_errors import people
+from acs_brief_check import _TEEN_COUNT, _teen
 from acs_core_align import core_kind
 from acs_geometry_contract import every_word, role_words
 from acs_residential_access import VEHICLE_DOOR_MIN_W, exit_doors, vehicle_door  # noqa: F401 (the width re-exported)
@@ -2945,7 +2946,8 @@ _AR_NUMBERS = {'واحد': 1, 'واحده': 1, 'اثنان': 2, 'اثنين': 2,
 _EN_NUMBERS = {'one': 1, 'two': 2, 'three': 3, 'four': 4, 'five': 5, 'six': 6, 'seven': 7, 'eight': 8,
                'nine': 9, 'ten': 10, 'eleven': 11, 'twelve': 12}
 _AR_WORD = '|'.join(sorted(_AR_NUMBERS, key=len, reverse=True))
-_NUMBER = r'(?P<n>\d{1,3}(?![\d.,])|(?:ال)?(?:%s)(?![\w]))' % _AR_WORD
+_COUNT_WORD = _TEEN_COUNT + '|' + _AR_WORD       # «خمسة عشر رصيفًا» is fifteen, not ten
+_NUMBER = r'(?P<n>\d{1,3}(?![\d.,])|(?:ال)?(?:%s)(?![\w]))' % _COUNT_WORD
 _USE_WORDS = (('receiving', r'استلام|وارد|تفريغ'),
               ('shipping', r'شحن(?:ات)?|صادر|ارسال'),
               ('loading', r'تحميل'))           # read by brief_docks: shipping or no use
@@ -2958,7 +2960,7 @@ _DOCK_NOUN = re.compile(r'(?<![\w.])(?P<pre>[وبف]?)(?P<al>ال|لل)?(?P<noun
 _NOT_WALKWAY = re.compile(r'\s+(?:لل|ال|ل)?مشا')     # «رصيف المشاة» is a pavement, not a dock
 _COUNT_BEFORE = re.compile(r'(?<![\w.])(?P<and>[وب]?)' + _NUMBER + r'\s+(?:من\s+)?$')
 _COUNT_AFTER = re.compile(r'(?:\s+(?:لل|ل|ال)?(?P<muse>%s)(?![\w]))?\s+' % _ANY_USE
-                          + r'(?P<n>(?:ال)?(?:%s)(?![\w])|\d{1,3}(?![\d.,])' % _AR_WORD
+                          + r'(?P<n>%s(?![\w])(?!\s*(?:م(?![\w])|متر))|(?:ال)?(?:%s)(?![\w])|\d{1,3}(?![\d.,])' % (_TEEN_COUNT, _AR_WORD)
                           + r'(?!\s*(?:م(?![\w])|متر|m(?![\w])|%|×|x(?![\w])|\*)))')
 _USE_AFTER = re.compile(r'\s+(?:لل|ل|ال)?' + _USE)
 _INDEFINITE_USE = re.compile(r'\s+(?:لل|ل)?' + _USE)
@@ -2995,7 +2997,7 @@ def _folded(text):
 def _count(word):
     word = word.strip()
     word = word[2:] if word.startswith('ال') and word[2:] in _AR_NUMBERS else word
-    return int(word) if word.isdigit() else _AR_NUMBERS.get(word, _EN_NUMBERS.get(word))
+    return int(word) if word.isdigit() else _AR_NUMBERS.get(word, _EN_NUMBERS.get(word)) or _teen(word[2:] if word.startswith('ال') else word)
 
 
 # ------------------------------------------- the brief's door for trucks ----

@@ -1376,11 +1376,12 @@ class AtLeast(Differences):
     def test_no_wrong_total_of_stalls_is_written(self):
         """Beside «موقفين لكل شقة» a total he did not give, or one under what his flats need, is no line: he is asked."""
         rid = self.listed("موقفين لكل شقة", {"quote": "موقفين لكل شقة", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}}, building=self.parked(6, self.FLATS))
-        for text, drawn in (("أبي خمسة عشر موقف سيارات", 10), ("أبي ثلاثة عشر موقف", 10), ("أبي 3 مواقف", 3)):
+        for text, drawn, total in (("أبي خمسة عشر موقف سيارات", 15, "15 موقف سيارة"), ("أبي ثلاثة عشر موقف", 13, "13 موقف سيارة"), ("أبي 3 مواقف", 3, None),
+                                   ("أبي مئة وعشرة مواقف", 10, None)):
             for told in ([], [(1, "same", text)]):
                 with self.subTest(text, told=told):
                     lines, notes = self.edit(rid, text, *told, change=self.parked(drawn))
-                    self.assertEqual((lines, len(notes)), (["موقفان للسيارات لكل شقة"], 1), notes)
+                    self.assertEqual((lines, len(notes)), (["موقفان للسيارات لكل شقة"] + [total] * bool(total), int(not total)), notes)
 
     def test_one_line_does_not_answer_for_two_numbers(self):
         """«أبي 4 مخازن و4 مواقف سيارات»: the stalls get their line, and the note says a number of his has none."""
