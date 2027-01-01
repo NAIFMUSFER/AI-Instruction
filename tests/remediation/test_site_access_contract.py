@@ -266,7 +266,7 @@ globalThis.document=Object.assign(new EventTarget(),{
   body:{classList:{contains:()=>false}},getElementById:id=>id==='cwPlan'?plan:null,
   createElementNS:(_,tag)=>new Element(tag)
 });
-const {drawSiteFeatures}=await import('./public/app/ui/connected-workspace.mjs');
+const {drawSiteFeatures}=await import('./public/app/ui/site-drawing.mjs');
 let input='';
 for await(const chunk of process.stdin.setEncoding('utf8'))input+=chunk;
 const p=JSON.parse(input);
