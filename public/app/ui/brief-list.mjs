@@ -33,7 +33,12 @@ export const TEXT={
   clashesHeld:'إن بدأت الآن نأخذ بما كتبته في الخانات: ',
   leftHeld:'إن تركته نأخذ بما كتبته في الخانات: ',
   clashesOpen:'إن بدأت الآن يحسمه المصمم ويكتب لك ما أخذ به في افتراضات التصميم.',
+  edit:'أعدّل وصفي',
   change:'غيّر',
+  wrong:'ليس صحيحًا',
+  write:'اكتب الصحيح في وصفك',
+  writeType:'اختر النوع الصحيح فوق وصفك',
+  shut:'أغلق',
   less:'أنقص واحدًا',
   more:'زد واحدًا',
   done:'تم',
@@ -414,7 +419,7 @@ const press=(text,to,key,act,cls='')=>{const b=el('button',text,to,cls);b.type='
 // did (design-start.mjs typedNote). The rest is readingFlow's.
 export function openReading({clashes=[],note='',...asked}){
   const flow=readingFlow(asked,event=>draw(event));
-  let dialog=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
+  let dialog=null,foot=null,sizes=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
   // The line being changed, how it stood when he opened it and before he typed; whether the whole list is shown.
   let open=null,was=null,sure=null,all=false,focused=null;
   const part=id=>dialog.querySelector('#'+id);
@@ -429,15 +434,19 @@ export function openReading({clashes=[],note='',...asked}){
     box=el('section','',null,'cw-reading');live=el('p','',box,'cw-sr');live.setAttribute('role','status');body=el('div','',box);
     text.before(box);dialog.classList.add('cw-reading-dialog');
     dialog.addEventListener('cancel',held);dialog.addEventListener('close',detach,{once:true});part('cwConfirmGenerate').addEventListener('click',unsettled);
+    foot=dialog.querySelector('.cw-actions');sizes=new ResizeObserver(seat);sizes.observe(foot);sizes.observe(dialog);
     ticker=setInterval(()=>{if(clock)clock.textContent=elapsedText(flow.clock());},1000);
     flow.start();
   }
   // Esc, and a phone's back gesture, close the open box first.
   const held=e=>{if(open){e.preventDefault();shut(true);}};
+  // The buttons stay at the foot of the list, and stand at its end where they would take a third of it: a small
+  // screen, a page or letters made larger.
+  const seat=()=>{dialog.classList.toggle('cw-reading-low',foot.offsetHeight*3>dialog.clientHeight);dialog.style.setProperty('--cw-reading-foot',foot.offsetHeight+'px');};
   // Nothing starts while the open box holds a number its line can not: he is brought to it, and told why.
   const unsettled=e=>{if(!open||settle())return;e.preventDefault();const to=body.querySelector('.cw-reading-box');to.querySelector('input').focus({preventScroll:true});to.scrollIntoView({block:'center'});};
   function detach(){
-    part('cwConfirmGenerate').removeEventListener('click',unsettled);flow.stop();clearInterval(ticker);dialog.removeEventListener('cancel',held);dialog.classList.remove('cw-reading-dialog');
+    part('cwConfirmGenerate').removeEventListener('click',unsettled);flow.stop();clearInterval(ticker);sizes.disconnect();dialog.removeEventListener('cancel',held);dialog.classList.remove('cw-reading-dialog','cw-reading-low');dialog.style.removeProperty('--cw-reading-foot');
     part('cwPaidConfirmText').replaceChildren(...before.words);
     for(const [n,t] of before.texts)n.textContent=t;
     for(const [n,h] of before.hidden)n.hidden=h;
@@ -465,7 +474,8 @@ export function openReading({clashes=[],note='',...asked}){
     text.replaceChildren(...(wait?[TEXT.waitingSent,...(link?[' ',link]:[])]:before.words));
     doubts[0].hidden=fail?doubts[1]:true;heldRows[0].hidden=fail?heldRows[1]:true;notDone[0].hidden=wait||notDone[1];
     go[0].hidden=wait;go[0].textContent=fail?TEXT.asWritten:TEXT.start;
-    edit[0].hidden=wait||(edit[1]&&!clashes.length);
+    // The list does not hold all he may want to mend: the way back to his words is always beside it.
+    edit[0].hidden=wait||fail&&edit[1];if(!fail)edit[0].textContent=TEXT.edit;
     part('cwCancelGenerate').textContent=wait?TEXT.stop:TEXT.later;
     dialog.querySelector('[data-key="retry"]')?.remove();
     if(fail){const b=press(TEXT.retry,null,'retry',()=>flow.retry());go[0].after(b);}
@@ -578,20 +588,21 @@ export function openReading({clashes=[],note='',...asked}){
       const to=el('p',TEXT.raised+' ',li,'cw-reading-raised');
       press(TEXT.toQuestion,to,'to '+l.asks,()=>{const q=body.querySelector('#cwReadingQ'+l.asks)?.parentElement;q?.scrollIntoView({block:'center'});q?.querySelector('button')?.focus({preventScroll:true});});
     }
-    const can=l.can;if(!can.drop&&!can.state&&!can.value&&!l.mark)return;
+    const can=l.can,type=!!lead;if(!type&&!can.drop&&!can.state&&!can.value&&!l.mark)return;
     if(l.dropped){named(press(TEXT.undo,line,'undo '+l.key,()=>{focused='change '+l.key;put(l,null);}),TEXT.undo,l);return;}
-    const on=open===l.key,b=press(on?TEXT.done:TEXT.change,line,'change '+l.key,()=>{if(open===l.key){if(settle())shut(true);return;}open=l.key;was=sure=flow.changeAt(l.n);list('same');
+    // What can not be corrected here (the land, a wish, the type) says so, and leads to where it can.
+    const on=open===l.key,here=can.state||!!can.value,verb=here?TEXT.change:TEXT.wrong,shown=!on?verb:can.value?TEXT.done:TEXT.shut,b=press(shown,line,'change '+l.key,()=>{if(open===l.key){if(settle())shut(true);return;}open=l.key;was=sure=flow.changeAt(l.n);list('same');
       const to=body.querySelector('.cw-reading-box');to?.querySelector('[data-key]')?.focus({preventScroll:true});to?.scrollIntoView({block:'nearest'});});
-    named(b,on?TEXT.done:TEXT.change,l);b.setAttribute('aria-expanded',String(on));if(on)b.className='cw-reading-done';
-    if(on)change(l,li);
+    named(b,shown,l);b.setAttribute('aria-expanded',String(on));if(on)b.className='cw-reading-done';
+    if(on)change(l,li,verb,here?'':type?TEXT.writeType:TEXT.write);
   }
   const named=(b,verb,l)=>refresh.push(view=>b.setAttribute('aria-label',verb+': '+(lineIn(view,l.key)||l).text));
 
   // «غيّر», open under its line, and its button says «تم». A press on − or + is taken at once; «تم» or
   // Enter closes it, and Esc puts the number back as it was when he opened it.
   let settle=()=>true;
-  function change(l,li){
-    const to=el('div','',li,'cw-reading-box');to.setAttribute('role','group');named(to,TEXT.change,l);
+  function change(l,li,verb,write){
+    const to=el('div','',li,'cw-reading-box');to.setAttribute('role','group');named(to,verb,l);
     settle=()=>true;
     if(l.can.value){
       const {min,max}=l.can.value,row=el('div','',to,'cw-reading-number');
@@ -616,6 +627,7 @@ export function openReading({clashes=[],note='',...asked}){
       });
     }
     const row=el('div','',to,'cw-reading-choices'),take=what=>{open=null;focused='change '+l.key;put(l,what);};
+    if(write)press(write,row,'write '+l.key,()=>dialog.close('edit'));
     if(l.can.state)press(l.ruledOut?TEXT.want:TEXT.refuse,row,'state '+l.key,()=>take({state:l.ruledOut?'asked':'ruled_out'}));
     if(l.can.drop)press(TEXT.drop,row,'drop '+l.key,()=>{open=null;focused='undo '+l.key;put(l,{drop:true});});
     const back=press(TEXT.undo,row,'back '+l.key,()=>take(null));refresh.push(()=>{back.hidden=!flow.changeAt(l.n);});

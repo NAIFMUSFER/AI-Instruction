@@ -38,7 +38,7 @@ async function fits(page,least=44){
    if(n.matches('li')&&getComputedStyle(n).listStyleType!=='none'&&parseFloat(getComputedStyle(n.parentElement).paddingInlineStart)<16)out.push('the bullet hangs outside: '+n.textContent.slice(0,40));
    if(r.left<box.left-1||r.right>box.right+1)out.push('outside: '+n.textContent.slice(0,40));
    if(n.matches('button,input')&&(r.height<least||r.width<least))out.push('small: '+(n.textContent||n.dataset.key)+' '+Math.round(r.width)+'x'+Math.round(r.height));
-   if(n.matches('button')&&n.scrollWidth>n.clientWidth+1)out.push('cut: '+n.textContent);
+   if(n.matches('button,input')&&n.scrollWidth>n.clientWidth+1)out.push('cut: '+(n.textContent||n.value));
   }
   return out;
  },least);
@@ -264,6 +264,26 @@ async function refusedNumber(K){
  assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading.changes,{6:{value:6}},'a number it can hold goes with the start at once');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
+// What the list itself can not correct (the land, the type of building) has a way to be corrected, and the way back
+// to his words is always there.
+async function wrongLine(K){
+ const {server,context,page}=await reads(K,SMALL),button=key=>page.locator(dialog+' [data-key="'+key+'"]'),opens=()=>page.locator('.cw-reading-box button:visible').allInnerTexts();
+ const back=async()=>{await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.id==='cwBrief');await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته');};
+ await ask(page,HOME);await list(page);
+ assert.deepEqual(await page.locator('#cwPaidConfirm .cw-actions button:visible').allInnerTexts(),['ابدأ التصميم الكامل','أعدّل وصفي','ليس الآن']);
+ assert.equal(await button('change 2').innerText(),'ليس صحيحًا');assert.equal(await button('change 2').getAttribute('aria-label'),'ليس صحيحًا: أرض 20 × 30 م');
+ assert.equal(await button('change 4').innerText(),'غيّر','what can be changed here says so');
+ await press(page,'change 2');assert.deepEqual(await opens(),['اكتب الصحيح في وصفك','لم أقصد هذا']);assert.equal(await button('change 2').innerText(),'أغلق');
+ await fits(page);await K.shot(page,'360-5-wrong-line');
+ await press(page,'drop 2');await says(page,'أزلناه من القائمة: أرض 20 × 30 م.');await press(page,'undo 2');
+ await press(page,'change 2');await press(page,'write 2');await back();
+ await ask(page);await list(page);const type='change نوع المبنى:0';
+ assert.equal(await button(type).getAttribute('aria-label'),'ليس صحيحًا: فيلا');await press(page,type);assert.deepEqual(await opens(),['اختر النوع الصحيح فوق وصفك']);
+ await fits(page);await K.shot(page,'360-6-wrong-type');
+ await press(page,'write نوع المبنى:0');await back();assert.ok(await page.locator('#cwTypeChips [data-type]').first().isVisible());
+ await ask(page);await list(page);await page.locator('#cwEditRequest').click();await back();
+ assert.equal(actions(context).filter(a=>a==='design').length,0);assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
 // He corrects the list, completes his description, loads the page again: what he corrected is in the new list, or named.
 async function carried(K){
  const other=line=>Object.assign(line(5),{quote:'ومطبخ',count:[1,1,6]});      // what he wrote of the kitchens reads otherwise now
@@ -272,7 +292,7 @@ async function carried(K){
  await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');await press(page,'change 6');
  await press(page,'change 5');await press(page,'more 5');await says(page,'3 مطابخ');await press(page,'change 5');
  await press(page,'change 8');await press(page,'state 8');await says(page,'بلا مصعد');await press(page,'answer 7 room');await says(page,'سجّلنا جوابك');
- await page.locator('#cwCancelGenerate').click();await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.');
+ await page.locator('#cwEditRequest').click();await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.');
  const same=async()=>{
   const shown=await lines(page);for(const must of ['5 غرف نوم في الدور الأول','بلا مصعد','حمام لكل غرفة'])assert.ok(shown.includes(must),must+' in '+shown);
   const box=await page.locator('.cw-reading-ask:has([data-key="seen"])').innerText();
@@ -341,6 +361,31 @@ async function boxAsked(K){
  assert.equal(await page.locator('#cwBrief').inputValue(),HOME,'his own words stay in the box, without what ACS wrote after them');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
+// The page at twice its size (half the width of the screen), and a phone with letters twice as large: nothing is cut,
+// nothing scrolls sideways, and the buttons at the foot leave the list its room.
+const twice=page=>page.evaluate(()=>{
+ const all=[...document.querySelectorAll('#cwPaidConfirm, #cwPaidConfirm *')];
+ for(const n of all)n.style.fontSize='';
+ const sizes=all.map(n=>parseFloat(getComputedStyle(n).fontSize));all.forEach((n,i)=>{n.style.fontSize=2*sizes[i]+'px';});
+});
+const room=page=>page.evaluate(()=>{
+ const d=document.querySelector('#cwPaidConfirm'),foot=d.querySelector('.cw-actions').getBoundingClientRect(),box=d.getBoundingClientRect();
+ return Math.round(100*Math.max(0,Math.min(box.bottom,foot.bottom)-Math.max(box.top,foot.top))/box.height);
+});
+async function large(K){
+ for(const [name,size,letters] of [['196',{width:196,height:425,phone:true},false],['letters',PHONE,true],['1280-letters',DESK,true]]){
+  const {server,context,page}=await reads(K,size),see=async key=>{if(letters){await twice(page);await delay(150);}await fits(page);if(key)assert.equal(await clear(page,key),'');};
+  await ask(page,HOME);await list(page);await see();await K.shot(page,name+'-1-list');
+  assert.ok(await room(page)<=33,name+': the foot takes '+await room(page)+' % of the dialog');
+  await press(page,'change 6');await see();await page.locator('.cw-reading-box input').focus();await K.shot(page,name+'-2-number');
+  await page.locator('.cw-reading-box input').fill('70000');await page.locator('#cwConfirmGenerate').click();await see('.cw-reading-wrong');await K.shot(page,name+'-3-refused');
+  await page.keyboard.press('Escape');await press(page,'change 2');await see();await page.locator('.cw-reading-box button').first().focus();await K.shot(page,name+'-4-wrong-line');
+  await press(page,'change 2');await see();
+  for(const id of ['cwConfirmGenerate','cwEditRequest','cwCancelGenerate']){await page.locator('#'+id).scrollIntoViewIfNeeded();assert.ok(await page.locator('#'+id).isVisible(),id);}
+  await K.shot(page,name+'-5-foot');await page.locator('#cwCancelGenerate').click();await K.says(page,'لم يبدأ التصميم.');
+  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+ }
+}
 // The list in the dark colours of a phone at night.
 async function dark(K){
  const {context,page}=await reads(K,{...PHONE,scheme:'dark'});
@@ -355,10 +400,12 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['failed','a reading that fails: another try, or the start as he wrote it',failed],
  ['back','stopped, pressed again, words changed, the page loaded again: nothing is read twice',comingBack],
  ['offline','no connection: said, tried again, and what he changed is kept',offline],
+ ['wrong-line','a line the list can not correct has a way to his words, and so has the whole list',wrongLine],
  ['refused-number','a number the line can not hold starts nothing and is said',refusedNumber],
  ['carried','he completes his description and loads the page again: his corrections stay, or are named',carried],
  ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],
  ['boxes','a box that says otherwise than his words is shown with the list',boxes],
  ['box-asked','the same box as a question: said once, with what becomes of it if he leaves it',boxAsked],
+ ['large','at twice the size, and with letters twice as large, nothing is cut and the foot leaves the list its room',large],
  ['dark','the list in dark colours',dark],
 ]);

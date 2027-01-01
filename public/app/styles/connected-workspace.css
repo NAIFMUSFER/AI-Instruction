@@ -157,8 +157,8 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-reading-lines { margin:0; padding:0; list-style:none; }
 #designWorkspace .cw-reading-lines li { padding:6px 0; border-bottom:1px solid var(--cw-line); overflow-wrap:anywhere; }
 #designWorkspace .cw-reading-lines li:last-child { border-bottom:0; }
-#designWorkspace .cw-reading-line { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-#designWorkspace .cw-reading-line > div { min-width:0; }
+#designWorkspace .cw-reading-line { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 10px; }
+#designWorkspace .cw-reading-line > div { flex:1 1 7.5em; min-width:0; }
 #designWorkspace .cw-reading-line small { display:block; font-size:13px; line-height:1.5; }
 #designWorkspace .cw-reading-line button { flex:none; padding-inline:14px; }
 #designWorkspace .cw-reading-line .cw-reading-done { border-color:var(--cw-accent); color:var(--cw-link); }
@@ -167,9 +167,9 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-reading-dropped .cw-reading-text { font-weight:400; text-decoration:line-through; color:var(--cw-muted); }
 #designWorkspace .cw-reading .cw-reading-raised { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin:6px 0 4px; font-weight:600; }
 #designWorkspace .cw-reading-box { margin:8px 0 4px; padding:10px; border-radius:12px; background:var(--cw-surface-2); }
-#designWorkspace .cw-reading-number { display:flex; gap:8px; margin-bottom:8px; }
+#designWorkspace .cw-reading-number { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:8px; }
 #designWorkspace .cw-reading-number button { width:52px; padding:0; font-size:22px; }
-#designWorkspace .cw-reading-number input { width:72px; min-height:48px; padding:0; text-align:center; font-size:18px; }
+#designWorkspace .cw-reading-number input { width:max(72px,3.4em); min-height:48px; padding:0; text-align:center; font-size:18px; }
 #designWorkspace .cw-reading [aria-disabled=true] { opacity:.45; }
 #designWorkspace .cw-reading .cw-reading-wrong { margin:0 0 8px; color:var(--cw-bad); }
 #designWorkspace .cw-reading-choices { display:flex; flex-wrap:wrap; gap:8px; }
@@ -184,8 +184,21 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 @keyframes cw-reading { from { background-position:150% 0; } to { background-position:0 0; } }
 @media(prefers-reduced-motion:reduce) { #designWorkspace .cw-reading-bar { animation:none; } }
 /* The start and the way back stay in reach under a long list, and never over what has the focus. */
-#designWorkspace .cw-reading-dialog { scroll-padding:16px 0 104px; }
-#designWorkspace .cw-reading-dialog .cw-actions { position:sticky; bottom:-22px; z-index:1; margin:12px -22px -22px; padding:12px 22px 22px; border-top:1px solid var(--cw-line); background:var(--cw-surface); }
+#designWorkspace .cw-reading-dialog { --cw-reading-side:22px; padding-inline:var(--cw-reading-side); scroll-padding:16px 0 calc(var(--cw-reading-foot,82px) + 8px); }
+#designWorkspace .cw-reading-dialog .cw-actions { position:sticky; bottom:-22px; z-index:1; margin:12px calc(-1*var(--cw-reading-side)) -22px; padding:10px var(--cw-reading-side) 14px; border-top:1px solid var(--cw-line); background:var(--cw-surface); }
+#designWorkspace .cw-reading-low { scroll-padding-bottom:16px; }
+#designWorkspace .cw-reading-low .cw-actions { position:static; }
+@media(max-width:480px) {
+ #designWorkspace .cw-reading-dialog .cw-actions button { flex:1 1 auto; }
+ #designWorkspace .cw-reading-dialog #cwConfirmGenerate { flex-basis:100%; }
+}
+/* A page at twice its size on a phone: the room goes to the words. */
+@media(max-width:260px) {
+ #designWorkspace .cw-reading-dialog { --cw-reading-side:12px; width:calc(100vw - 12px); }
+ #designWorkspace .cw-reading-number { gap:4px; }
+ #designWorkspace .cw-reading-number button { width:44px; }
+ #designWorkspace .cw-reading-number input { flex:1 1 44px; width:44px; min-width:44px; }
+}
 #designWorkspace .cw-advanced { margin:18px 0 0; }
 #designWorkspace .cw-advanced summary { font-weight:600; }
 /* Requirements: a card per row on a phone, so selects keep readable widths. */
