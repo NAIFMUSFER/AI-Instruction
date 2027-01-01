@@ -422,7 +422,11 @@ async function building(K){
  await fits(page);await K.shot(page,'393-13-type');
  // Another type: back to the types above his words, and nothing started.
  await press(page,'other 0');
- await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.id==='cwBrief'&&document.querySelector('#cwStatus').textContent.startsWith('لم يبدأ التصميم'),null,{timeout:10000});
+ await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.dataset.type&&document.querySelector('#cwStatus').textContent.startsWith('لم يبدأ التصميم. اختر نوع المبنى'),null,{timeout:10000});
+ await page.waitForFunction(()=>{const top=document.querySelector('#designWorkspace').scrollTop,was=window.acsTop;window.acsTop=top;return top===was;},null,{timeout:10000,polling:200});     // the message moved it
+ const seen=await page.evaluate(()=>{const box=document.querySelector('#cwTypeChips').getBoundingClientRect(),first=document.activeElement.getBoundingClientRect();
+  return {top:box.top,first:first.top,over:document.elementFromPoint(first.left+first.width/2,first.top+first.height/2)===document.activeElement,hidden:document.querySelectorAll('#cwTypeChips [data-type][hidden]').length};});
+ assert.ok(seen.top>=0&&seen.over&&seen.first<400,'the types stand in front of him: '+JSON.stringify(seen));assert.equal(seen.hidden,0,'every type, not the first few');await K.shot(page,'393-14-types');
  await ask(page);await list(page);await press(page,'answer 0 commercial');await says(page,'سجّلنا جوابك: مبنى تجاري.');
  assert.match(await page.locator('.cw-reading-lines').first().innerText(),/^نوع المبنى: مبنى تجاري/);await fits(page);
  // The reading fails for his words as he changed them: what the rule could not read is said, and it asks before the start.
@@ -437,8 +441,8 @@ async function building(K){
 }
 // The list in the dark colours of a phone at night.
 async function dark(K){
- const {context,page}=await reads(K,{...PHONE,scheme:'dark'},{books:{[HOME]:()=>({...home(),type:null})}});
- await ask(page,HOME);await list(page);assert.match(await page.locator(dialog).innerText(),/نوع المبنى: فيلا، كما في وصفك\. يحوّل المصمم/,'the list names no type: the page says what it goes by');
+ const {context,page}=await reads(K,{...PHONE,scheme:'dark'});
+ await ask(page,HOME);await list(page);assert.doesNotMatch(await page.locator(dialog).innerText(),/كما في وصفك/,'the type stands in the list, and is not said twice');
  await press(page,'change 6');await press(page,'answer 7 room');await fits(page);await K.shot(page,'393-12-dark');assert.deepEqual(context.errors,[]);
 }
 

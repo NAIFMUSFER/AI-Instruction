@@ -1595,7 +1595,7 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   const fill=rows=>fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),rows,explain),lines=fill(notDone),doubts=held?.doubts||[];
   fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
   if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+explain(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
-  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;held?.read?.open(dialog,listed=>fill(listed?notDone.filter(i=>!i?.unread):notDone));});
+  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();else if(dialog.returnValue==='type'){step(1,{record:true});typePick.show();}resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;held?.read?.open(dialog,listed=>fill(listed?notDone.filter(i=>!i?.unread):notDone));});
 }
 // «تعديل الطلب»: back to his description, nothing started.
 function editRequest(){step(1,{record:true});$('cwBrief')?.focus();}
@@ -1785,7 +1785,7 @@ async function designFull(){
   if(listed&&!read&&typePick.ask())return;
   const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',read?{...holds,read}:holds,undefined,kind,true);
-  const notStarted=()=>read?status(read.left()):status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
+  const notStarted=()=>read?status(read.left($('cwPaidConfirm').returnValue)):status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
     if(read?.refused){await refusedGeneration(read.refused,'التصميم',' لم يبدأ التصميم.');return;}
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.

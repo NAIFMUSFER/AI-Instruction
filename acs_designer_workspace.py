@@ -563,8 +563,9 @@ def read_start(out, stored, typed):
         raise FR.stale()
     found = FR.settle(stored, sent, chosen_type(out))
     FR.open_type(stored["brief"], found)
-    if FR.type_of(found):
-        out["building_type"] = _type_listed(brief, FR.type_of(found))
+    kind = FR.type_of(found)
+    if kind:                             # a type he chose or answered stands as it is
+        out["building_type"] = kind if chosen_type(out) or found["type"].get("his") else _type_listed(brief, kind)
     closed_types_refused(brief, chosen_type(out))
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
@@ -599,13 +600,11 @@ def read_start(out, stored, typed):
 
 
 def _type_listed(brief, kind):
-    """The type of the list he started from, or his answer on it. «سكني» is every home, and shops under flats are
-    «متعدد الاستخدامات»: where his words name the home itself, its own rules hold."""
+    """The type as it was read. «سكني» is every home: where his words name which home it is, its own rules hold."""
     import acs_programs as P
     import acs_type_scopes as TS
-    named = TS.building_type(None, brief)
-    home = named and P.family(named) == "residential"
-    return named if kind == "residential" and home or kind == "mixed_use" and named == "apartment" else kind
+    named = TS.building_type(None, brief) if kind == "residential" else None
+    return named if named and P.family(named) == "residential" else kind
 
 
 def _values(rows):

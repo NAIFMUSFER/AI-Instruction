@@ -211,6 +211,11 @@
     "(?<!\\w)و?شقه\\s+(?:رقم\\s+)?[0-9a-z](?!\\w)"
   ],
   "homes": {"roles": ["flat", "villa", "chalet", "studio"], "words": ["وحد", "فلل"]},
+  "called": {
+    "pantry": [["مؤن|مونه|تموين|خزين|تخزين", "غرفة مؤن"], ["بوفيه", "بوفيه"], ["تحضيري|تحضير", "مطبخ تحضيري"]],
+    "playground": [["ملعب|ملاعب", "ملعب"], ["مراجيح", "مراجيح"], ["العاب|العب|لعب|يلعب\\w*", "منطقة ألعاب"], ["ساحه", "ساحة"]]
+  },
+  "drawn_as": {"balcony": ["balcony", "veranda", "verandah"], "pantry": ["pantry"], "guard_room": ["guard_room", "guard"]},
   "whole": {"floor": ["lift", "stair", "external_stair", "restaurant", "guard_room", "boundary_wall"],
             "flat": ["restaurant", "guard_room", "boundary_wall"],
             "room": ["lift", "stair", "external_stair", "boundary_wall", "pool", "garden", "parking"]},

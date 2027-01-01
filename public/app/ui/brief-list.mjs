@@ -22,6 +22,7 @@ export const TEXT={
   start:'ابدأ التصميم الكامل',
   later:'ليس الآن',
   notStarted:'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.',
+  toTypes:'لم يبدأ التصميم. اختر نوع المبنى، ثم اضغط «صمّم المشروع بالكامل» من جديد. وصفك وما غيّرته محفوظان.',
   kept:'لم يبدأ التصميم. وصفك كما هو.',
   questionsNote:'يمكنك البدء دون إجابة.',
   leave:'اتركه للمصمم',
@@ -588,7 +589,7 @@ export function openReading({clashes=[],note='',kind='',...asked}){
         refresh.push(view=>{const x=now(view);b.textContent=x.choices.find(k=>k.code===c.code)?.text||c.text;b.setAttribute('aria-pressed',String(x.answer===c.code));});
       }
       // A type that is none of these is among the chips above his words.
-      if(q.why==='type_unknown')press(TEXT.otherType,row,'other '+q.n,()=>dialog.close('edit'));
+      if(q.why==='type_unknown')press(TEXT.otherType,row,'other '+q.n,()=>dialog.close('type'));
       // Nothing to press answers it: his own words do.
       if(!q.choices.length)press(TEXT.complete,row,'complete '+q.n,()=>dialog.close('edit'));
       const leave=press(TEXT.leave,row,'leave '+q.n,()=>{last={question:q.n};flow.leave(q.n);},'cw-reading-leave');
@@ -647,7 +648,7 @@ export function openReading({clashes=[],note='',kind='',...asked}){
       });
     }
     const row=el('div','',to,'cw-reading-choices'),take=what=>{open=null;focused='change '+l.key;put(l,what);};
-    if(write)press(write,row,'write '+l.key,()=>dialog.close('edit'));
+    if(write)press(write,row,'write '+l.key,()=>dialog.close(write===TEXT.writeType?'type':'edit'));
     if(l.can.state)press(l.ruledOut?TEXT.want:TEXT.refuse,row,'state '+l.key,()=>take({state:l.ruledOut?'asked':'ruled_out'}));
     if(l.can.drop)press(TEXT.drop,row,'drop '+l.key,()=>{open=null;focused='undo '+l.key;put(l,{drop:true});});
     const back=press(TEXT.undo,row,'back '+l.key,()=>take(null));refresh.push(()=>{back.hidden=!flow.changeAt(l.n);});
@@ -664,7 +665,7 @@ export function openReading({clashes=[],note='',kind='',...asked}){
     clashes:()=>openClashes(clashes,flow.view().questions).map(c=>c.said),     // sent as he saw them
     stale:e=>flow.stale(e),
     // What the page says when he closed it without starting.
-    left:()=>flow.phase==='waiting'?TEXT.stopped:flow.phase==='failed'?TEXT.kept:TEXT.notStarted,
+    left:how=>how==='type'?TEXT.toTypes:flow.phase==='waiting'?TEXT.stopped:flow.phase==='failed'?TEXT.kept:TEXT.notStarted,
     get refused(){return flow.refused;},
   };
 }

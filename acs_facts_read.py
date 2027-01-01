@@ -317,7 +317,17 @@ def closed_type(text, reading):
     with the list, before he corrects forty lines of a building that no start would take."""
     import acs_type_scopes as TS
     found = type_of(reading) and TS.closed_request(text, type_of(reading), read=reading["type"]["quote"])
-    return found["message"] if found else None
+    if found:
+        return found["message"]
+    # «معرض تحت وفوقه عيادات ومختبر»: an open type, and a plan of it that would be refused once it is drawn and paid for.
+    rooms = [(x["quote"], FACTS.ROLES.get(x["fact"]["role"], {}).get("ar", "") + " " + str(x["fact"].get("name") or ""),
+              x["fact"].get("value") or 1 + bool(_CLINICS.search(x["quote"])))
+             for x in reading["lines"] if x["state"] in ("read", "ask") and x["fact"]["kind"] == "rooms" and x["fact"].get("role") and not FACTS.refused(x["fact"])]
+    words = TS.listed_clinics(rooms, type_of(reading))
+    return TS.rooms_message(words) if words else None
+
+
+_CLINICS = re.compile(r"عيادات|عيادتين|عيادتان|غرف\s+(?:ال)?كشف|غرفت(?:ين|ان|ي)\s+(?:ال)?كشف")
 
 
 def open_type(text, reading):

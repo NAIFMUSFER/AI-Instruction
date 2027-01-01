@@ -497,6 +497,8 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwBriefForm > label[for=cwBrief]{margin-top:4px}
 #designWorkspace #cwBrief{display:block;min-height:106px;height:7.3em;line-height:1.65}
 #designWorkspace #cwBriefStarters{border-top:1px solid var(--cw-line);scroll-margin-block:14px}
+/* Room above them: the message that follows may move the page up by the height of a control at its foot (notify). */
+#designWorkspace #cwTypeChips{scroll-margin-block:136px 14px}
 #designWorkspace #cwBriefStarters legend{padding-inline-end:12px}
 #designWorkspace #cwBriefVoiceRow{margin-top:8px}
 #designWorkspace #cwBriefVoiceRow .acs-voice-button{padding-block:4px}

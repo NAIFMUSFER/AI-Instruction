@@ -119,8 +119,8 @@ class ShortExamples(unittest.TestCase):
 
     def test_only_a_part_is_told(self):
         text = "ما نبي مسبح مشترك"
-        self.case(text, [fact("element", text, role="pool", state="ruled_out", only="مشترك")], ["بلا مسبح («مشترك»)"],
-                  [{"metric": "stated_told", "expected": 1, "label": "بلا مسبح («مشترك»)", "shown": "", "key": None}])
+        self.case(text, [fact("element", text, role="pool", state="ruled_out", only="مشترك")], ["بلا مسبح مشترك"],
+                  [{"metric": "stated_told", "expected": 1, "label": "بلا مسبح مشترك", "shown": "", "key": None}])
 
     def test_if_possible(self):
         self.case("مصعد إن أمكن", [fact("element", "مصعد إن أمكن", role="lift", when="optional")], ["مصعد (اختياري — إن أمكن)"],
@@ -727,9 +727,9 @@ class RightReadings(unittest.TestCase):
 
     def test_what_he_refuses_of_one_kind_forbids_no_other(self):
         self.assertEqual(self.told("ابي فيلا، بدون مواقف داخليه", fact("element", "بدون مواقف داخليه", role="parking", state="ruled_out", only="داخليه")),
-                         ["بلا مواقف سيارات («داخليه»)"])
+                         ["بلا مواقف داخليه"])
         self.assertEqual(self.told("كل شاليه فيه جلسة. مابي مسبح مشترك", fact("element", "مابي مسبح مشترك", role="pool", state="ruled_out", only="مشترك")),
-                         ["بلا مسبح («مشترك»)"])
+                         ["بلا مسبح مشترك"])
         text = "ابي البيت على الشارع مباشره بدون ارتداد امامي، ومن الجوانب متر ونص"
         rows = self.rows(text, fact("setback", "بدون ارتداد امامي", side="front", state="ruled_out"), fact("setback", "ومن الجوانب متر ونص", side="sides", value=1.5))
         self.assertEqual([(r["metric"], r["expected"], r["label"]) for r in rows],
