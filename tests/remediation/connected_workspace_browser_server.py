@@ -11,6 +11,7 @@ A saved design's deliverables are copied into a SQLite stand-in for the
 acs-design-files bucket (audit DB-02), shown on /test-design-objects.
 """
 import argparse
+import asyncio
 import copy
 from datetime import datetime, timedelta, timezone
 import json
@@ -38,6 +39,7 @@ import acs_plan_sources as SOURCES
 import acs_ready_examples as READY
 import acs_plan_session as SESSION
 import acs_generation_job as JOBS
+from acs_plan_review import PlanError
 from acs_plan_store import SQLitePlanStore
 from acs_plan_store_port import SQLitePlanStoreAdapter
 from test_connected_workspace import PROJECT, ACTOR, model, approvable
@@ -642,7 +644,19 @@ def application(database,designer=False,cafe=False):
     G._request=gateway
     JOBS.default_runner=lambda:FixtureRunner(counts)
     stand_in=install_designer() if designer else None
+    # The next paid start: seconds it takes to be admitted, and the server's words where it is refused then.
+    admission={'seconds':0,'refuse':None,'code':'STORE_UNAVAILABLE'}
+    def slowly(start):
+        async def held(self,*args,**kwargs):
+            seconds,refuse,code=admission['seconds'],admission['refuse'],admission['code'];admission.update(seconds=0,refuse=None,code='STORE_UNAVAILABLE')
+            await asyncio.sleep(seconds)
+            if refuse:raise PlanError(code,refuse)
+            return await start(self,*args,**kwargs)
+        return held
+    for name in ('_start','_start_design'):setattr(H.WorkspaceMiddleware,name,slowly(getattr(H.WorkspaceMiddleware,name)))
     app=FastAPI()
+    @app.post('/test-admission')
+    def next_admission(command:dict):admission.update(command);return admission
     if stand_in is not None:
         @app.get('/test-designer')
         def designer_sessions():return stand_in.summary()
