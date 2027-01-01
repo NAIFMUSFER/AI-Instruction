@@ -836,6 +836,26 @@ class LeftOpen(Differences):
         facts = {"quote": "دورين", "kind": "unclear", "about": "storeys"}
         self.assertEqual(self.shown(start(stored=kept("فيلا " + words, dict(REPLY, facts=[facts])))), [])
 
+    def test_one_or_two_storeys_is_two_at_the_most(self):
+        """«اللي تشوفونه» leaves the choice to us, inside what he said; three storeys are not inside it."""
+        for words, more in (("دور أو دورين", {"kind": "unclear", "about": "storeys"}), ("دور أو دورين، اللي تشوفونه", {"kind": "storeys", "when": "you_choose"})):
+            for building, shown in ((VILLA, []), (AtLeast.FLATS, [("دوران على الأكثر (الأرضي والأول)", "3 أدوار", "asked")])):
+                with self.subTest(words, storeys=len(building["floors"])):
+                    self.setUp()
+                    self.assertEqual(self.shown(start(stored=kept("مبنى " + words, dict(REPLY, building_type=None, type_quote="", facts=[dict(quote=words, **more)]))), building), shown)
+        for words, most in (("ثلاثة أدوار أو أربعة", 4), ("دور أو دورين فيها 4 غرف", 2)):
+            with self.subTest(words):
+                stored = kept(words, dict(REPLY, building_type=None, type_quote="", facts=[{"quote": words, "kind": "unclear", "about": "storeys"}]))
+                line, = FACTS.start_rows(words, words, settle(stored))
+                self.assertEqual((line["metric"], line["expected"]), (BC.LEVEL_MAX_METRIC, most))
+
+    def test_what_is_ours_to_choose_keeps_to_its_limit(self):
+        shops = {"quote": "محلين على الأقل والباقي عليكم", "kind": "rooms", "role": "shop", "value": 2, "when": "you_choose"}
+        (said, _, how), = self.shown(start(stored=read(shops["quote"], dict(shops, bound="min"))))
+        self.assertEqual((said, how), ("محلان على الأقل", "asked"))
+        self.setUp()
+        self.assertEqual(self.shown(start(stored=read("محلين أو اللي تشوفونه", dict(shops, quote="محلين أو اللي تشوفونه")))), [], "no limit, nothing to ask")
+
     def test_wanted_or_refused_is_asked_whatever_the_plan_does(self):
         """The reading says that he wants it, his words beside it say no. He is never left without a word."""
         for role, kind, words, said in (("pool", "element", "ومسبح ما نبيه", "مسبح"), ("dining", "rooms", "وغرفة طعام ما نبيها", "بلا غرفة طعام")):
@@ -1055,6 +1075,7 @@ class WorthAsking(Differences):
                             ("محتارين بين مكتب وغرفة ضيوف", [{"quote": "محتارين بين مكتب وغرفة ضيوف", "kind": "unclear", "about": "rooms"}]),
                             ("الدور الثاني: لا يوجد", [{"quote": "الدور الثاني: لا يوجد", "kind": "unclear", "about": "storeys"}]),
                             ("والدور الثاني بعد سنة", [{"quote": "والدور الثاني بعد سنة", "kind": "unclear", "about": "storeys", "when": "later"}]),
+                            ("دور أو دورين", [{"quote": "دور أو دورين", "kind": "unclear", "about": "storeys"}]),
                             ("يعلوه سكن للحارس", [{"quote": "يعلوه سكن للحارس", "kind": "storeys", "above": 1, "bound": "min"}]),
                             ("كل دور شقة مساحتها 200 متر ومجلس", [dict(quote="ومجلس", kind="rooms", role="majlis", **floor)]),
                             ("ديوانيتين ولكل منهما مغاسل", [{"quote": "ولكل منهما مغاسل", "kind": "rooms", "role": "bathroom"}]),

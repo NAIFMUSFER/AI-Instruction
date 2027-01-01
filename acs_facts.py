@@ -1620,12 +1620,15 @@ def _says_no_more(text, line, quote):
         or line["text"] == KINDS[fact["kind"]]["ar"] or line["text"].endswith(": «%s»" % _cut(line["quote"])) or plain(line["text"]) == plain(quote)
 
 
+_EITHER = re.compile(r"(?<!\w)(?:او|or)(?!\w)")
+
+
 def _meanings(fact):
     """{code: (name, fact)} of what words that are not clear can mean: of a land or a building, which area; of a height,
     from where; of storeys, with the ground one or above it. Only where they hold one number and no more."""
     low = said(fact["quote"]).low
     found, out = numbers(low), {}
-    if "when" in fact or len(found) != 1 or len(found[0][2]) != 1:
+    if "when" in fact or len(found) != 1 or len(found[0][2]) != 1 or _EITHER.search(low):
         return out
     n = int(found[0][2][0]) if found[0][2][0] == int(found[0][2][0]) else found[0][2][0]
     for code in SPEC["meanings"].get(fact.get("about"), ()):
@@ -2552,7 +2555,8 @@ def start_rows(text, brief, reading):
         if told and told["expected"] not in drawn_not:
             drawn_not.add(told["expected"])
             found.append(({"id": "read-%d%s" % (x["n"], "" if wish else BESIDE), "source": "requested", "confirmed": True, **told}, x))
-    found += [pair for x in [*reading["lines"], *reading["left"]] if x["state"] == "ask" and x["at"] for pair in _left_open(text, brief, x, read)]
+    found += [pair for x in [*reading["lines"], *reading["left"]] if x["at"] and (x["state"] == "ask" or x["fact"].get("when") == "you_choose")
+              for pair in _left_open(text, brief, x, read)]
     out = []
     for row, line in found:
         if line is None:                                   # the row that says there is none
@@ -2575,12 +2579,19 @@ def _left_open(text, brief, line, read):
     fact, why = line["fact"], line["why"]
     if line.get("unsaid"):
         return []
+    ours = fact.get("when") == "you_choose"
     if "shape" in why or "G1" in why:
         fact = {"kind": "unclear", "quote": fact["quote"]}
-    elif fact["kind"] == "unclear" and "when" not in fact:
-        totals = _storeys_said(said(fact["quote"]).low)[1]
-        if len(totals) == 1:                               # «أربعة أدوار» is a number all the same; «أربعة أدوار متكررة والأرضي مواقف» is four at the least
-            fact = {"kind": "storeys", "total": int(*totals), "quote": fact["quote"], **({} if fact.get("about") == "storeys" else {"bound": "min"})}
+    elif ours and "bound" in fact:                         # a choice he left to us keeps to the limit he gave
+        fact = {k: v for k, v in fact.items() if k != "when"}
+    elif ours or fact["kind"] == "unclear" and "when" not in fact:
+        got, totals = _storeys_said(said(fact["quote"]).low)
+        either = bool(totals) and bool(_EITHER.search(said(fact["quote"]).low))
+        if either or len(totals) == 1 and not ours:        # «دور أو دورين» is two at the most; «أربعة أدوار» is a number all the same
+            most, bound = int(max(totals)), {"bound": "max"} if either else {} if fact.get("about") == "storeys" else {"bound": "min"}
+            fact = {"kind": "storeys", "total": most + (either and most + 1 in got), "quote": fact["quote"], **bound}      # «أربعة أدوار متكررة والأرضي مواقف» is four at the least
+        elif ours:
+            return []
     elif "G5" in why:                                      # «وبكل دور شقتان»: in the place his words name
         fact = {**fact, "scope": _places_in_doubt(text, fact, _levels_known(read))[0]}
     both = [(fact, "")]
