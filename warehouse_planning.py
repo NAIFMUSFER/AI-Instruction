@@ -2960,7 +2960,7 @@ _DOCK_NOUN = re.compile(r'(?<![\w.])(?P<pre>[وبف]?)(?P<al>ال|لل)?(?P<noun
 _NOT_WALKWAY = re.compile(r'\s+(?:لل|ال|ل)?مشا')     # «رصيف المشاة» is a pavement, not a dock
 _COUNT_BEFORE = re.compile(r'(?<![\w.])(?P<and>[وب]?)' + _NUMBER + r'\s+(?:من\s+)?$')
 _COUNT_AFTER = re.compile(r'(?:\s+(?:لل|ل|ال)?(?P<muse>%s)(?![\w]))?\s+' % _ANY_USE
-                          + r'(?P<n>(?:ال)?(?:%s)(?![\w])|\d{1,3}(?![\d.,])' % _COUNT_WORD
+                          + r'(?P<n>%s(?![\w])(?!\s*(?:م(?![\w])|متر))|(?:ال)?(?:%s)(?![\w])|\d{1,3}(?![\d.,])' % (_TEEN_COUNT, _AR_WORD)
                           + r'(?!\s*(?:م(?![\w])|متر|m(?![\w])|%|×|x(?![\w])|\*)))')
 _USE_AFTER = re.compile(r'\s+(?:لل|ل|ال)?' + _USE)
 _INDEFINITE_USE = re.compile(r'\s+(?:لل|ل)?' + _USE)

@@ -178,8 +178,13 @@ class StatedCounts(unittest.TestCase):
         "مستشفى 170 سريرًا و5 غرف عمليات": [("bed", 170, "170 سريرًا"), ("operating_room", 5, "و5 غرف عمليات")],
         "مبنى إداري 14 مكتبًا وغرفتا اجتماعات": [("office", 14, "14 مكتبًا"), ("meeting_room", 2, "وغرفتا اجتماعات")],
         "مول 218 محلًا": [("shop", 218, "218 محلًا")],
-        "خمسة عشر فصلا": [("classroom", 15, "خمسة عشر فصلا")],
-        # Not a count: a library's books.
+        # Not counts: a compound number this reader does not add up, a library's books. Such a number is
+        # often a share, and the total beside it stays.
+        "خمسة عشر فصلا": [],
+        "مبنى إداري فيه اثنا عشر مكتبا": [],
+        "فندق 75 غرفة فندقية، في كل دور خمسة عشر غرفة فندقية": [("hotel_room", 75, "75 غرفة فندقية")],
+        "مجمع تجاري 30 محل، في كل دور اثنا عشر محل": [("shop", 30, "30 محل")],
+        "مدرسة ثلاثة أدوار وفي كل دور خمسة عشر فصلا": [],
         "مكتبة فيها 3 مكتبات": [],
     }
 
@@ -340,6 +345,10 @@ class ReadingSlips(unittest.TestCase):
             for n, all_said in words.items():
                 for word in all_said:
                     got = rows(said % word, metric)
+                    if metric == "stated_room_count" and " " not in word:
+                        # «خمسطعش» was never read of rooms: of each storey it would stand as the building's total.
+                        self.assertEqual(got, [], said % word)
+                        continue
                     self.assertEqual([r["expected"] for r in got], [n], said % word)
                     self.assertIn(word, got[0]["evidence"])
 
@@ -351,6 +360,9 @@ class ReadingSlips(unittest.TestCase):
                                     ("فيلا دور واحد عشر غرف نوم", "stated_room_count", [10]), ("مستودع دور واحد عشرة أرصفة تحميل", "stated_dock_count", [10]),
                                     ("عمارة على شارع خمسة عشر محلات تحت وشقق فوق", "stated_room_count", []),
                                     ("بيت على شارع خمسة عشر دور واحد وفيه مجلس", "level_count", [1]), ("ثمن عشرة مواقف سيارات", "stated_parking_count", [10]),
+                                    ("سكن عمال 45 غرفة نوم، في كل دور خمسطعش غرفة نوم", "stated_room_count", [45]),
+                                    ("سكن عمال ثلاثة أدوار في كل دور خمسطعش غرفة نوم", "stated_room_count", []),
+                                    ("مستودع أرصفة شحن اثنا عشر متر من الشارع", "stated_dock_count", []), ("مستودع أرصفة الشحن اثنا عشر", "stated_dock_count", [12]),
                                     ("ملحق فيه دورة مية وموقفين سيارات", "stated_parking_count", [2])):
             self.assertEqual([r["expected"] for r in rows(brief, metric)], want, brief)
         for brief, sides in (("مجلسين كل واحد عشرة في ستة", [10, 6]), ("غرفتين نوم كل واحد عشرة في خمسة", [10, 5])):
