@@ -7744,7 +7744,8 @@ def _gives_way(row, newer, rows, low):
     part = now.get("part") is True
     if part == (about.get("part") is True) or not part and (newer.get("metric") == ABSENT_METRIC or newer.get("expected") == 0):
         return True
-    if part or about["metric"] not in _FOLLOWED or about["metric"] in ("stated_room_count", "stated_units_per_level") or _counted_in_places(row):
+    if part or about["metric"] not in _FOLLOWED or about["metric"] in ("stated_room_count", "stated_units_per_level") or (
+            _counted_in_places(row) and not (row.get("least") or {}).get("everywhere")):      # «بدون مواقف», and no storey named
         return False
     if _for_whom(row):
         return _names_part(row, low)
@@ -7795,11 +7796,27 @@ def _stalls_by_place(counted):
     return out
 
 
+def _names_place(row, text):
+    """Does he name the storey or basement of ``row`` in ``text``?"""
+    from acs_storey_names import BASEMENT_ASKED, _plain
+    if (row.get("about") or {}).get("scope") == "basement":
+        return bool(BASEMENT_ASKED.search(_plain(text)))
+    place = _flat(row.get("label")).rpartition(" في ")[2].split()
+    return bool(place) and bool(re.search(r"(?<!\w)" + re.escape(place[-1]) + r"(?!\w)", _flat(text)))
+
+
+def _none_there(row, places):
+    """The plan draws every stall somewhere else: none in the basement, or none outside it for a line of the ground floor."""
+    from acs_storey_names import BASEMENT_ASKED, _plain
+    about, below = row.get("about") or {}, {bool(BASEMENT_ASKED.search(_plain(" ".join(place)))) for place, n in places.items() if n}
+    return about.get("scope") == "basement" and True not in below or about.get("level") == 0 and False not in below
+
+
 _STALLS_ALONE = re.compile(r"(?:(?:موقف|مواقف)(?!\w)\s*)?(?:(?:لل)?سيار(?:ات|ه)(?!\w))?\W*")
 _THEM = re.compile(r"(?<!\w)[وف]?(?:خل|اجعل)\w*ها(?!\w)")
 
 
-def _of_the_whole(row, want, said):
+def _of_the_whole(row, want, said, model):
     """«أبي 12 موقف سيارات» beside «موقف لكل شقة»، «موقفان للضيوف» or «بلا مواقف في القبو»: is his edit the number of all stalls and
     nothing else? Of any other sentence («أضف 4 مواقف للزوار»، «أبي 4 مواقف في القبو») he is asked for the number alone."""
     if want is row or want["metric"] != "stated_parking_count":
@@ -7807,8 +7824,14 @@ def _of_the_whole(row, want, said):
     if want.get("expected") and not (_for_whom(row) or (row.get("about") or {}).get("scope") == "flat"):
         return False
     low, stands = _numbers_at(_flat(said))
-    asks = _CHAT_WANT.match(low)
-    return (len(stands) == 1 and bool(asks) and asks.end() == stands[0][0] and bool(_STALLS_ALONE.fullmatch(low, stands[0][1]))
+    asks, total = _CHAT_WANT.match(low), [r.get("expected") for r in request_rows(said) if r.get("metric") == "stated_parking_count"]
+    try:
+        homes = len(_places(model, row["about"]) or ()) if row["about"].get("scope") == "flat" else 1
+    except (KeyError, TypeError, ValueError, IndexError):
+        homes = 1
+    return (len(stands) == len(total) == 1 and total[0] in stands[0][2]      # the line he would get has his number: «خمسة عشر» is no 10
+            and total[0] >= want.get("expected", 0) * homes                  # «أبي 3 مواقف» beside «موقفان لكل شقة» of 3 flats: 3 for each?
+            and bool(asks) and asks.end() == stands[0][0] and bool(_STALLS_ALONE.fullmatch(low, stands[0][1]))
             and bool(_COUNT_SUBJECT["stated_parking_count"].search(low)) and not _ADD_REMOVE.search(low) and not _THEM.search(low))
 
 
@@ -8100,15 +8123,15 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
         if asked is None:                                  # the reply passes over a thing he puts a number to, or answers for no line at all
             if not _numbers_it(name, rest, told is not None) - ({old} if row.get("taken") is None else set()):      # «المجلسين على الشارع»: as many as they are
                 continue
-            if told is not None and _of_the_whole(row, want, said):
+            if told is not None and _of_the_whole(row, want, said, candidate):
                 left = row
                 continue
             asked = False
         elif asked == "same" and kind == "stall" and want is not row:
-            if _of_the_whole(row, want, said):             # «أبي 12 موقف سيارات»: this line stays, and his total is one of its own
+            if _of_the_whole(row, want, said, candidate):  # «أبي 12 موقف سيارات»: this line stays, and his total is one of its own
                 continue
             others = {abs(one[1]) for one, (*_, thing, _) in zip(asks, counts) if thing == kind and isinstance(one, tuple)}
-            some_of_it = any(one["line"] == number and one.get("to") == "part" for one in given)
+            some_of_it = bool(old) and any(one["line"] == number and one.get("to") == "part" for one in given)
             if not some_of_it and (_numbers_it(name, _flat(said), True) & _numbers_it(name, _flat(said), False)) - others - {old}:      # «أبي 4 مواقف في القبو» beside «8 في الدور الأرضي»
                 asked = False
         spoken.append((row, want, asked is not False))
@@ -8159,8 +8182,8 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
             done = some or not n and not alone or bool(have) and (set(have) == {n} or bound and (n >= old and min(have) >= n or bool(steps) and set(steps) == {n - old}))
             if not his and done and (some or not alone):   # a part the plan does not mark: fewer of the kind, or his word of none
                 done = min(steps, default=0) <= (n - old if not n else -1) or bool(_NONE_LEFT.search(_flat(said)))
-            if not n and drawn and sum(drawn[1].values()) and not moved(-1):      # «بدون مواقف في القبو»، and every place has as many as before
-                done = False
+            if not n and drawn and sum(drawn[1].values()) and not moved(-1) and not (_names_place(row, said) and _none_there(row, drawn[1])):
+                done = False                               # «بدون مواقف في القبو»، and every place has as many as before
         if n < 0:
             notes.append((_EDIT_NUMBER_UNCLEAR, mine, row))
             continue
@@ -8188,13 +8211,14 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
         if _of_masters(row) is True:
             more[_same_place(want)] += n - old
         new.update({"expected": n, "shown": counted(n, kind) if keeps_min and BOUND_SHOWN["min"] not in text else str(n) + BOUND_SHOWN["min"] * bool(keeps_min), **keeps_min} if want is row else
-                   {"least": {**{k: v for k, v in want.items() if k not in ("bound", "beside")}, "expected": held, **keeps_min, **({"bound": "min"} if beside else {})}, "label": now, "shown": NOW_ASKED})
+                   {"least": {**{k: v for k, v in want.items() if k not in ("bound", "beside", "everywhere")}, "expected": held, **keeps_min, **({"bound": "min"} if beside else {})}, "label": now, "shown": NOW_ASKED})
         if row.get("metric") == want["metric"]:
             new["expected"] = n
         if not alone and not n:                            # «بلا غرف نوم رئيسية»: the plan's other bedrooms say nothing of it
             new = {**{k: v for k, v in new.items() if k not in ("least", "family")}, "metric": "stated_capacity", "expected": 1, "told": True, "label": now, "shown": FACTS.UNTOLD}
             if kind == "stall":                            # «رجع المواقف 6» turns it again
-                new["least"] = {"metric": want["metric"], "expected": 0, "bound": "min", **{k: want[k] for k in ("scope", "level") if k in want}}
+                new["least"] = {"metric": want["metric"], "expected": 0, "bound": "min", **{k: want[k] for k in ("scope", "level") if k in want},
+                                **({"everywhere": True} if about.get("level") is not None and not _names_place(row, said) else {})}
         rows[at] = new
         spoken[-1] = (new, want, True)
         changes.append(("العدد", "«%s»" % mine, "«%s»" % now))
@@ -8370,7 +8394,7 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     # «خل الحمامات 3», and the reply passes over «حمامان في كل شقة»: no line of the whole building beside it, he is asked.
     placed = {(want["metric"], want.get("family")): (row, _shown_line(row, *words)) for (_, row, want, *_), words in zip(*_listed(rows, brief))
               if (_same_place(want) != (None, None) or want is not row and want["metric"] == "stated_parking_count" and not _for_whom(row))
-              and id(row) not in done and not (told is not None and _of_the_whole(row, want, said))}
+              and id(row) not in done and not (told is not None and _of_the_whole(row, want, said, candidate))}
     would = list(rows)
     if placed:
         _new_chat_rows(would, asked, read, said, brief)
@@ -8379,8 +8403,11 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     asked = [r for r in asked if (r.get("metric"), r.get("family")) not in passed]
     had = len(rows)
     brief = _new_chat_rows(rows, asked, read, said, brief)
-    new = {(r["metric"] == "stated_parking_count", r.get("expected")) for r in rows[had:] if r.get("metric") in _CHAT_COUNTS}      # a number of none of his lines may have one of its own now
-    takes_all = bool(new) and {one.get("to") for one in told or ()} <= {n for _, n in new} | {"same", "part"}
+    # A number of none of his lines may have one of its own now: «أبي 4 حمامات و3 أرصفة»; «4 مخازن و4 مواقف» are two numbers, and one line.
+    new = [(r["metric"] == "stated_parking_count", r.get("expected")) for r in rows[had:] if r.get("metric") in _CHAT_COUNTS]
+    given = [one for one in told or () if one.get("to") not in ("same", "part")]
+    takes_all = (bool(new) and not Counter(one.get("to") for one in given if not one.get("line")) - Counter(n for _, n in new)
+                 and len(_numbers_at(_flat(said))[1]) <= len(new) + sum(bool(one.get("line")) for one in given))
     notes = [one for one in notes if one[0] != _EDIT_NUMBER_OF_NONE or not (takes_all if one[2] is None else any(stalls for stalls, _ in new))]
     # A line of his list that was only told gives way to his newer word of the same thing.
     newer, every = [r for r in rows if isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE and r.get("told") is not True], list(rows)
