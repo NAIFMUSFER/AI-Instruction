@@ -226,7 +226,7 @@ LAYERS = {
 # 2026-11-29: the pool was missing from the PDF/SVG/DXF). Kept apart from LAYERS so
 # a sheet without site features keeps its exact bytes: a renderer declares these
 # only when it draws one. ``fill`` is the paper tone, the same as the page's plan
-# (SITE_STYLE in public/app/ui/connected-workspace.mjs); in CAD the layer colour
+# (SITE_STYLE in public/app/ui/site-drawing.mjs); in CAD the layer colour
 # is a light tone so a solid hatch reads like the paper.
 SITE_LAYERS = {
     "A-SITE-PAVE": {"desc": "Site: paths, paving and parking", "aci": 254, "lw": 0.18, "lt": "CONTINUOUS",
