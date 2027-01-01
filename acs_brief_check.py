@@ -6002,6 +6002,9 @@ def _measured(model, row, used, brief):
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
         return "ok", "", None
+    if row.get("told") is True and row.get("open") is True:       # a question he left open, and nothing to compare
+        return "note", "كتبتَ «%s»، ولم يتضح لنا المقصود، ولم يصلنا جوابك قبل التصميم؛ راجعه في المخطط بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
+            _cut_words(row.get("evidence"))), None
     if row.get("told") is True:       # a line of his list that no measure holds yet (acs_facts.start_rows)
         return "note", "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % row.get("label"), None
     if metric == SHAPE_METRIC and shape_drawn_of(row):
@@ -6407,7 +6410,7 @@ def read_by_ai(rows):
     return any(isinstance(r, dict) and READ_MARK in (r.get("source_id"), r.get("read_by")) for r in rows or ())
 
 
-_SERVERS = ("read_by", "told", "unmeasured", "about", "street")     # what only acs_facts.start_rows and read_start write
+_SERVERS = ("read_by", "told", "unmeasured", "about", "street", "open")     # what only acs_facts.start_rows and read_start write
 
 
 def from_a_request(rows):

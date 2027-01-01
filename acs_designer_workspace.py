@@ -568,34 +568,62 @@ def read_start(out, stored, typed):
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
         raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
-    his = {_subject(r) for r in found["was"]} | {_subject(r) for r in FACTS.start_rows(
-        stored["brief"], _said_after(stored["brief"], found), found) if r["source_id"] == FACTS.HIS_ROW}
-    boxes, beside = _his_boxes(brief, boxes, typed, found["touched"], his)
+    his = _values([r for r in FACTS.start_rows(stored["brief"], _said_after(stored["brief"], found), found) if r["source_id"] == FACTS.HIS_ROW])
+    boxes, beside = _his_boxes(brief, boxes, typed, found["touched"], his, _values(found["was"]))
     out["brief"] = brief = _said_after("\n".join([brief, *beside]), found)
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
-    held, sides = {_subject(r) for r in boxes}, {r["metric"] for r in boxes} >= {"site_width_m", "site_depth_m"}
-    read = [r for r in FACTS.start_rows(stored["brief"], brief, found) if r["source_id"] == FACTS.HIS_ROW
-            or not (_subject(r) in held or sides and r["metric"] == "stated_plot_m" or boxes and r["metric"] == BC.NONE_STATED)]
+    held, read, boxed = _values(boxes), [], set()
+    for r in FACTS.start_rows(stored["brief"], brief, found):
+        said = held.get(_subject(r)) if r["source_id"] != FACTS.HIS_ROW and not r.get("told") else None
+        if said:
+            boxed.add(int(r["id"].split("-")[1]))                   # no open point, whatever his words say of it
+        if said and _values([r])[_subject(r)] != said:              # his box holds; his words say otherwise, and he is asked once
+            r["open"] = True
+        elif said or boxes and r["metric"] == BC.NONE_STATED:
+            continue
+        read.append(r)
     out["requirements"] = rows = boxes + read
     _checked_rows(rows, brief)
     refused = _read_fit(rows, found)
     if refused and not BC.was_told(refused[1], shown):
         raise PlanError(*refused)                                    # said once: his yes starts it (written_doubts)
     out["typed_lines"] = [*typed, *(x["text"] for x in found["said"])]
-    out["doubts"] = {"read_by": BC.READ_MARK, "held": [x["text"] for x in found["said"]]
-                     + ["%s: %s" % (r["label"], r["shown"]) for r in boxes if r.get("label") and r.get("shown")],
-                     "said": [q["text"] for q in found["questions"]] + ["«%s»" % x["quote"] for x in found["lines"]
-                                                                        if x["state"] == "ask" and x["n"] not in {q["n"] for q in found["questions"]}]
+    asked = {q["n"]: q["text"] for q in found["questions"]}
+    open_ = [(x["n"], "«%s»" % x["quote"]) for x in found["lines"] if x["state"] == "ask" and x["n"] not in asked]
+    out["doubts"] = {"read_by": BC.READ_MARK, "held": [x["text"] for x in found["said"]] + [_boxed(r) for r in boxes],
+                     "said": [text for n, text in [*asked.items(), *open_] if n not in boxed]
                      + [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)]}
     return out
+
+
+def _values(rows):
+    """{what it is about: its value} of the rows; the two sides of the land, typed or written, are one land."""
+    import acs_brief_check as BC
+    out = {_subject(r): (BC._value_of(r), r.get("bound")) for r in rows}
+    sides = [out.get(_subject({"metric": m}), (None,))[0] for m in ("site_width_m", "site_depth_m")]
+    if None not in sides:
+        out[_subject({"metric": "stated_plot_m"})] = tuple(sorted(sides)), None
+    return out
+
+
+def _boxed(row):
+    """«عدد الأدوار: 3»: a value of his box, as the designer is told it."""
+    from acs_workspace_service import DESIGNED_METRICS
+    if row.get("metric") in STATED_METRICS and not row.get("shown"):
+        return "%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"], "" if row["metric"] == "level_count" else " م")
+    return "%s: %s" % (row["label"], row["shown"]) if row.get("label") and row.get("shown") else row["evidence"]
+
+
+_A_THING = ("stated_room_count", "stated_space_present", "stated_space_absent")
 
 
 def _subject(row):
     """What a row is about: a line of the list and a box that say the same thing of the same place meet in it."""
     import acs_brief_check as BC
     row, told = row.get("about") or row, row.get("told") is True and not row.get("about")
-    what = ("told", row["id"]) if told else ("thing", row["key"]) if row.get("key") else BC._subject(row)
+    thing = row.get("key") or row.get("family") if row.get("metric") in _A_THING and not row.get("master") and "wc" not in row else None
+    what = ("told", row["id"]) if told else ("thing", thing) if thing else BC._subject(row)
     return what, row.get("level"), row.get("scope") if row.get("scope") != "building" else None
 
 
@@ -604,11 +632,15 @@ def _said_after(brief, found):
     return "\n".join([brief, *(x["text"] for x in found["said"])])
 
 
-def _his_boxes(brief, stated, typed, touched, settled):
+def _his_boxes(brief, stated, typed, touched, settled, was):
     """(the rows of what he typed in boxes, the lines of it that ``brief`` does not hold yet). ``typed``: sentences ACS
-    wrote for his boxes, the one thing read here by rule. A value whose line he then changed on the list
-    (``touched``: its place in the brief; ``settled``: _subject of the same thing said elsewhere) is not held any more."""
+    wrote for his boxes, the one thing read here by rule. A value whose line he then changed on the list is not held any
+    more: ``touched``, its place in the brief; ``settled``, _values of what he settled; ``was``, of what his lines said
+    before. Of the land he settled, neither side is held."""
     import acs_brief_check as BC
+    land, sides = _subject({"metric": "stated_plot_m"}), ("site_width_m", "site_depth_m")
+    over = lambda row: _subject(row) in settled or row["metric"] in sides and land in settled \
+        or was.get(_subject(row)) == _values([row])[_subject(row)] or row["metric"] in sides and row["expected"] in was.get(land, ((),))[0]
     held, beside, rows, at = {line.strip() for line in brief.split("\n")}, [], [], {}
     for start, line in _lines_at(brief):
         at.setdefault(line.strip(), start + len(line) - len(line.lstrip()))
@@ -620,7 +652,7 @@ def _his_boxes(brief, stated, typed, touched, settled):
         found = [r for r in BC.extract(line, stated) if r["metric"] != BC.NONE_STATED]
         start = at.get(line)
         if start is None:
-            found = [r for r in found if _subject(r) not in settled]
+            found = [r for r in found if not over(r)]
             if not found:
                 continue
             start = end + 1
@@ -631,7 +663,7 @@ def _his_boxes(brief, stated, typed, touched, settled):
     kept, seen = [], set()
     for row in rows:
         a, b = row["source_span"]["start"], row["source_span"]["end"]
-        if _subject(row) in {*settled, *seen} or any(x < b and a < y for x, y in touched):
+        if over(row) or _subject(row) in seen or any(x < b and a < y for x, y in touched):
             continue
         seen.add(_subject(row))
         kept.append(dict(row, read_by=BC.READ_MARK))
@@ -656,7 +688,7 @@ def _checked_rows(rows, brief):
 def _read_fit(rows, found):
     """fit_refusal over the lines that say a number outright: «حوالي»، «لا يزيد عن» settle no sum, and a storey named
     beside the count («ملحق»، «قبو») is counted by nobody here, so the sum of the rooms is not said at all."""
-    sure = [r for r in rows if r.get("bound") not in ("about", "max") and not (r["metric"] == "level_count" and "bound" in r)]
+    sure = [r for r in rows if not r.get("open") and r.get("bound") not in ("about", "max") and not (r["metric"] == "level_count" and "bound" in r)]
     refused = fit_refusal("", sure)
     more = any(x["state"] == "read" and x["fact"]["kind"] in ("basement", "annex") and x["fact"].get("state") != "ruled_out" for x in found["lines"])
     return None if refused and refused[0] == ROOMS_EXCEED and more else refused
@@ -694,7 +726,6 @@ def accepted_doubts(shown, found, read):
     before)}: the designer takes his prose over a line of the form, except what is held. His yes covers what he was
     shown: a doubt found here that he was not (the free listing did not answer) refuses the
     start in its own words, before any job or paid call."""
-    from acs_workspace_service import DESIGNED_METRICS
     from acs_brief_check import from_words, was_told
     for code, text in found:
         if not was_told(text, shown):
@@ -703,8 +734,7 @@ def accepted_doubts(shown, found, read):
     for row in read:
         lands = told if from_words(row) else held
         if row.get("metric") in STATED_METRICS and not row.get("shown"):
-            lands.append("%s: %g%s" % (DESIGNED_METRICS[row["metric"]], row["expected"],
-                                       "" if row["metric"] == "level_count" else " م"))
+            lands.append(_boxed(row))
         elif row.get("metric") in _PLOT_AND_STOREYS and row.get("label") and row.get("shown"):
             lands.append("%s: %s" % (row["label"], row["shown"]))
         elif row.get("source_id") == "brief:form" and row.get("label") and row.get("shown"):
