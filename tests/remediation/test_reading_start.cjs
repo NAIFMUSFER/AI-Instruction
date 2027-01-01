@@ -150,8 +150,9 @@ async function longList(K){
  assert.ok((await lines(page)).includes('غرفة رقم 17 بنافذة على الحوش'),'a line he touched is not folded away');
  // A question his own words answer: back to them, and nothing he did is lost.
  await press(page,'leave 36');await says(page,'تركت السؤال. يقرؤه المصمم في وصفك ويقرره.');await press(page,'complete 3');
- await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open);
- assert.equal(await page.locator('#cwBrief').inputValue(),LONG);assert.equal(await page.evaluate(()=>document.activeElement.id),'cwBrief');
+ // the browser reports «closed» a moment after the dialog shuts, and the page takes him to his words on that report
+ await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.id==='cwBrief',null,{timeout:10000});
+ assert.equal(await page.locator('#cwBrief').inputValue(),LONG);await K.says(page,'لم يبدأ التصميم',10000);
  assert.match(await K.status(page),/^لم يبدأ التصميم\. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة\.$/);
  await ask(page);await list(page);
  assert.equal(await page.locator('.cw-reading-dropped').count(),1);assert.equal(await page.locator('[data-key="leave 36"]').getAttribute('aria-pressed'),'true');
