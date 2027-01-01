@@ -2503,7 +2503,7 @@ function offerAgain(p){if(!lastFailure)renderLastFailure(p.failure);offerFailure
 // Asked about again, quietly for some minutes and before the next paid start: one request never becomes two.
 async function arrivedAfterAll(){
   const key=jobKey(),lost=await arrivedStart(key,id=>fetchApi({action:'job',job_id:id}),
-    job=>lastFailure?.id===job.id||!!state?.history?.some(v=>v.revision_id===job.revision_id));
+    job=>(lastFailure||progressState?.failure)?.id===job.id||!!state?.history?.some(v=>v.revision_id===job.revision_id));
   return key===jobKey()?lost:null;   // the session or the project may have ended meanwhile
 }
 function askAgain(n){setTimeout(async()=>{

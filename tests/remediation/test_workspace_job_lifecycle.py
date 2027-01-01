@@ -430,17 +430,19 @@ class AStartWhoseAnswerWasLost(HeldWorker):
 
     async def test_a_start_the_page_sends_again_is_not_told_as_refused(self):
         """In the day's line the page sends the same start every 30 seconds, and after a renewed session at once: another
-        tab that asks meanwhile hears that it waits. Nobody sends it again: its reason, and the start is his."""
+        tab that asks meanwhile hears that it waits. Nobody sends it again (he reloaded the page that sent it): he is told how
+        long he waits, then its reason, and the start is his."""
         self.addCleanup(H.STARTS.clear)
         line = H.PlanError("SPEND_DAILY_CAP_REACHED", "أنت رقم 2 في الانتظار لهذا النوع من الطلبات. أعد المحاولة بعد قليل.")
         renew = H.PlanError(H.SESSION_REFRESH_CODE, H.SESSION_REFRESH_MESSAGE)
-        for refusal, words in ((line, "طلبك ينتظر دوره ولم يبدأ بعد"), (renew, "ونجهّزه الآن")):
+        for refusal, words in ((line, "طلبك ينتظر دوره ولم يبدأ بعد"), (renew, "وصل طلبك إلى الخادم ولم يبدأ بعد")):
             with self.subTest(refusal.code):
                 with patch.object(H.WorkspaceMiddleware, "_start", side_effect=refusal):
                     await call(self.middleware, command())
                 status, code, message, _ = await self.ask()
                 self.assertEqual((status, code), (409, "START_BEING_ADMITTED"))
                 self.assertIn(words, message)
+                self.assertIn("فسيُتاح لك الإرسال هنا خلال نحو دقيقة", message)
                 with patch.object(H, "SENT_AGAIN_S", -1):
                     self.assertEqual((await self.ask())[1:3], ("START_REFUSED", H.STARTS[next(iter(H.STARTS))][1]))
 

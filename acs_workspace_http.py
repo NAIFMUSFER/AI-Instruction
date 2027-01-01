@@ -1746,9 +1746,10 @@ def _no_such_job(project_id, actor_id, job_id):
     """Why a job asked about has no row: still being admitted here, refused here, or never received."""
     under_way, refusal, when, code = STARTS.get((project_id, actor_id, job_id)) or (0, None, 0, None)
     again = code in SENT_AGAIN and time.monotonic() - when < SENT_AGAIN_S
-    if again and code == "SPEND_DAILY_CAP_REACHED":
-        return PlanError("START_BEING_ADMITTED", "طلبك ينتظر دوره ولم يبدأ بعد. الصفحة التي أرسلته تعيد المحاولة تلقائيًا ما دامت مفتوحة، فلا ترسل طلبًا جديدًا.")
-    if under_way or again or (project_id, job_id) in ADMITTING:
+    if again and not under_way:                            # true whether the page that sent it still tries or was closed
+        return PlanError("START_BEING_ADMITTED", "%s ولم يبدأ بعد. إن توقفت إعادة المحاولة (أُغلقت الصفحة التي أرسلته مثلًا) فسيُتاح لك الإرسال هنا خلال نحو دقيقة. لا ترسل طلبًا جديدًا الآن." % (
+            "طلبك ينتظر دوره" if code == "SPEND_DAILY_CAP_REACHED" else "وصل طلبك إلى الخادم"))
+    if under_way or (project_id, job_id) in ADMITTING:
         return PlanError("START_BEING_ADMITTED", "وصل طلبك إلى الخادم، ونجهّزه الآن. لا ترسل طلبًا جديدًا.")
     if refusal:
         return PlanError("START_REFUSED", refusal)

@@ -186,6 +186,9 @@ const noQuota=Object.assign(new Error('تعذّر التحقق من حصة ال�
   // Its version is already on his page: the next start is free to go.
   const seenIt=await lose({id:'J1',state:'SUCCEEDED',revision_id:'V2'});seenIt.context.state.history.push({revision_id:'V2'});
   assert.equal(await seenIt.context.again(),null);assert.equal(seenIt.context.lost(),null);
+  // At a press the card is already taken down, and its failure is kept with the new start: it holds no second press back.
+  const pressed=await lose({id:'J1',state:'FAILED'});pressed.context.lastFailure=null;pressed.context.progressState={failure:{id:'J1'}};
+  assert.equal(await pressed.context.again(),null);assert.equal(pressed.context.lost(),null);
   // The session ends while the question is on its way: nothing of his is followed or written under another key.
   const gone=await lose({id:'J1',state:'SUCCEEDED'}),question=gone.context.again();gone.t.key='null';assert.equal(await question,null);
   // An hour later it is no longer asked about; a browser that stores nothing remembers it while the page is open.
