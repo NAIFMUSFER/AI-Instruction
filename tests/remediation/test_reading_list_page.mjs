@@ -136,6 +136,13 @@ const cases = [
     assert.deepEqual(shown.filter(t => !plain.some(p => p.text === t)), ['حديقة', 'غرفتا نوم في الدور الأول', 'غرفة نوم رئيسية: 5 × 6 م من الداخل', 'مصعد', 'مواقف سيارات: 3', 'مسبح']);
     assert.ok(shown.length <= 16 && folded.hidden >= 3, String(shown)); assert.equal(shown[0], 'صالة', 'and the rest as he told it');
   }],
+  ['However many rooms have a size, the lift, the pool, the parking and the bedrooms are among what he sees', () => {
+    const line = (n, text, more = {}) => ({n, text, quote: 'ق' + n, change: ['drop', 'state'], state: 'asked', ...more});
+    const sized = Array.from({length: 14}, (_, i) => line(i + 1, 'مخزن: ' + (i + 2) + ' × 4 م من الداخل', {change: ['drop'], state: undefined}));
+    const his = ['4 غرف نوم في الدور الأول', 'مصعدان', 'مسبح في السطح', 'موقف سيارة واحد'], facts = [{title: 'الغرف والعناصر', lines: [...sized, line(20, 'حديقة'), ...his.map((t, i) => line(30 + i, t))]}];
+    const {groups: [rooms], hidden} = L.foldList(L.listView({base: {facts, questions: []}, facts}).groups), shown = rooms.lines.map(l => l.text);
+    assert.deepEqual(shown.filter(t => !t.startsWith('مخزن')), his); assert.ok(shown.length > 8 && hidden >= 3, String(shown));
+  }],
   ['No button hides one line or two', () => {
     const groups = [{title: 'أ', kind: 'rooms', lines: Array.from({length: 19}, (_, i) => ({key: String(i)}))}];
     assert.equal(L.foldList(groups).hidden, 3);

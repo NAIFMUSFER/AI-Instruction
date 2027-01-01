@@ -178,14 +178,15 @@ export const boxesNote=boxes=>{
   return [TEXT.clashesNote,held?TEXT.clashesHeld+held+'.':'',boxes.some(c=>!c.held)?TEXT.clashesOpen:''].filter(Boolean).join(' ');
 };
 // A long list opens with the lines that change the building most; the rest wait under one button
-// that says how many. Of each group first the lines with a number or a size, then what he asked for by name (a lift, a
-// pool: wanted or not, never counted). A line he touched is never folded away.
+// that says how many. Of each group first the few he looks for at once, which many sized rooms would push out (bedrooms,
+// lift, pool, parking), then a number or a size, then what he asked for by name. A line he touched is never folded away.
 const SHOWN=16,FIRST={type:1,site:2,building:2,rooms:10,refused:2,ask:1,mentioned:1};
-const weight=l=>/\d/.test(l.text)||l.can?.value?.now>1?0:l.can?.state&&!l.can.value?1:2;
+const SOUGHT=/^(\d+ )?(غرف نوم|غرفتا نوم|مصعد|مصاعد|مسبح|مسابح|موقف|مواقف)/;
+const weight=l=>SOUGHT.test(l.text)?0:/\d/.test(l.text)||l.can?.value?.now>1?1:l.can?.state&&!l.can.value?2:3;
 export function foldList(groups,all=false,keep=()=>false){
   const total=groups.reduce((n,g)=>n+g.lines.length,0),show=new Set();
   if(all||total<=SHOWN+2)return {groups:groups.map(g=>({...g,total:g.lines.length})),hidden:0,total};
-  const byWeight=g=>[0,1,2].flatMap(w=>g.lines.filter(l=>weight(l)===w));
+  const byWeight=g=>[0,1,2,3].flatMap(w=>g.lines.filter(l=>weight(l)===w));
   for(const g of groups)byWeight(g).forEach((l,i)=>{if(i<(FIRST[g.kind]||0)||keep(l))show.add(l);});
   for(const kinds of [['type','site','building','rooms','refused','other'],['ask','mentioned','wishes','aside']])
     for(const g of groups)if(kinds.includes(g.kind))for(const l of byWeight(g))if(show.size<SHOWN)show.add(l);
