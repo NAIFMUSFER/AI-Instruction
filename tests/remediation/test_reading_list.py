@@ -679,6 +679,46 @@ class AtLeast(Differences):
             with self.subTest(role=role):
                 self.assertEqual(self.drawn(self.STORE, words, {"quote": words, "kind": "rooms", "role": role}), [("لا يوجد", "asked")])
 
+    def test_a_basement_asked_for_and_not_drawn_is_asked_about(self):
+        fact = {"quote": "قبو", "kind": "basement"}
+        self.assertEqual(self.of(VILLA, "مع قبو", fact), [("قبو", "لا يوجد", "asked")])
+        below = copy.deepcopy(VILLA)
+        below["levels"].insert(0, {**below["levels"][0], "id": "B1", "name": "القبو", "elevation": -3.2})
+        row = next(r for r in start(stored=read("مع قبو", fact))["requirements"] if r["label"] == "قبو")
+        self.assertEqual([BC._measured(m, row, set(), "مع قبو")[0] for m in (VILLA, below)], ["mismatch", "note"])
+
+    def test_what_holds_people_is_looked_for(self):
+        """«المصلى يكفي 250»: how many it holds is not measured, and a plan with no prayer hall holds none."""
+        fact = {"quote": "المصلى يكفي 250 شخص", "kind": "capacity", "role": "prayer", "value": 250}
+        self.assertEqual(self.of(VILLA, "المصلى يكفي 250 شخص", fact), [("سعة المصلى 250", "لا يوجد", "asked")])
+
+    def test_a_room_called_by_his_own_words_is_looked_for_as_the_one_it_is(self):
+        """«غرفة للغسيل» under no role is a laundry all the same; «مغسلة أموات» is not."""
+        other = lambda quote, kind="rooms", **more: (quote, {"quote": quote, "kind": kind, "role": "other", "name": quote, **more})
+        self.assertEqual(self.drawn(self.STORE, *other("غرفة للغسيل")), [("لا يوجد", "asked")])
+        self.assertEqual(self.drawn(self.STORE, *other("غرفة غسيل وكوي", "element")), [("لا يوجد", "asked")])
+        self.assertEqual(self.of(self.STORE, *other("مغسلة أموات")), [])
+
+    def test_a_size_of_a_hall_no_measure_finds_by_name_is_kept_by_some_room(self):
+        hall = lambda w, d: ("صالة عرض %d × %d" % (w, d), {"quote": "صالة عرض %d × %d" % (w, d), "kind": "room_size", "role": "showroom", "w": w, "d": d})
+        self.assertEqual(self.drawn(self.STORE, *hall(70, 40)), [("أكبر فراغ 60 × 40 م", "asked")])
+        self.assertEqual(self.drawn(self.STORE, *hall(40, 60)), [])
+
+    def test_homes_called_by_another_name_are_counted_as_homes(self):
+        rooms = lambda n: ("%d استوديوهات" % n, {"quote": "%d استوديوهات" % n, "kind": "rooms", "role": "studio", "value": n})
+        self.assertEqual(self.drawn(self.FLATS, *rooms(3)), [])
+        self.assertEqual(self.drawn(self.FLATS, *rooms(5)), [("3", "asked")])
+
+    def test_storeys_named_beside_something_unclear_are_the_least_of_the_building(self):
+        words = "اربع ادوار متكررة والارضي مواقف"
+        said = [x for x in self.of(VILLA, words, {"quote": words, "kind": "unclear", "about": "rooms"}) if "أدوار" in x[0]]
+        self.assertEqual([x[1:] for x in said], [("دوران", "asked")])
+
+    def test_a_thing_acs_does_not_draw_is_named_by_its_line(self):
+        """«بارتفاع دورين» is his whole quote: that ACS draws no such space is said all the same."""
+        rid, _ = self.saved(start(stored=read("استقبال بارتفاع دورين", {"quote": "بارتفاع دورين", "kind": "element", "role": "double_height"})))
+        self.assertIn("ولا يرسم ACS بعد", self.notes(rid)[0])
+
     def test_what_is_not_sure_is_still_only_told(self):
         """At the most, about, later: a plan without it may be what he meant."""
         for more in ({"value": 6, "bound": "max"}, {"value": 6, "bound": "about"}):

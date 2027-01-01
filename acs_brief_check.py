@@ -6055,10 +6055,19 @@ def _lacking(model, row, brief):
         if have == n or have > n and want.get("bound") == "min":
             return None
         drawn, tick = storeys_said(have), storeys_tick(have, n)
+    elif metric == "stated_room_size_m" and want.get("family") not in FAMILIES:     # «صالة تخزين 60 × 40»: some room is that large
+        sizes = [_size(r, model, want.get("basis")) for _, r in _rooms(model)]
+        if not sizes or not all(_smaller(size, want["sides"]) for size in sizes):
+            return None
+        drawn = "أكبر فراغ " + _pair(*(round(v, 2) for v in max(sizes, key=lambda p: p[0] * p[1])))
+    elif want.get("key") in STOREY_KEYS:
+        if ruled_storeys(model, [want["key"]]):
+            return None
+        drawn, tick = NONE_THERE, "أقبل التصميم بلا " + _ABSENT_LABEL[want["key"]]
     elif metric in ("stated_units_per_level", "stated_room_count"):
         there = _places(model, want)
         enough = there is None or want.get("bound") == "min"
-        found = [(name, homes if metric == "stated_units_per_level" else len(_of_kind(rooms, want)))
+        found = [(name, max(homes * (metric == "stated_units_per_level"), len(_of_kind(rooms, want))))      # «3 استوديوهات»: homes, or named so
                  for name, rooms, homes in there or _places(model, {"metric": metric})]
         off = [(name, have) for name, have in found if have != n and not (enough and have > n)]
         if metric == "stated_units_per_level" and off == [("", n + 1)]:
@@ -6078,7 +6087,8 @@ def _lacking(model, row, brief):
         drawn, tick = told[0]["drawn"], told[0]["tick"]
         drawn = NONE_THERE if drawn.startswith("لا ") else drawn
     said = "ولم نجد ذلك في التصميم" if drawn == NONE_THERE else "وفي التصميم " + drawn
-    return "mismatch", "طلبتَ «%s»، %s." % (row["label"], said), None, _told(row, drawn, tick, meant=row["label"])
+    meant = row["label"] if row.get("told") is True else understood(row)
+    return "mismatch", "طلبتَ «%s»، %s." % (meant, said), None, _told(row, drawn, tick, meant=meant)
 
 
 def _measured(model, row, used, brief):
