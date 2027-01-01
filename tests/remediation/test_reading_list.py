@@ -1218,6 +1218,7 @@ class Words(Differences):
         bath = lambda quote, **more: dict({"quote": quote, "kind": "rooms", "role": "bathroom"}, **more)
         floor = {"scope": {"quote": "كل دور", "is": "floor"}}
         for text, fact, said in (("كل دور مكتبين وكل مكتب له حمامه", bath("وكل مكتب له حمامه", **floor), "حمام في كل دور («كل مكتب»)"),
+                                 ("كل دور مكتبين وكل مكتب له حمامه", bath("كل دور مكتبين وكل مكتب له حمامه", **floor), "حمام في كل دور («كل مكتب»)"),
                                  ("كل واحد له غرفة بحمامها", bath("غرفة بحمامها"), "حمام («كل واحد»)"),
                                  ("أربع غرف كل غرفتين بينهم حمام", bath("بينهم حمام"), "حمام («كل غرفتين»)")):
             with self.subTest(text):

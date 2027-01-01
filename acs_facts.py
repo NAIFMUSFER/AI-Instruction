@@ -2119,7 +2119,8 @@ def _of_each_one(text, fact):
     nor «كل دور مكتبين وكل مكتب له حمامه» as one in each storey."""
     if "value" in fact or refused(fact) or fact["kind"] not in ("rooms", "element") or fact.get("scope") in ("flat", "room"):
         return None
-    him, found = said(fact["quote"]), _EACH_ONE.search(said(fact["quote"]).low)
+    him = said(fact["quote"])
+    found = next((m for m in _EACH_ONE.finditer(him.low) if not _A_STOREY.search(m.group(1))), None)
     if not found:
         him = said(text)
         found = next(filter(None, (_EACH_JUST_BEFORE.search(him.low, max(0, a - 40), a) for a, _ in places(text, fact["quote"])[:1])), None)
