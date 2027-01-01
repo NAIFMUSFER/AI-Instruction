@@ -901,27 +901,32 @@ class AtLeast(Differences):
         units = BC._counted_in_places({"read_by": BC.READ_MARK, "least": {"metric": "stated_units_per_level", "expected": 4, "scope": "floor"}})[::2]
         stalls = BC._counted_in_places({"read_by": BC.READ_MARK, "metric": "stated_parking_count", "expected": 4})[::2]
         asks = lambda line, edit: BC._number_asked(*line, FACTS.said(edit).low)
-        others = (" والمواقف 8", " ودرج واحد", " وحمامين ومطبخ واحد", " ومساحتها 120", " والارتفاع 4", " والارتداد 3", " والسعر أقل", " والميزانية 500 ألف", " وكبّر المطبخ", "، والمطبخ 4×5", " لو سمحت")
-        for line, n, edits in ((beds, 3, ["خل كل شقة 3 غرف نوم" + more for more in (*others, " والأدوار 4", " وخل غرفة النوم الرئيسية 5×5", "، ماستر وغرفتين", "، غرفة نوم رئيسية وغرفتين أطفال", "، واحدة ماستر وثنتين للعيال")]),
-                               (units, 2, ["خل كل دور شقتين" + more for more in (*others, "، والأدوار 4", "، شقة كبيرة وشقة صغيرة")]),
-                               (stalls, 8, ["خل 8 مواقف" + more for more in (*others[1:], " والأدوار 4", "، موقف منها للمعاقين")])):
+        others = (" والمواقف 8", " ودرج واحد", " وحمامين ومطبخ واحد", " ومساحتها 120", " والارتفاع 4", " والارتداد 3", " والسعر أقل", " والميزانية 500 ألف", " وكبّر المطبخ", "، والمطبخ 4×5", " لو سمحت",
+                  " والشارع 15", "، والأرض 600", " والإيجار 40000", "، لأن العيال 5", " وطاولة تكفي 10", "، قبل الساعة 5")
+        for line, n, edits in ((beds, 3, ["خل كل شقة 3 غرف نوم" + more for more in (*others, " والأدوار 4", " وخل غرفة النوم الرئيسية 5×5", "، ماستر وغرفتين", "، غرفة نوم رئيسية وغرفتين أطفال", "، واحدة ماستر وثنتين للعيال", "، وحدة وسط وثنتين ورا")]),
+                               (units, 2, ["خل كل دور شقتين" + more for more in (*others, "، والأدوار 4", "، شقة كبيرة وشقة صغيرة", "، شقة قدام وشقة ورا")]),
+                               (stalls, 8, ["خل 8 مواقف" + more for more in (*others[1:], " والأدوار 4", "، موقف منها للمعاقين", "، 4 قدام و4 ورا", "، موقفين لكل شقة")])):
             for edit in edits:
                 with self.subTest(edit):
                     self.assertEqual((asks(line, edit) or [None])[0], ("to", n))
             for more in ("، أقصد 6", " والسعر أقل، خلها 6", " ودرج واحد ولا 6"):        # … and what takes it back still does, beside them
                 with self.subTest(edits[0] + more):
                     self.assertFalse(asks(line, edits[0] + more))
-        for more in (" والأدوار العلوية 4", " والسعر أقل وغرفتين للعيال", " والمصاعد 2 و2 للضيوف", "، لا أبغى أكثر والمصاعد 2"):
+        for more in (" والأخير 4", " والكبيرة 4", " والغربية 4", " والمجموع 9", " والأفضل 4", "، يعني 4", "، أقولك 4", "، وإذا ما كفت 4", " واللي ورا 4", " والروف 4", " والكبار 4", " والطابق الأخير فيه 4", " وعلى الشارع 4", " والأدوار العلوية 4", " والسعر أقل وغرفتين للعيال", " والمصاعد 2 و2 للضيوف", "، لا أبغى أكثر والمصاعد 2"):
             with self.subTest(more):
                 self.assertIs(asks(beds, "خل كل شقة 3 غرف نوم" + more), False)
 
     def test_what_he_says_of_some_of_them_turns_no_line(self):
         """«أبغى غرفة نوم وحدة في كل شقة، تكون ماستر» is of one of the four: his line follows only a plan that has one in each, and else he is told."""
+        import acs_facts as FACTS
         for edit, now, kept_at in (("أبغى غرفة نوم وحدة في كل شقة، تكون ماستر", 4, 4), ("خل غرفتين نوم في كل شقة وخلهم على الشارع", 4, 4), ("خل في كل شقة غرفة نوم وحدة وفيها حمام", 4, 4),
                                    ("خل غرفتين نوم في كل شقة وخلهم على الشارع", 2, 2), ("خل غرفتين نوم في كل شقة وحمامين", 4, 2), ("غيّر غرف النوم 3 في كل شقة", 3, 3)):
             with self.subTest(edit, drawn=now):
                 self.assertEqual(self.followed(edit, 4, now), kept_at)
                 self.assertEqual(["لم نجد ذلك في التصميم الجديد" in note for note in BC.edit_notes(self.after.brief)], [True] * (kept_at == 4))
+        for more in (" وله مدخل مستقل", " وفيه مغاسل", "، مدخله من الدرج", " وكبّره"):       # … and the same of a thing that is «هو»
+            majlis = BC._counted_in_places({"read_by": BC.READ_MARK, "least": {"metric": "stated_room_count", "family": "majlis", "scope": "flat", "expected": 2}})[::2]
+            self.assertEqual(BC._number_asked(*majlis, FACTS.said("خل مجلس واحد في كل شقة" + more).low), (("to", 1), True, True, False), more)
         self.assertEqual(self.followed("غيّر غرف النوم 3 في كل شقة", 4, 4), 4)       # to three, or the three there are: the plan does not tell
         self.assertIn("لم يتضح العدد", BC.edit_notes(self.after.brief)[0])
 
