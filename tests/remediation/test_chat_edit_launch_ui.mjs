@@ -203,7 +203,7 @@ await check('Rule 4: module names, wall letters, slots and the designer report i
 });
 await check('Rule 4: room uses in the comparison, no X/Z',async()=>{
   // The version comparison and the metrics table: room uses in Arabic, unknown keys not raw.
-  const show=slice('function showComparison(data) {','function svg(');
+  const show=slice('function showComparison(data) {','const planViews=');
   ok(show.includes('value(a[k],ROLE_METRIC.test(k))')&&show.includes("metricNames[k]||(engineerIds()?k:'مؤشر آخر')"),'the comparison reads uses as the metrics table does');
   ok(roleName('electrical')==='غرفة الكهرباء'&&roleName('guard')==='غرفة الحارس','«electrical, guard» have Arabic names');
   ok(!/X \(م\)|Z \(م\)|\(X\/Z\)/.test(slice('<section data-step-panel="3"','</section>')),'the room editor names no X or Z');
