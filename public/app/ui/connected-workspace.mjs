@@ -2,7 +2,7 @@ import {bindGuestBrief} from './guest-brief-transfer.mjs';
 import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
-import {PLAN_BRIEF,briefLength,createBriefEditor,overLimitText,typedText as ownerWords} from './brief-review.mjs';
+import {PLAN_BRIEF,briefLength,createBriefEditor,fromList,overLimitText,typedText as ownerWords} from './brief-review.mjs';
 import {DESIGN_MINUTES,createBuildingType,designConfirmation,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp,usualMinutes} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
@@ -2166,7 +2166,7 @@ function renderLastFailure(job){
 // The brief the failed job was given, offered when the field holds another text: the
 // owner's own words, without the lines the page added to the request (launch test
 // round 3, L3-6: sixteen such lines came back in the box on another device).
-function failureWords(){return typeof lastFailure?.brief==='string'?ownerWords(lastFailure.brief).trim():'';}
+function failureWords(){return typeof lastFailure?.brief==='string'?ownerWords(lastFailure.brief,fromList(lastFailure.requirements)).trim():'';}
 function syncFailureBrief(){
   const button=$('cwLastFailureBrief');if(!button)return;
   const brief=failureWords();
@@ -2504,7 +2504,7 @@ function followRunning(){
   // The description it was given comes back to an empty box (launch test 2026-12-02).
   const box=$('cwBrief');
   if(typeof running.brief==='string'&&running.brief&&box&&typeof box.value==='string'&&!box.value.trim()&&running.kind!=='chat_edit'){
-    box.value=ownerWords(running.brief);box.dispatchEvent(new Event('input',{bubbles:true}));
+    box.value=ownerWords(running.brief,state.reading_facts===true);box.dispatchEvent(new Event('input',{bubbles:true}));
   }
   // Counted from when the job started, on any device (launch test 2026-12-02).
   beginJob(running.id,{startedAt:known?at:Date.now(),fromSubmission:known,design:running.design===true,

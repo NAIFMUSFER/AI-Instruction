@@ -74,15 +74,18 @@ const DERIVED_SOURCES = new Set(['brief:program', 'brief:selected-option', 'brie
 // the plan behind «التالي»); it is never put back in the description box.
 export const PLAN_BRIEF = 'صمّم المبنى كما في مخططي المرفوع.';
 // His own words of a saved brief: nothing, when all he gave was the drawing.
-export const typedText = brief => { const own = ownerText(brief); return own.trim() === PLAN_BRIEF ? '' : own; };
-export function ownerText(brief) {
+export const typedText = (brief, listed) => { const own = ownerText(brief, listed); return own.trim() === PLAN_BRIEF ? '' : own; };
+// listed: the design started from the list «فهمنا من وصفك» (fromList of its rows).
+export function ownerText(brief, listed = false) {
   const text = String(brief ?? '');
   const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
-  return wordsBeforeList(at > 0 ? text.slice(0, at) : text);
+  const own = at > 0 ? text.slice(0, at) : text;
+  return listed ? wordsBeforeList(own) : own;
 }
+export const fromList = rows => Array.isArray(rows) && rows.some(r => r?.source_id === 'brief:read' || r?.read_by === 'brief:read');
 // What he changed on the list «فهمنا من وصفك» is saved after his words, each on a line of its own
 // (acs_facts.FIXED, MEANT, NOT_MEANT), then his decisions in the review. In the box they would be read
-// as his words, beside the old ones they correct.
+// as his words, beside the old ones they correct. Of any other version such a line is his own and stays.
 const FROM_LIST = /^(?:تصحيح مني|توضيح مني|لا أقصد): /u, FROM_REVIEW = /^قرار المالك في المراجعة \(بدل /u;
 function wordsBeforeList(text) {
   const lines = text.split('\n'); let cut = lines.length;
@@ -350,7 +353,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // the ready design's 20 × 25 m went to the designer as «إدخال منك» (24 Dec 2026).
   function readFromWords(r){return ['brief:text','brief:confirmed','brief:read'].includes(r.source_id);}   // brief:read: read by an AI
   function dropVersionSizes(saved,data){
-    if(!Array.isArray(data?.requirements)||typeof saved.brief!=='string'||saved.brief.trim()===ownerText(data.brief||'').trim())return;
+    if(!Array.isArray(data?.requirements)||typeof saved.brief!=='string'||saved.brief.trim()===ownerText(data.brief||'',fromList(data.requirements)).trim())return;
     for(const r of data.requirements){
       const id=fields[r?.metric];
       if(!id||!readFromWords(r)||linkedFields.has(id)||$(id).value===''||Number($(id).value)!==Number(r.expected))continue;
@@ -579,7 +582,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
         if(!(saved.v>=2))dropVersionSizes(saved,data);
         for(const r of (Array.isArray(saved.rows)?saved.rows:[]).slice(0,97))if(r&&typeof r==='object'&&tableMetric(r.metric))addRead(r,r.read);
       }else if(data?.brief){
-        $('cwBrief').value=typedText(data.brief);savedRequirements=data.requirements||[];
+        $('cwBrief').value=typedText(data.brief,fromList(data.requirements));savedRequirements=data.requirements||[];
         // The table holds the owner's own rows. Per-floor rows come from the confirmed program card, the
         // flats and rooms of a chosen option and the villa program from step 02 (each adds them again),
         // and his review decisions belong to the version he decided on (owner launch test 2026-12-02,

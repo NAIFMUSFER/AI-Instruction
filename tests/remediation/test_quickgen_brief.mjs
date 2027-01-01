@@ -651,13 +651,19 @@ await check('a version designed from the list gives back his own words, and boxe
   assert.deepEqual([$('cwBrief').value, String($('cwLevels').value)], [HIS, '3']);
   write(HIS + ' ومصعد');
   assert.equal(String($('cwLevels').value), '3');
+  // a version without the list: a line of his that reads like one of them is his own, and comes back as he wrote it
+  const own = {...level, source_id: 'brief:text'}; delete own.read_by;
+  store.clear();
+  editor.fill({brief: saved, requirements: [own]});
+  assert.equal($('cwBrief').value, saved);
+  assert.equal(ownerText(saved), saved);
   // a decision of his in the review is written after them; on a version without the list it stays as it is today
   const decided = '\nقرار المالك في المراجعة (بدل دوران): عدد الأدوار: 3';
-  assert.equal(ownerText(saved + decided), HIS);
-  assert.equal(ownerText(HIS + decided), HIS + decided);
+  assert.equal(ownerText(saved + decided, true), HIS);
+  assert.equal(ownerText(HIS + decided, true), HIS + decided);
   // only the lines at the end, only as ACS writes them, and never the whole text
-  for (const own of ['تصحيح مني: بلا تنور', 'لا أقصد: القبو\nأقصد الملحق', 'فيلا\nلا أقصد قبوًا كاملًا', HIS + '\n', HIS]) assert.equal(ownerText(own), own);
-  assert.equal(ownerText('\n'.repeat(20000) + 'فيلا\nلا أقصد: قبو'), '\n'.repeat(20000) + 'فيلا');
+  for (const text of ['تصحيح مني: بلا تنور', 'لا أقصد: القبو\nأقصد الملحق', 'فيلا\nلا أقصد قبوًا كاملًا', HIS + '\n', HIS]) assert.equal(ownerText(text, true), text);
+  assert.equal(ownerText('\n'.repeat(20000) + 'فيلا\nلا أقصد: قبو', true), '\n'.repeat(20000) + 'فيلا');
   store.clear();
 });
 
