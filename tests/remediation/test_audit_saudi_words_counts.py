@@ -345,8 +345,8 @@ class ReadingSlips(unittest.TestCase):
             for n, all_said in words.items():
                 for word in all_said:
                     got = rows(said % word, metric)
-                    if metric == "stated_room_count" and " " not in word:
-                        # «خمسطعش» was never read of rooms: of each storey it would stand as the building's total.
+                    if metric != "stated_dock_count" and " " not in word:
+                        # «خمسطعش» was never read but of docks: beside a total it would take the total's place.
                         self.assertEqual(got, [], said % word)
                         continue
                     self.assertEqual([r["expected"] for r in got], [n], said % word)
@@ -360,6 +360,8 @@ class ReadingSlips(unittest.TestCase):
                                     ("فيلا دور واحد عشر غرف نوم", "stated_room_count", [10]), ("مستودع دور واحد عشرة أرصفة تحميل", "stated_dock_count", [10]),
                                     ("عمارة على شارع خمسة عشر محلات تحت وشقق فوق", "stated_room_count", []),
                                     ("بيت على شارع خمسة عشر دور واحد وفيه مجلس", "level_count", [1]), ("ثمن عشرة مواقف سيارات", "stated_parking_count", [10]),
+                                    ("عمارة، خمسطعش موقف للزوار و60 موقف للسكان", "stated_parking_count", [60]),
+                                    ("عمارة 4 أدوار قابلة للزيادة إلى خمسطعش أدوار", "level_count", [4]), ("مستشفى على حد 20 سرير", "stated_room_count", [20]),
                                     ("سكن عمال 45 غرفة نوم، في كل دور خمسطعش غرفة نوم", "stated_room_count", [45]),
                                     ("سكن عمال ثلاثة أدوار في كل دور خمسطعش غرفة نوم", "stated_room_count", []),
                                     ("مستودع أرصفة شحن اثنا عشر متر من الشارع", "stated_dock_count", []), ("مستودع أرصفة الشحن اثنا عشر", "stated_dock_count", [12]),

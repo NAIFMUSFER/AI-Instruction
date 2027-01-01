@@ -117,10 +117,10 @@ _TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?
 # A count of 11 to 19 («خمسة عشر موقف» was held as 10), on one line. «دور واحد عشرة مواقف» is one storey and ten stalls,
 # «لحد عشر» is «up to ten», «ثمن» a price, and «شارع خمسة عشر» a street's width. brief-program.mjs TEEN_COUNT does the same.
 _TEEN_COUNT = r"(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|ثلث|[ثت]ل|[ثت]من)\s)" + _TEEN.replace(r"\s+", r"[ \t]+")
-COUNT = r"(?P<n>\d{1,3}|" + _TEEN_COUNT + "|" + _WORD + r")"
-# Of rooms only the two words «خمسة عشر», which were held as 10. «خمسطعش» was never read there and stays so: said of each
-# storey it would stand as the building's total. brief-program.mjs RCOUNT does the same.
-_ROOMS_N = r"(?P<n>\d{1,3}|(?=\S+[ \t]+عشره?(?!\w))" + _TEEN_COUNT + "|" + _WORD + r")"
+# Only the two words, whose «عشر» was held as 10. «خمسطعش» was never read but of docks and stays so: «خمسطعش موقف للزوار
+# و60 للسكان» is 60 stalls, and of each storey it would stand as the building's total.
+_TEEN_TWO = r"(?=\S+[ \t]+عشره?(?!\w))" + _TEEN_COUNT
+COUNT = r"(?P<n>\d{1,3}|" + _TEEN_TWO + "|" + _WORD + r")"
 _B = r"(?<![\w.])"          # no letter, digit or decimal point before
 _E = r"(?![\w])"
 # «5 × 6»، «5x6 م»، and the spoken «5 في 6» (review of the intent research, 2026-12-08).
@@ -461,7 +461,7 @@ _PLURAL.update({c["family"]: c["label"] for c in ROOM_WORDS["counts"]})
 _COUNT_WIDE = r"(?P<n>\d{1,4}|" + _WORD + r")"
 # «خمسة عشر فصلاً»، «اثنا عشر مكتبا»: «عشر» is the end of a compound number, and no ten. It is not added up
 # here: «في كل دور خمسة عشر محل» is a share, and would stand as the building's total.
-_COMPOUND_BEFORE = re.compile(r"(?:^|\s)(?:" + _WORD + r"|[وف]?(?:ا?حد[اي]?|اثن[اي]|اثنت[اي])|\d+)\s+(?:و\s*)?$")
+_COMPOUND_BEFORE = re.compile(r"(?:^|\s)(?:" + _WORD + r"|[وف]?(?:احد[اي]?|حد[اي]|اثن[اي]|اثنت[اي])|\d+)\s+(?:و\s*)?$")
 _QUAL_STOP = {"مع", "في", "على", "من", "الى", "منها", "بحيث", "لكل", "كل", "او", "ثم", "حول", "قرب", "بجوار"}
 _STOP = {"منطقه", "غرفه", "غرف", "قاعه", "مساحه", "بمساحه", "مساحتها", "مساحته", "نحو", "حوالي", "تقريبا",
          "و", "مع", "في", "من", "على", "الى", "ذات", "مقاس", "مقاسه", "مقاسها", "بمقاس", "صغيره", "كبيره"}
@@ -1605,7 +1605,7 @@ def _count_patterns(plural, dual, single, wide, *, bed=False):
     """(pattern, dual?) of one counted kind; ROOM_WORDS' kinds (``wide``) take a number
     up to 9999, their singular too, and end at a word's end («3 مكتبات» is no office)."""
     if not wide:
-        return ((re.compile(_B + r"[وف]?" + _ROOMS_N + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
+        return ((re.compile(_B + r"[وف]?" + COUNT + r"[ \t]+(?P<noun>" + plural + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), False),
                 (re.compile(_B + r"[وف]?(?P<noun>" + dual + r")(?P<qual>(?:[ \t]+[^\s\d،.؛:()]+){0,3})"), True))
     # Arabic ب immediately before a numeral in a bed count («بـ١٧٠ سرير»).
     prefix = r"[وف]?(?:ب(?=\d))?" if bed else r"[وف]?"
@@ -1764,10 +1764,10 @@ _PER_FLAT = re.compile(r"(?:ل|في\s+)?كل\s+(?:شق|شالي|فيلا|فله|
 # flatSpans); its counts are the flat's, however far from «كل شقة» they are said.
 _FLAT_FLOOR = re.compile(r"(?:(?:في|ل|ب)\s*)?كل\s+(?:دور|طابق)|[بل]الدور|[بل]الطابق|في\s+(?:الدور|الطابق)")
 _EACH_ROOM = re.compile(r"(?<![\w])(?:ل?كل|جميع)\s+(?:ال)?غرف|كل\s+(?:واحده|منها|منهم)")
-_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + _ROOMS_N + r"(?:[ \t]+|(?<=\d))غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
+_BED_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))غرف(?:ه)?\s+(?:ال)?نوم" + _E)      # «بأربع غرف نوم»
 _BED_PAIR = re.compile(_B + r"(?P<p>[وف])?(?:غرفتا|غرفتي|غرفتان|غرفتين)\s+(?:ال)?نوم" + _E)
 # «ماستر + ٣ غرف», «غرفة نوم رئيسية وغرفتين»: rooms counted right after a bedroom named.
-_BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + _ROOMS_N + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
+_BED_BARE = re.compile(_B + r"(?P<p>[وف])?(?:" + COUNT + r"[ \t]+غرف|(?P<two>غرفتين|غرفتان|غرفتا|غرفتي))(?!\s+(?:ال)?نوم)" + _E)
 _BARE_AFTER = re.compile(r"(?:\s*بحمام\S*(?:\s+(?:خاص|ملحق|داخلي)\S*)?)?(?:\s*(?:\+|،|,|و|مع|زائد))*\s*")
 _BARE_TAIL = re.compile(r"(?:\s*$|\s*[.،,؛:)+]|\s+و|\s+ب|\s+(?:لل|ال)?(?:اولاد|ابناء|بنات|اطفال|ضيوف|عاديه|ثانويه"
                         r"|اخري|اضافيه|نوم)(?![\w]))")
@@ -1778,12 +1778,12 @@ _BED_ONE = re.compile(
     r"|(?:ال)?ماستر(?:\s+(?:بيد\s*)?روم)?|master(?:\s+(?:bed)?room)?)(?![\w])")
 _BED_PLURAL = re.compile(r"(?<![\w])[وب]?غرف\s+نوم(?![\w])")
 _NOT_A_BEDROOM_BEFORE = re.compile(r"(?:حمام|مياه|ملابس|دولاب|خزانه|تواليت|مغسله|ممر|مدخل|باب)\s+$")
-_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + _ROOMS_N + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
+_BATH_GROUP = re.compile(_B + r"(?P<p>[وفب])?" + COUNT + r"(?:[ \t]+|(?<=\d))(?:حمامات|دورات\s+(?:ال)?مياه)" + _E)
 _BATH_PAIR = re.compile(_B + r"(?P<p>[وفب])?(?:حمامين|حمامان|(?:دورتا|دورتي|دورتين|دورتان)\s+(?:ال)?مياه)" + _E)
 # «المجموع غرفة نوم واحدة»، «المجموع 12 حمامًا ودورة مياه»: a whole of one, or of eleven and more,
 # said as Arabic says it (the lines step 1's boxes are sent as). Anywhere else one room named is _BED_ONE's.
 _WHOLE_ALONE = {"bedroom": re.compile(_B + r"غرفه\s+نوم\s+واحده" + _E),
-                "bathroom": re.compile(_B + r"(?:حمام\s+واحد|دوره\s+مياه\s+واحده|" + _ROOMS_N + r"\s+حماما(?:\s+ودوره\s+مياه)?)" + _E)}
+                "bathroom": re.compile(_B + r"(?:حمام\s+واحد|دوره\s+مياه\s+واحده|" + COUNT + r"\s+حماما(?:\s+ودوره\s+مياه)?)" + _E)}
 _BATH_ONE = re.compile(r"(?<![\w])(?P<p>[وب]|لل)?(?P<w>(?:ال)?حمام(?:ها|ه|هم|هما)?|(?:ال)?دوره\s+(?:ال)?مياه"
                        r"|(?:ال)?تواليت|wc|toilet)(?![\w])")
 _BATH_PLURAL = re.compile(r"(?<![\w])[وب]?(?:حمامات|دورات\s+(?:ال)?مياه)(?![\w])")
@@ -2532,12 +2532,12 @@ def _setbacks(reader):
 # more takes the singular «سيارة», and a big one its thousands comma), and the bare dual
 # «وموقفين» at the end of a house's list: two car places, unless trucks, buses or
 # loading are named with it.
-_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _TEEN_COUNT + "|" + _WORD + r")"
+_CARS_N = r"(?P<n>\d{1,3}(?:,\d{3})+|\d{1,4}|" + _TEEN_TWO + "|" + _WORD + r")"
 _NOT_CARS = r"(?!\s+(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل))"
 # Readiness A09-08 (2026-12-16): one or two plain words may stand between «مواقف» and
 # its count («مواقف أمامية لـ 8 سيارات»، «مواقف قدام تكفي 10 سيارات»), and a count of
 # eleven or more names the place in the singular («المواقف ١٢ موقف»، «60 موقفًا»).
-_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل)|ل?" + _TEEN_COUNT + r"(?!\w))[^\d\s،.؛:]+){0,2}"
+_PLACE_WORDS = r"(?:\s+(?!(?:لل|ل|ال)?(?:شحن|شاحن|حافل|باص|دراج|انتظار|رافع|تحميل)|ل?" + _TEEN_TWO + r"(?!\w))[^\d\s،.؛:]+){0,2}"
 # «كراج لسيارتين»، «جراج يكفي 3 سيارات»: the garage is where the cars are parked (readiness D1-41).
 _GARAGE = r"(?:ال)?[كجق]راج"
 _PARKING = (
