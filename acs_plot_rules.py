@@ -362,6 +362,13 @@ def villa_units(brief, requirements):
     found = read(_TYPE_LINE.sub(' ', brief)) if isinstance(brief, str) else None
     if found is None:
         return None
+    from acs_brief_check import read_by_ai
+    if read_by_ai(requirements):          # the number is his list's, whatever his first words were
+        said = [r['expected'] for r in requirements if isinstance(r, dict) and r.get('metric') in (
+            'unit_count', 'stated_units_per_level') and type(r.get('expected')) is int]
+        if not said:
+            return None
+        found = dict(found, flats=max(said))
     given = _confirmed(requirements, 'unit_count')
     flats, source = (given, 'user') if type(given) is int and given >= 1 else (found['flats'], 'brief')
     return dict(found, flats=flats, source=source, units=flats + (0 if found['split'] else 1))
@@ -863,9 +870,13 @@ def _parking_floor(program):
 NO_BASEMENT_CHOICE = 'لا تُرسم في هذا المقترح'
 
 
-def basement_ruled_out(brief):
-    """The owner's words that rule a basement out («بدون قبو»، «مابي قبو»), or None."""
+def basement_ruled_out(brief, requirements=()):
+    """The owner's words that rule a basement out («بدون قبو»، «مابي قبو»), or None. Of a version an
+    AI read, its rows say it (acs_brief_check.read_by_ai)."""
     import acs_brief_check
+    if acs_brief_check.read_by_ai(requirements):
+        return next((r.get('evidence') for r in requirements if isinstance(r, dict)
+                     and r.get('metric') == acs_brief_check.ABSENT_METRIC and r.get('key') == 'basement'), None)
     return acs_brief_check.ruled_out(brief, 'basement') if isinstance(brief, str) else None
 
 
@@ -884,7 +895,8 @@ def resolve(plot, brief, requirements, option=None, program=None, brief_words=Fa
     setbacks leave no envelope, or the requested program/parking cannot fit.
     """
     p = _from_program(validate_input(plot), program)
-    if brief_words:
+    from acs_brief_check import read_by_ai
+    if brief_words and not read_by_ai(requirements):
         typed, p = p, _from_brief(p, brief)
         if p.get('read_setbacks'):
             # Setbacks read in his sentences that leave no room for what is confirmed («عمارة الجار
@@ -935,7 +947,7 @@ def _resolved(p, brief, requirements, option, program, chosen):
         units = with_units['units']
     assumptions = []
     # S0-03: «بدون قبو» is a requirement; a basement is not offered for the parking then.
-    no_basement = basement_ruled_out(brief)
+    no_basement = basement_ruled_out(brief, requirements)
     none_choice = NO_BASEMENT_CHOICE if no_basement else 'في قبو'
     why_not = ('؛ لا نقترح القبو لأن وصفك يقول «' + no_basement + '»') if no_basement else ''
 
@@ -1143,8 +1155,10 @@ def _resolved(p, brief, requirements, option, program, chosen):
                 raise _plan_error('PLOT_ENVELOPE_TOO_SMALL', 'المساحة القابلة للبناء ' + _fmt(env_area) + ' م² في الدور لا تكفي '
                                   + _flats_words(per_floor, True) + ' بنحو ' + str(target) + ' م² للشقة مع الدرج (تحتاج نحو '
                                   + _fmt(need) + ' م² على الأقل). قلّل الشقق في الدور أو عدد الغرف، أو راجع الارتدادات ونسبة البناء.')
-    landing = p['landing_entries'] or landing_requested(brief)
-    zoning = zoning_requested(brief)
+    from acs_brief_check import read_by_ai
+    wishes = None if read_by_ai(requirements) else brief          # else his list's rows are his wishes
+    landing = p['landing_entries'] or landing_requested(wishes)
+    zoning = zoning_requested(wishes)
     assumptions.append('المساحة القابلة للبناء حتى الوجه الخارجي للجدران: x من ' + _fmt(faces[0]) + ' إلى '
                        + _fmt(faces[0] + faces[2]) + ' م وz من ' + _fmt(faces[1]) + ' إلى ' + _fmt(faces[1] + faces[3])
                        + ' م (' + _fmt(faces[2]) + ' × ' + _fmt(faces[3]) + ' م = ' + _fmt(env_area) + ' م²، '

@@ -3195,8 +3195,11 @@ def _typed_wins(rows, brief, typed_lines, stated=()):
 
 def brief_rows(brief, rows, typed_lines=()):
     """acs_brief_check.extract of ``brief`` beside the ``rows`` already held, with what his boxes wrote
-    (``typed_lines``) marked as his own entry, for the full design and the quick generator alike."""
+    (``typed_lines``) marked as his own entry, for the full design and the quick generator alike. None
+    beside rows an AI read: they are the whole reading (acs_brief_check.read_by_ai)."""
     import acs_brief_check as BRIEF
+    if BRIEF.read_by_ai(rows):
+        return []
     read = _typed_wins(BRIEF.extract(brief, rows), brief, typed_lines or (), rows)
     for row in _typed(read, brief, typed_lines or ()):
         row["source_id"] = "brief:form"
@@ -3213,7 +3216,8 @@ def requirements_for(building, stated=(), brief="", typed_lines=()):
     measures says so in one row. ``typed_lines``: the lines of the brief his boxes
     wrote (acs_designer_workspace.typed_lines_of); a row that says what they say is
     his own entry («brief:form»): it holds, and no reader is asked what he meant.
-    ``building`` is not read."""
+    ``building`` is not read. Rows an AI read (acs_facts.start_rows) are given back alone: no
+    pattern reads that brief (brief_rows)."""
     import acs_brief_check as BRIEF
     rows = [dict(r) for r in stated if isinstance(r, dict)]
     ids = {r.get("id") for r in rows}

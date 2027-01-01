@@ -652,7 +652,9 @@ class Routes(unittest.TestCase):
         real = A.overview
 
         def overview(scope, actor, *, fresh=False):
-            return real(scope, actor, fresh=fresh, store=Store(error=PlanError("ADMIN_NOT_LISTED", "x")),
+            # NOW, not the real clock: in the first hour of a month no hour is over yet, so nobody is asked
+            # and nobody refuses (the suite failed at 00:28 UTC on 1 January 2027).
+            return real(scope, actor, fresh=fresh, now=NOW, store=Store(error=PlanError("ADMIN_NOT_LISTED", "x")),
                         cost_transport=httpx.MockTransport(api),
                         designer_client=D.Client(key=GEN_KEY, transport=httpx.MockTransport(
                             lambda r: httpx.Response(500, json={"error": {"message": GEN_KEY}}))))

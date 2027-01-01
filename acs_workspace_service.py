@@ -1018,6 +1018,8 @@ def stated_size_rows(command):
         return requirements
     import acs_understand as U
     import acs_brief_check as BC
+    if BC.read_by_ai(requirements):       # they are the whole reading of his words
+        return requirements
     from acs_plot_rules import VILLA, _confirmed, dwelling
     have = [r for r in requirements if isinstance(r, dict) and r.get("metric") == SIZE_METRIC]
     ids = {r.get("id") for r in requirements if isinstance(r, dict)}
@@ -1179,6 +1181,8 @@ def stated_rows(command):
         return requirements
     import acs_understand as U
     import acs_brief_check as BC
+    if BC.read_by_ai(requirements):
+        return requirements
     entrances = not command.get("source_id") and U._is_residential(brief_type(command))
     have = {r.get("role") or "main" for r in requirements if isinstance(r, dict) and r.get("metric") == ENTRANCE_METRIC}
     shapes = {BC.plain(str(r.get("label") or "")) for r in requirements
@@ -1329,6 +1333,8 @@ def generation_command(command, *, kept=False):
         out["brief"] = brief = typed_beside(brief, typed)
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
+    from acs_brief_check import from_a_request
+    out["requirements"] = requirements = from_a_request(requirements)
     _building_type(out, ask=not kept)
     if not kept and "source_id" not in out and "resume_job_id" not in out:
         _quick_draws(out)  # a job already started is resumed as it was accepted
@@ -1466,12 +1472,14 @@ def job_command(command):
     return chat_command(command) if command.get("action") == "chat_edit" else generation_command(command)
 
 
-def read_words(command):
+def read_words(command, reading=None):
     """CPU worker (acs_cpu_pool «read_words»): one command that carries the customer's own words,
     read and checked. Its readers take a second or more of a long description, and the server has one
     event loop: audit 25-12, one description of 20,000 characters kept every other customer waiting
     14 seconds. {"command"} is the checked command, or {"rows", "clashes", "doubts"} for the free listing;
-    a refusal comes back as data, {"error"}, since an exception does not cross the process."""
+    a refusal comes back as data, {"error"}, since an exception does not cross the process.
+    ``reading``: the stored reading the command names (acs_facts_read.of_job), read by the server and never
+    from the command; {"facts", "questions"} is that list with his answers and changes."""
     try:
         action = command.get("action")
         if action == "design_rows":
@@ -1481,7 +1489,10 @@ def read_words(command):
             return {"rows": rows, "clashes": clashes, "doubts": [text for _, text in doubts]}
         if action == "design":
             import acs_designer_workspace as DESIGNER
-            return {"command": DESIGNER.design_command(command)}
+            return {"command": DESIGNER.design_command(command, reading) if reading else DESIGNER.design_command(command)}
+        if action == "answer_reading":
+            import acs_facts_read as FACTS_READ
+            return FACTS_READ.answered(command, reading)
         if action == "read_brief":
             import acs_brief_reader as BRIEF
             return {"command": BRIEF.read_command(command)}

@@ -487,11 +487,14 @@ def typed_lines_of(command, brief):
     return lines
 
 
-def design_command(command):
+def design_command(command, reading=None):
+    """The checked start of a full design. ``reading``: the finished reading of his words that the command
+    names (``reading``, «فهمنا من وصفك»: acs_facts_read.of_job); the start then rests on its lines (read_start)."""
     from acs_workspace_service import checked_command
     out = checked_command(command, {"job_id", "brief", "expected_head", "confirmed",
                                     "source_id", "source_mode", "source_read", "requirements", "reread",
-                                    "draw_kit", "building_type", "openai_max_cents", "as_written", "typed_lines"})
+                                    "draw_kit", "building_type", "openai_max_cents", "as_written", "typed_lines",
+                                    *(("reading",) if reading else ())})
     doubts = written_doubts(out)
     if "openai_max_cents" in out:
         import acs_openai as OA
@@ -516,6 +519,8 @@ def design_command(command):
     if len(brief.strip()) > D.BRIEF_MAX_CHARS:
         raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
     typed = typed_lines_of(out, brief)   # kept in the command, for admit() and every later import
+    if reading:
+        return read_start(out, reading, typed)
     if typed:
         out["brief"] = brief = D.typed_beside(brief, typed)
     chosen = chosen_type(out)
@@ -536,6 +541,125 @@ def design_command(command):
     if doubts is not None:
         out["doubts"] = accepted_doubts(out.pop("as_written"), doubts, D.requirements_for(None, stated, brief, typed))
     return out
+
+
+def read_start(out, stored, typed):
+    """design_command of a start whose words an AI read: his list («فهمنا من وصفك»), with what he answered and changed
+    applied to the stored reading, is what the design is held to. Every sentence of his changes stands on a line of its
+    own after the description, so no one who reads the brief finds the old words alone; the rows are the list's
+    (acs_facts.start_rows) and his boxes', and no pattern reads the description, now or later (BC.read_by_ai).
+    A line he settled is his last word, then what he typed in a box, then what was read and left standing: a box beside
+    a line of another number is his box, never a refusal."""
+    import acs_brief_check as BC
+    import acs_facts as FACTS
+    import acs_facts_read as FR
+    sent, brief, shown = out.pop("reading"), out["brief"], out.pop("as_written", [])
+    boxes = [r for r in out.get("requirements") or [] if isinstance(r, dict) and r.get("source_id") == FACTS.HIS_ROW] \
+        if isinstance(out.get("requirements"), list) else out.get("requirements")
+    if out.get("source_id") is not None:
+        raise PlanError("INVALID_PLAN_COMMAND", FR.NOT_TAKEN)       # a drawing's start is today's
+    boxes = [] if boxes is None else stated_requirements(boxes, brief, read=True)
+    if stored["brief"] not in FR.words_of(brief, [*typed, *(r["evidence"] for r in boxes)]):
+        raise FR.stale()
+    found = FR.settle(stored, sent, chosen_type(out))
+    if found["type"] and found["type"].get("his"):
+        out["building_type"] = found["type"]["id"]                  # his answer is his later word
+    closed_types_refused(brief, chosen_type(out))
+    expected = out.get("expected_head")
+    if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
+        raise PlanError("STALE_REVISION", "معرّف النسخة غير صالح.")
+    his = {_subject(r) for r in found["was"]} | {_subject(r) for r in FACTS.start_rows(
+        stored["brief"], _said_after(stored["brief"], found), found) if r["source_id"] == FACTS.HIS_ROW}
+    boxes, beside = _his_boxes(brief, boxes, typed, found["touched"], his)
+    out["brief"] = brief = _said_after("\n".join([brief, *beside]), found)
+    if len(brief.strip()) > D.BRIEF_MAX_CHARS:
+        raise PlanError("DESCRIPTION_TOO_LONG", brief_length_message(len(brief.strip())))
+    held, sides = {_subject(r) for r in boxes}, {r["metric"] for r in boxes} >= {"site_width_m", "site_depth_m"}
+    read = [r for r in FACTS.start_rows(stored["brief"], brief, found) if r["source_id"] == FACTS.HIS_ROW
+            or not (_subject(r) in held or sides and r["metric"] == "stated_plot_m" or boxes and r["metric"] == BC.NONE_STATED)]
+    out["requirements"] = rows = boxes + read
+    _checked_rows(rows, brief)
+    refused = _read_fit(rows, found)
+    if refused and not BC.was_told(refused[1], shown):
+        raise PlanError(*refused)                                    # said once: his yes starts it (written_doubts)
+    out["typed_lines"] = [*typed, *(x["text"] for x in found["said"])]
+    out["doubts"] = {"read_by": BC.READ_MARK, "held": [x["text"] for x in found["said"]]
+                     + ["%s: %s" % (r["label"], r["shown"]) for r in boxes if r.get("label") and r.get("shown")],
+                     "said": [q["text"] for q in found["questions"]] + ["«%s»" % x["quote"] for x in found["lines"]
+                                                                        if x["state"] == "ask" and x["n"] not in {q["n"] for q in found["questions"]}]
+                     + [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)]}
+    return out
+
+
+def _subject(row):
+    """What a row is about: a line of the list and a box that say the same thing of the same place meet in it."""
+    import acs_brief_check as BC
+    row, told = row.get("about") or row, row.get("told") is True and not row.get("about")
+    what = ("told", row["id"]) if told else ("thing", row["key"]) if row.get("key") else BC._subject(row)
+    return what, row.get("level"), row.get("scope") if row.get("scope") != "building" else None
+
+
+def _said_after(brief, found):
+    """``brief``, then each sentence that says what he changed or answered on his list, on a line of its own."""
+    return "\n".join([brief, *(x["text"] for x in found["said"])])
+
+
+def _his_boxes(brief, stated, typed, touched, settled):
+    """(the rows of what he typed in boxes, the lines of it that ``brief`` does not hold yet). ``typed``: sentences ACS
+    wrote for his boxes, the one thing read here by rule. A value whose line he then changed on the list
+    (``touched``: its place in the brief; ``settled``: _subject of the same thing said elsewhere) is not held any more."""
+    import acs_brief_check as BC
+    held, beside, rows, at = {line.strip() for line in brief.split("\n")}, [], [], {}
+    for start, line in _lines_at(brief):
+        at.setdefault(line.strip(), start + len(line) - len(line.lstrip()))
+    end = len(brief)
+    for row in stated:
+        start = brief.rfind(row["evidence"])
+        rows.append(dict(row, source_span={"start": start, "end": start + len(row["evidence"])}))
+    for k, line in enumerate(dict.fromkeys(line.strip() for line in typed), 1):
+        found = [r for r in BC.extract(line, stated) if r["metric"] != BC.NONE_STATED]
+        start = at.get(line)
+        if start is None:
+            found = [r for r in found if _subject(r) not in settled]
+            if not found:
+                continue
+            start = end + 1
+            beside.append(line)
+            end = start + len(line)
+        rows += [dict(r, id="box-%d-%s" % (k, r["id"]), source_id="brief:form",
+                      source_span={"start": start + r["source_span"]["start"], "end": start + r["source_span"]["end"]}) for r in found]
+    kept, seen = [], set()
+    for row in rows:
+        a, b = row["source_span"]["start"], row["source_span"]["end"]
+        if _subject(row) in {*settled, *seen} or any(x < b and a < y for x, y in touched):
+            continue
+        seen.add(_subject(row))
+        kept.append(dict(row, read_by=BC.READ_MARK))
+    return kept, beside
+
+
+def _lines_at(brief):
+    at = 0
+    for line in brief.split("\n"):
+        yield at, line
+        at += len(line) + 1
+
+
+def _checked_rows(rows, brief):
+    """The rows as the review will take them: a wrong one is found here, before anything is paid for."""
+    from acs_plan_projection import _requirements
+    from acs_plan_review import canonical
+    from types import SimpleNamespace
+    _requirements(SimpleNamespace(requirements_json=canonical(rows), brief=brief))
+
+
+def _read_fit(rows, found):
+    """fit_refusal over the lines that say a number outright: «حوالي»، «لا يزيد عن» settle no sum, and a storey named
+    beside the count («ملحق»، «قبو») is counted by nobody here, so the sum of the rooms is not said at all."""
+    sure = [r for r in rows if r.get("bound") not in ("about", "max") and not (r["metric"] == "level_count" and "bound" in r)]
+    refused = fit_refusal("", sure)
+    more = any(x["state"] == "read" and x["fact"]["kind"] in ("basement", "annex") and x["fact"].get("state") != "ruled_out" for x in found["lines"])
+    return None if refused and refused[0] == ROOMS_EXCEED and more else refused
 
 
 def written_doubts(command, listing=False):
@@ -955,14 +1079,15 @@ def _stated_number(row):
         and (metric != "level_count" or type(value) is int)
 
 
-def stated_requirements(rows, brief, doubts=None):
+def stated_requirements(rows, brief, doubts=None, read=False):
     """The client's stated plot and floor count, checked: requested rows of
     STATED_METRICS only, each once, its evidence in the brief the designer gets.
     A row whose number is not what its own words say («عدد الأدوار 2» quoting
     «٤ أدوار») is not his: it is read again from those words, or left out when
     they state several numbers, and the brief is then read for it
-    (acs_brief_check.held_to_its_words; D.requirements_for reads the brief)."""
-    from acs_brief_check import held_to_its_words, plot_conflict
+    (acs_brief_check.held_to_its_words; D.requirements_for reads the brief).
+    ``read``: an AI read the brief, so no pattern looks for a difference in it (read_start)."""
+    from acs_brief_check import from_a_request, held_to_its_words, plot_conflict
     from acs_plan_projection import _requirements
     from acs_plan_review import canonical
     from types import SimpleNamespace
@@ -970,7 +1095,7 @@ def stated_requirements(rows, brief, doubts=None):
     if not isinstance(rows, list) or len(rows) > len(STATED_METRICS):
         raise bad
     seen, kept = set(), []
-    for row in rows:
+    for row in from_a_request(rows):
         if not isinstance(row, dict) or row.get("metric") not in STATED_METRICS or row["metric"] in seen \
                 or row.get("source") != "requested" or row.get("confirmed") is not True:
             raise bad
@@ -987,6 +1112,8 @@ def stated_requirements(rows, brief, doubts=None):
             raise bad
         kept.append(row)
     _requirements(SimpleNamespace(requirements_json=canonical(kept), brief=brief))
+    if read:
+        return kept
     # Live 2026-12-11: a plot the brief says and a different one in the fields held the
     # fields' and dropped the brief's without a word (acs_brief_check.plot_conflict).
     clash = plot_conflict(brief, kept)

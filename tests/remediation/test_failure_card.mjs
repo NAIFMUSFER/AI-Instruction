@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {ownerText} from '../../public/app/ui/brief-review.mjs';
+import {fromList,ownerText} from '../../public/app/ui/brief-review.mjs';
 // The card's word tables live in failure-words.mjs (FB-15, the page's size cap); the
 // page imports them, so the card's slice runs with them as the page does.
 import * as failureWords from '../../public/app/ui/failure-words.mjs';
@@ -26,7 +26,7 @@ function setup({head='R1',answer=null,agree=true,limit=null,scope,left}={}){
     replaceChildren(){this.children=[];},append(child){this.children.push(child);},focus(){},scrollIntoView(){},dispatchEvent(){}});}
     return nodes.get(id);};
   const context=vm.createContext({...failureWords,
-    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope,designer_daily_limit:limit,...(left===undefined?{}:{designer_remaining:left})},trialUsedUp,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,
+    $:node,pendingJob:null,state:{head,revision_id:head,designer_limit_scope:scope,designer_daily_limit:limit,...(left===undefined?{}:{designer_remaining:left})},trialUsedUp,Event:class{constructor(name){this.type=name;}},ownerWords:ownerText,fromList,
     el:(tag,text,parent,className)=>{const n={tag,textContent:text,className,dataset:{},childElementCount:0,children:[],listeners:{},setAttribute(){},
       addEventListener(type,fn){this.listeners[type]=fn;},append(child){this.children.push(child);this.childElementCount++;}};parent?.append?.(n);return n;},
     fileButtons:(list,job,files)=>{for(const f of files)list.append({tag:'button',textContent:f.filename});},

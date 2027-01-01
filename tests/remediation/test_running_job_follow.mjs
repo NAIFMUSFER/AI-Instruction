@@ -17,12 +17,12 @@ const fStart=source.indexOf('function followRunning(){'),fEnd=source.indexOf('\n
 assert.ok(fStart>0&&fEnd>fStart,'the follow helper is found');
 const follow=source.slice(fStart,fEnd);
 
-function open({stored=null,running,brief=''}){
+function open({stored=null,running,brief='',listed}){
   const begun=[],inputs=[];let polled=0;
   const box={value:brief,dispatchEvent:event=>inputs.push(event.type)};
   const context=vm.createContext({
     localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',
-    state:{running_job:running},pendingJob:null,Date,Number,JSON,Event:class{constructor(type){this.type=type;}},
+    state:{running_job:running,...(listed?{reading_facts:true}:{})},pendingJob:null,Date,Number,JSON,Event:class{constructor(type){this.type=type;}},
     beginJob(id,saved){begun.push({id,saved:JSON.parse(JSON.stringify(saved))});context.pendingJob=id;},
     $:id=>id==='cwBrief'?box:{hidden:true},setBusy(){},safeError(){},autoPoll:async()=>{polled++;},ownerWords:ownerText,
   });
@@ -54,6 +54,10 @@ const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
   const quick=open({running:{id:JOB,design:false,created_at:'2026-11-28T19:59:16Z',kind:'generate',
     brief:brief+'\n\nنوع المشروع: سكني / عمارة / فيلا\nإجمالي الشقق: 6\nعدد الشقق في كل دور: 2'}});
   assert.equal(quick.box.value,brief,'the owner\'s words, not the lines the page added');
+  // «فهمنا من وصفك»: what he changed on the list stands after his words in the design's brief, never in his box.
+  const settled=listed=>open({listed,running:{id:JOB,design:true,created_at:'2026-11-28T19:59:16Z',kind:'design',brief:brief+'\nتصحيح مني: دور واحد\nلا أقصد: بلا قبو'}}).box.value;
+  assert.equal(settled(true),brief);
+  assert.equal(settled(false),brief+'\nتصحيح مني: دور واحد\nلا أقصد: بلا قبو','where no list is shown such lines are his own');
   console.log('PASS: the running design\'s description fills an empty box, never a written one');
 }
 {

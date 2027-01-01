@@ -301,10 +301,14 @@ def checked(text, reply, building_type=None):
     except (FACTS.FactsError, PlanError):
         return None
     finally:
-        # A worker lives for many descriptions, and what is kept of a long one takes a megabyte.
-        for kept in list(vars(FACTS).values()):
-            if hasattr(kept, "cache_clear"):
-                kept.cache_clear()
+        forget()
+
+
+def forget():
+    """A worker lives for many descriptions, and what is kept of a long one takes a megabyte."""
+    for kept in list(vars(FACTS).values()):
+        if hasattr(kept, "cache_clear"):
+            kept.cache_clear()
 
 
 def receipt(command, reply, reading):
@@ -329,3 +333,84 @@ def shown(checkpoint):
         return {"facts": FACTS.lines(checkpoint["reading"]), "questions": list(checkpoint["reading"]["questions"])}
     except Exception:                       # noqa: BLE001
         return {"facts": None, "questions": []}
+
+
+# ── his answers and changes on that list, and the start that carries them ────
+STALE = "تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم."
+NOT_TAKEN = "إجاباتك أو تصحيحاتك على ما فهمناه غير صالحة. لم يبدأ التصميم ولم يُحتسب عليك شيء. حدّث الصفحة ثم أعد المحاولة."
+PRESSES = 60                 # answers, and changes, of one list
+_JOB = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)
+_LINE = re.compile(r"0|[1-9][0-9]{0,3}")
+
+
+def stale():
+    return PlanError("READING_STALE", STALE)
+
+
+def his(reading):
+    """(the reading's job, {n: code}, {n: change}) as the page sends them; what has another shape is refused."""
+    bad = PlanError("INVALID_PLAN_COMMAND", NOT_TAKEN)
+    if not isinstance(reading, dict) or set(reading) - {"job_id", "answers", "changes"} \
+            or not isinstance(reading.get("job_id"), str) or not _JOB.fullmatch(reading["job_id"]):
+        raise bad
+    found = []
+    for name, kind in (("answers", str), ("changes", dict)):
+        said = {} if reading.get(name) is None else reading[name]
+        if not isinstance(said, dict) or len(said) > PRESSES or not all(
+                isinstance(n, str) and _LINE.fullmatch(n) and isinstance(what, kind) for n, what in said.items()):
+            raise bad
+        found.append({int(n): what for n, what in said.items()})
+    return (reading["job_id"].lower(), *found)
+
+
+def of_job(store, project_id, actor_id, reading):
+    """The finished reading of this project and this account that he answered, as ``settle`` takes it."""
+    job_id = his(reading)[0]
+    rows = store._request("GET", "/rest/v1/acs_workspace_jobs?project_id=eq." + project_id + "&id=eq." + job_id
+                          + "&created_by=eq." + actor_id + "&state=eq.SUCCEEDED&checkpoint->>kind=eq." + KIND
+                          + "&select=id,resume_command,checkpoint&limit=1")
+    if not isinstance(rows, list):
+        raise PlanError("STORE_UNAVAILABLE", "تعذّر فتح قراءة وصفك الآن. أعِد المحاولة بعد قليل.")
+    row = rows[0] if rows and isinstance(rows[0], dict) else {}
+    receipt, asked = (row.get(k) if isinstance(row.get(k), dict) else {} for k in ("checkpoint", "resume_command"))
+    if receipt.get("kind") != KIND or not isinstance(receipt.get("reply"), dict) or not isinstance(asked.get("brief"), str) \
+            or receipt.get("key") != key(asked["brief"]):
+        raise stale()          # not his, not found, or read by rules that have changed since
+    return {"brief": asked["brief"], "building_type": asked.get("building_type"), "reply": receipt["reply"]}
+
+
+def settle(stored, reading, building_type=None):
+    """acs_facts.settled of that job's reply, checked again from the reply itself: what he sends is applied here alone."""
+    _, answers, changes = his(reading)
+    try:
+        return FACTS.settled(stored["brief"], stored["reply"], building_type, answers, changes)
+    except FACTS.NotHis:
+        raise PlanError("INVALID_PLAN_COMMAND", NOT_TAKEN) from None
+    finally:
+        forget()
+
+
+def answered(command, stored):
+    """CPU worker (acs_workspace_service.read_words): the list as it stands with what he answered and changed."""
+    from acs_workspace_service import checked_command
+    command = checked_command(command, {"reading", "building_type"})
+    chosen = command.get("building_type", stored["building_type"])
+    if chosen is not None:
+        import acs_programs as P
+        if not isinstance(chosen, str) or P.program(chosen) is None:
+            raise PlanError("INVALID_BUILDING_TYPE", "اختر نوع المبنى من القائمة.")
+        chosen = chosen.lower()
+    found = settle(stored, command["reading"], chosen)
+    return {"facts": FACTS.lines(found), "questions": found["questions"]}
+
+
+def words_of(brief, beside=()):
+    """The words of ``brief`` that were read: all of it, then without the lines at its end that are not his own words
+    (``beside``: what his boxes wrote there, his type), one after the other. Longest first."""
+    yield brief
+    beside = {line.strip() for line in beside}
+    while "\n" in brief:
+        brief, _, last = brief.rpartition("\n")
+        if last.strip() and last.strip() not in beside and not last.strip().startswith("نوع المبنى:"):
+            return
+        yield brief

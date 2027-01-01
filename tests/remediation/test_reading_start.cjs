@@ -1,0 +1,311 @@
+'use strict';
+// «فهمنا من وصفك» before a full design, on the shipped page: a customer writes his description, presses
+// «صمّم المشروع بالكامل», sees what ACS understood, corrects it, answers or not, and starts.
+// The reading is answered by lib_reading_server.cjs, which refuses an unknown field as the server
+// does; the rest is the real workspace behind its offline stand-ins (lib_member_browser.cjs).
+// Every description is invented. No provider is asked.
+// ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
+const assert=require('node:assert/strict');
+const {cases,delay}=require('./lib_member_browser.cjs');
+const {HOME,LONG,BOXED,boxed,Reader}=require('./lib_reading_server.cjs');
+
+// The page of a signed-in customer whose server reads descriptions.
+async function reads(K,size,options){
+ const server=new Reader(options),context=await K.device({studio:false,...size,before:(a,s)=>server.before(a,s),change:(a,b)=>server.change(a,b)}),page=await context.newPage();
+ await K.signIn(page);await K.idle(page);
+ return {server,context,page};
+}
+const PHONE={width:393,height:851,phone:true},SMALL={width:360,height:740,phone:true},DESK={width:1280,height:900};
+const dialog='#cwPaidConfirm',title=page=>page.locator('#cwPaidConfirmTitle').innerText();
+const list=page=>page.waitForFunction(()=>document.querySelector('#cwPaidConfirm').open&&document.querySelector('#cwPaidConfirmTitle').textContent==='فهمنا من وصفك',null,{timeout:30000});
+const says=(page,text)=>page.waitForFunction(t=>document.querySelector('.cw-reading [role=status]')?.textContent.includes(t),text,{timeout:20000});
+const press=(page,key)=>page.locator(dialog+' [data-key="'+key+'"]').click();
+const lines=page=>page.locator('.cw-reading-text').allInnerTexts();
+// A number that says otherwise than his words opens the questions card above the button as he leaves the box: a
+// press that starts before it is there ends on the card (today's page too). He sees it, then presses.
+const floors=async(page,n)=>{await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill(n);await page.locator('#cwLevels').blur();await page.locator('#cwClarifications').waitFor({state:'visible'});};
+const ask=async(page,words)=>{if(words)await page.locator('#cwBrief').fill(words);await page.locator('#cwDesignFull').click();};
+const actions=(context,from=0)=>context.sent.slice(from).map(s=>s.action).filter(Boolean);
+// Nothing of the dialog reaches past it, no button is smaller than a finger, no button's words are cut.
+async function fits(page,least=44){
+ const seen=await page.evaluate(least=>{
+  const d=document.querySelector('#cwPaidConfirm'),box=d.getBoundingClientRect(),out=[];
+  if(document.documentElement.scrollWidth>innerWidth)out.push('the page scrolls sideways');
+  if(d.scrollWidth>d.clientWidth)out.push('the dialog scrolls sideways');
+  if(box.left<0||box.right>innerWidth||box.top<0||box.bottom>innerHeight+1)out.push('the dialog leaves the screen');
+  for(const n of d.querySelectorAll('button,input,p,li,h2,h3,small,span')){
+   const r=n.getBoundingClientRect();if(!r.width||n.classList.contains('cw-sr'))continue;
+   if(n.matches('li')&&getComputedStyle(n).listStyleType!=='none'&&parseFloat(getComputedStyle(n.parentElement).paddingInlineStart)<16)out.push('the bullet hangs outside: '+n.textContent.slice(0,40));
+   if(r.left<box.left-1||r.right>box.right+1)out.push('outside: '+n.textContent.slice(0,40));
+   if(n.matches('button,input')&&(r.height<least||r.width<least))out.push('small: '+(n.textContent||n.dataset.key)+' '+Math.round(r.width)+'x'+Math.round(r.height));
+   if(n.matches('button')&&n.scrollWidth>n.clientWidth+1)out.push('cut: '+n.textContent);
+  }
+  return out;
+ },least);
+ assert.deepEqual(seen,[]);
+}
+
+// The bar with the start stays at the bottom: what he opened or is on is never behind it.
+const clear=(page,what)=>page.evaluate(what=>{
+ const n=what?document.querySelector(what):document.activeElement,r=n.getBoundingClientRect(),bar=document.querySelector('#cwPaidConfirm .cw-actions').getBoundingClientRect(),top=document.querySelector('#cwPaidConfirm').getBoundingClientRect().top;
+ return n.closest('.cw-actions')||r.top>=top-1&&r.bottom<=bar.top+1?'':'behind the bar: '+(what||n.dataset.key)+' '+Math.round(r.bottom)+' > '+Math.round(bar.top);
+},what);
+
+// ── the cases ───────────────────────────────────────────────────────────────
+// The switch is closed: the server says nothing of it, and nothing is new.
+const TODAY='أبغى فيلا من دورين على أرض 20 × 30 م، فيها مجلس رجال وصالة وأربع غرف نوم، بدون قبو، وفيها مصعد وصالة دائرية.';
+async function closed(K){
+ const context=await K.device({...PHONE,studio:false}),page=await context.newPage(),files=[];
+ page.on('request',r=>{const path=new URL(r.url()).pathname;if(/\.m?js$/.test(path))files.push(path);});
+ await K.signIn(page);await K.idle(page);
+ const from=context.sent.length;
+ await page.locator('#cwBrief').fill(TODAY);const text=await K.askDesign(page);
+ assert.deepEqual(text.split('\n').map(s=>s.trim()).filter(Boolean),['بدء التصميم الكامل؟',
+  'نوع المبنى: فيلا، كما في وصفك. يحوّل المصمم وصفك إلى مخططات ومجسم وملف AutoCAD، ويعرض الافتراضات ونتائج الفحص في التقرير. نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية. عند إرفاق مخطط أو تعذّر بدء الطلب، نستخدم خدمة بديلة تحتفظ بجلسة التصميم. يستغرق عادةً من 20 إلى 37 دقيقة، وهو مجاني في الفترة التجريبية. النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص. يمكنك مغادرة الصفحة والعودة لمتابعته. سياسة الخصوصية',
+  'سنقارن التصميم بما قرأناه في وصفك، ونعرض عليك كل فرق قبل الاعتماد:','عدد الأدوار: 2','أبعاد الأرض: 20 × 30 م','عدد غرف النوم: 4','مصعد: موجود','مجلس الرجال: موجود','قبو: لا يُرسم — كما في وصفك',
+  'وبقية ما في وصفك يصل إلى المصمم كما كتبته، ثم يقارن الذكاء الاصطناعي التصميم بوصفك كله إن تيسّر، ويعرض لك النتيجة بندًا بندًا.',
+  'في طلبك ما لا نرسمه بعد (1). سيبقى التصميم مسودة، ولا يُعتمد ما لم تثبت مطابقته لوصفك إلا بإقرارك. يمكنك تعديل الوصف قبل البدء.',
+  '«صالة دائرية»: يُرسم بجدار خارجي منحني — الغرفة الدائرية بالكامل غير مدعومة بعد','ابدأ التصميم الكامل','تعديل الطلب','ليس الآن']);
+ // the dialog's own parts, no more and no fewer, and the focus on the way back
+ assert.deepEqual(await page.evaluate(()=>[[...document.querySelectorAll('#cwPaidConfirm [id]')].map(n=>n.id),document.querySelector('#cwPaidConfirm').className,document.activeElement.id]),
+  [['cwPaidConfirmTitle','cwPaidConfirmDoubts','cwPaidConfirmText','cwPaidConfirmHeld','cwPaidConfirmHeldLead','cwPaidConfirmList','cwPaidConfirmMore','cwPaidConfirmNotDone','cwPaidConfirmNotDoneLead','cwPaidConfirmNotDoneList','cwConfirmGenerate','cwEditRequest','cwCancelGenerate'],'cw-dialog','cwCancelGenerate']);
+ await K.shot(page,'switch-closed');
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const sent=context.sent.slice(from).filter(s=>s.action!=='generated_versions'&&s.action!=='job');
+ const row={id:'stated-level_count',metric:'level_count',expected:2,source_id:'brief:text',evidence:'دورين',source_span:{start:13,end:18},source:'requested',confirmed:true};
+ assert.deepEqual(sent,[
+  {action:'design_rows',brief:TODAY,as_written:true,plot:{streets:[],setbacks_m:{},parking:{placement:'front_setback'},landing_entries:false}},
+  {action:'design_rows',brief:TODAY,requirements:[row],as_written:true},
+  {action:'design',job_id:sent[2].job_id,brief:TODAY,expected_head:null,confirmed:true,requirements:[row]}]);
+ assert.ok(files.some(f=>f.endsWith('/ui/connected-workspace.mjs')),'the page\'s files were seen');
+ assert.deepEqual(files.filter(f=>/brief-list/.test(f)),[],'the list\'s file is not fetched');
+ assert.deepEqual(context.errors,[]);
+}
+
+// A phone: he waits, sees what was understood, corrects a number in two presses, answers, and starts.
+async function phone(K){
+ const {server,context,page}=await reads(K,PHONE);server.held=true;
+ await ask(page,HOME);await page.waitForFunction(()=>document.querySelector('#cwPaidConfirmTitle').textContent==='نقرأ وصفك الآن…');
+ // While he waits: seconds, no promise, the way back in focus, and no start to press by mistake.
+ await page.waitForFunction(()=>/مضى من الوقت: \d ثوانٍ/.test(document.querySelector('.cw-reading-clock').textContent),null,{timeout:15000});
+ const waiting=await page.locator(dialog).innerText();
+ assert.ok(!/دقيقة|دقائق|خلال|يستغرق/.test(waiting),'no guessed time: '+waiting);
+ assert.match(waiting,/خدمة ذكاء اصطناعي خارجية/);assert.ok(await page.locator(dialog+' a:has-text("سياسة الخصوصية")').isVisible());
+ assert.equal(await page.evaluate(()=>document.activeElement.id),'cwCancelGenerate');
+ assert.equal(await page.locator('#cwCancelGenerate').innerText(),'أوقف الانتظار وارجع إلى وصفي');
+ assert.equal(await page.locator('#cwConfirmGenerate').isVisible(),false);
+ await fits(page);await K.shot(page,'393-1-waiting');
+ server.held=false;await list(page);
+ assert.deepEqual(await lines(page),['نوع المبنى: فيلا','أرض 20 × 30 م','دوران','مجلس رجال في الدور الأرضي','صالة في الدور الأرضي','مطبخان في الدور الأرضي','4 غرف نوم في الدور الأول','مصعد','بلا قبو','«ولا تنسون ركن القهوة»']);
+ assert.equal(await title(page),'فهمنا من وصفك');assert.equal(await page.evaluate(()=>document.activeElement.id),'cwPaidConfirmTitle');
+ assert.equal(await page.evaluate(()=>document.querySelector('#cwPaidConfirm').scrollTop),0);
+ assert.ok(await page.locator('#cwConfirmGenerate').isEnabled(),'a question does not lock the start');
+ await fits(page);await K.shot(page,'393-2-list');
+ // two presses: «غيّر», then +
+ await press(page,'change 6');assert.equal(await clear(page,'.cw-reading-box'),'');await press(page,'more 6');
+ await says(page,'صار في القائمة: 5 غرف نوم في الدور الأول.');
+ assert.equal(await page.locator('.cw-reading-box input').inputValue(),'5');
+ assert.ok((await page.locator('.cw-reading-lines li:has(.cw-reading-box)').innerText()).includes('صحّحته إلى 5'));
+ await fits(page);await K.shot(page,'393-3-change-number');
+ // a number the line can not hold is said and not taken
+ await page.locator('.cw-reading-box input').fill('99');await press(page,'change 6');
+ assert.equal(await page.locator('.cw-reading-wrong').innerText(),'اكتب عددًا من 1 إلى 40.');await fits(page);await K.shot(page,'393-4-wrong-number');
+ await page.locator('.cw-reading-box input').fill('٦');await press(page,'change 6');await says(page,'6 غرف نوم');
+ assert.equal(await page.locator('.cw-reading-box').count(),0);
+ // the last row in sight: its box opens where he can see it
+ await page.locator(dialog).evaluate(d=>{const li=d.querySelector('[data-key="change 9"]').closest('li'),bar=d.querySelector('.cw-actions');d.scrollTop+=li.getBoundingClientRect().bottom-bar.getBoundingClientRect().top;});
+ await press(page,'change 9');assert.equal(await clear(page,'.cw-reading-box'),'');await press(page,'change 9');
+ await press(page,'change 8');await press(page,'state 8');await says(page,'بلا مصعد');
+ await press(page,'change 4');await press(page,'drop 4');await says(page,'أزلناه من القائمة: صالة في الدور الأرضي.');
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.key),'undo 4','the way to take it back is where he pressed');
+ await fits(page);await K.shot(page,'393-5-changed');
+ await press(page,'answer 7 room');await says(page,'سجّلنا جوابك: لكل غرفة.');
+ assert.equal(await page.locator('[data-key="answer 7 room"]').getAttribute('aria-pressed'),'true');
+ await K.shot(page,'393-6-answered');
+ const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const design=context.sent.slice(from).find(x=>x.action==='design'),read=context.sent.find(x=>x.action==='read_brief');
+ assert.deepEqual(design,{action:'design',job_id:design.job_id,brief:HOME,expected_head:null,confirmed:true,
+  reading:{job_id:read.job_id,answers:{7:'room'},changes:{4:{drop:true},6:{value:6},8:{state:'ruled_out'}}}});
+ assert.equal(actions(context).filter(a=>a==='read_brief').length,1);assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);assert.deepEqual(context.outside,[]);
+}
+// The smallest phone and a long description: grouped, folded with its count, and the questions first.
+async function longList(K){
+ const {server,context,page}=await reads(K,SMALL);
+ await ask(page,LONG);await list(page);
+ const seen=await lines(page);assert.ok(seen.length<=12,String(seen.length));
+ for(const must of ['أرض 40 × 50 م','3 أدوار','بلا مسبح','بلا قبو'])assert.ok(seen.includes(must),must);
+ const fold=page.locator('[data-key="fold"]'),count=Number((await fold.innerText()).match(/\d+/)[0]);
+ assert.match(await page.locator('.cw-reading').innerText(),/^سؤالان قبل أن تبدأ$/m);
+ await fits(page);await K.shot(page,'360-1-long');
+ await page.locator('#cwPaidConfirm').evaluate(d=>{d.scrollTop=d.scrollHeight;});await K.shot(page,'360-2-long-end');
+ assert.equal(await fold.getAttribute('aria-expanded'),'false');
+ await fold.click();const all=await lines(page);
+ assert.equal(all.length,seen.length+count,'the button says how many it holds');assert.equal(await fold.innerText(),'اعرض أقل');
+ assert.equal(await page.evaluate(()=>document.activeElement.dataset.key),'fold');
+ await fits(page);
+ await page.locator('[data-key="change 20"]').click();await fits(page);await K.shot(page,'360-3-change-far');
+ await press(page,'drop 20');await says(page,'أزلناه');await fold.click();
+ assert.ok((await lines(page)).includes('غرفة رقم 17 بنافذة على الحوش'),'a line he touched is not folded away');
+ // A question his own words answer: back to them, and nothing he did is lost.
+ await press(page,'leave 36');await says(page,'تركت السؤال. يقرؤه المصمم في وصفك ويقرره.');await press(page,'complete 3');
+ // the browser reports «closed» a moment after the dialog shuts, and the page takes him to his words on that report
+ await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.id==='cwBrief',null,{timeout:10000});
+ assert.equal(await page.locator('#cwBrief').inputValue(),LONG);await K.says(page,'لم يبدأ التصميم',10000);
+ assert.match(await K.status(page),/^لم يبدأ التصميم\. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة\.$/);
+ await ask(page);await list(page);
+ assert.equal(await page.locator('.cw-reading-dropped').count(),1);assert.equal(await page.locator('[data-key="leave 36"]').getAttribute('aria-pressed'),'true');
+ assert.equal(actions(context).filter(a=>a==='read_brief').length,1,'read once');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// A desk and a keyboard alone: from the button to the start.
+async function keyboard(K){
+ const {server,context,page}=await reads(K,DESK);
+ const at=()=>page.evaluate(()=>document.activeElement.dataset?.key||document.activeElement.id);
+ const to=async key=>{for(let i=0;i<60;i++){if(await at()===key){assert.equal(await clear(page),'');return;}await page.keyboard.press('Tab');}throw new Error('Tab does not reach '+key);};
+ const ringed=()=>page.evaluate(()=>{const s=getComputedStyle(document.activeElement);return s.outlineStyle!=='none'&&parseFloat(s.outlineWidth)>0||s.boxShadow!=='none';});
+ await page.locator('#cwBrief').fill(HOME);await page.locator('#cwDesignFull').focus();await page.keyboard.press('Enter');await list(page);
+ await fits(page);await K.shot(page,'1280-1-list');
+ await to('answer 7 building');assert.ok(await ringed());await page.keyboard.press('Space');await says(page,'للمبنى كله');assert.equal(await at(),'answer 7 building','focus stays');
+ await to('change 5');await page.keyboard.press('Enter');assert.equal(await at(),'less 5');
+ await page.keyboard.press('Tab');assert.equal(await at(),'number 5');
+ assert.equal(await page.evaluate(()=>document.activeElement.getAttribute('aria-label')),'مطبخان في الدور الأرضي');
+ await page.keyboard.press('Control+A');await page.keyboard.type('3');await says(page,'3 مطابخ في الدور الأرضي');
+ assert.equal(await at(),'number 5','the list was told and he goes on typing');await K.shot(page,'1280-2-typing');
+ // Esc puts it back and closes the box, not the dialog; Enter keeps it.
+ await page.keyboard.press('Escape');assert.equal(await at(),'change 5');assert.ok(await page.locator(dialog).isVisible());
+ await says(page,'مطبخان في الدور الأرضي');assert.equal(await page.locator('.cw-reading-mark:visible').count(),0);
+ await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Control+A');await page.keyboard.type('4');await page.keyboard.press('Enter');
+ assert.equal(await at(),'change 5');await says(page,'4 مطابخ في الدور الأرضي');
+ // A change that raises a question says so on its line, and the way to it is one press.
+ await page.keyboard.press('Shift+Tab');await to('change 1');await page.keyboard.press('Enter');await page.keyboard.press('Enter');await says(page,'فتح تغييرك سؤالًا لك.');
+ await to('to 6');await K.shot(page,'1280-3-raised');await page.keyboard.press('Enter');assert.equal(await at(),'answer 6 n6');
+ await page.keyboard.press('Tab');await page.keyboard.press('Enter');await says(page,'سجّلنا جوابك: دور واحد.');
+ await fits(page);await K.shot(page,'1280-4-answered');
+ const from=context.sent.length;await to('cwConfirmGenerate');await page.keyboard.press('Enter');await K.running(page);
+ assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading,{job_id:context.sent.find(x=>x.action==='read_brief').job_id,answers:{6:'n1',7:'building'},changes:{1:{value:1},5:{value:4}}});
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// The reading fails: why, his words untouched, another try, and the start as he wrote it, which is today's.
+async function failed(K){
+ const {server,context,page}=await reads(K,PHONE);
+ server.fails=['ACS_TIMEOUT','تعذّرت قراءة وصفك آليًا الآن: لم يصل الرد في وقته. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
+ await ask(page,HOME);const off=()=>page.waitForFunction(()=>document.querySelector('#cwPaidConfirmTitle').textContent==='تعذّرت قراءة وصفك آليًا الآن',null,{timeout:20000});
+ await off();
+ assert.match(await page.locator('.cw-reading').innerText(),/لم يصل الرد في وقته\. يصل وصفك كله إلى المصمم كما كتبته\. ابدأ به الآن، أو أعد المحاولة\./);
+ assert.deepEqual(await page.locator(dialog+' .cw-actions button:visible').allInnerTexts().then(all=>all.slice(0,2)),['ابدأ بوصفي كما كتبته','أعد المحاولة']);
+ assert.ok(await page.locator('#cwPaidConfirmHeld').isVisible(),'what the page read by itself stands, as today');
+ await fits(page);await K.shot(page,'393-7-failed');
+ server.fails=null;await press(page,'retry');await list(page);assert.equal(await page.locator('[data-key="retry"]').count(),0);
+ // and once more, to start without it: nothing of the reading goes along
+ await page.locator('#cwCancelGenerate').click();server.fails=['PROVIDER_FAILED','تعذّرت قراءة وصفك آليًا الآن: تعذّر الوصول إلى الخدمة. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
+ await ask(page,TODAY);await off();const from=context.sent.length;
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const design=context.sent.slice(from).find(x=>x.action==='design');
+ assert.deepEqual(Object.keys(design).sort(),['action','brief','confirmed','expected_head','job_id','requirements']);assert.equal(design.brief,TODAY);
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// He never waits against his will and never pays twice: stop, come back, change the words, load the page again.
+async function comingBack(K){
+ const {server,context,page}=await reads(K,PHONE),readings=()=>context.sent.filter(x=>x.action==='read_brief');
+ server.held=true;await ask(page,HOME);await page.waitForFunction(()=>/ث(ان|وان)/.test(document.querySelector('.cw-reading-clock')?.textContent||''),null,{timeout:15000});
+ await page.locator('#cwCancelGenerate').click();await K.says(page,'أوقفت الانتظار ولم يبدأ التصميم.');
+ assert.equal(await page.locator('#cwBrief').inputValue(),HOME);await delay(3000);
+ const asked=context.sent.length;await ask(page);
+ await page.waitForFunction(()=>/[3-9] ثوانٍ|1\d ثانية/.test(document.querySelector('.cw-reading-clock')?.textContent||''),null,{timeout:2500});   // the clock went on
+ assert.equal(readings().length,1);
+ // other words while it runs: the old reading ends first, then these are read
+ await page.locator('#cwCancelGenerate').click();await ask(page,LONG);
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('ننهي أولًا قراءة بدأت قبل هذه'),null,{timeout:8000});
+ await K.shot(page,'393-8-other-first');
+ server.held=false;await list(page);assert.deepEqual(readings().map(x=>x.brief),[HOME,LONG]);assert.ok((await lines(page)).includes('3 أدوار'));
+ await page.locator('#cwCancelGenerate').click();
+ // The page is loaded again while a reading runs: it is not taken for a design, and is followed when he presses.
+ server.held=true;const third=HOME+' والواجهة بيضاء.';server.books[third]=server.books[HOME];
+ await ask(page,third);await page.locator('.cw-reading-clock').waitFor();await page.locator('#cwCancelGenerate').click();
+ await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);
+ assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);assert.ok(await page.locator('#cwDesignFull').isEnabled());
+ await ask(page,third);await page.locator('.cw-reading-clock').waitFor();server.held=false;await list(page);
+ assert.equal(server.reads,3,'three descriptions, three readings');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// No connection: said, tried again by itself, given up with a way on; a change made meanwhile is kept.
+async function offline(K){
+ const {server,context,page}=await reads(K,PHONE);
+ server.held=true;await ask(page,HOME);await page.locator('.cw-reading-clock').waitFor();server.down=true;
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.startsWith('انقطع الاتصال. نعيد المحاولة تلقائيًا'),null,{timeout:15000});
+ await fits(page);await K.shot(page,'393-9-offline');
+ server.down=server.held=false;await list(page);
+ server.down=true;await press(page,'change 6');await press(page,'less 6');
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.startsWith('لم تتحدّث القائمة بعد'),null,{timeout:8000});
+ assert.ok((await page.locator('.cw-reading-lines li:has(.cw-reading-box)').innerText()).includes('صحّحته إلى 3'));
+ server.down=false;await says(page,'3 غرف نوم في الدور الأول');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors.filter(e=>!/fetch/i.test(e)),[]);
+}
+// The reading is out of date when he starts: said, read again, shown again, and then it starts.
+async function outOfDate(K){
+ const {server,context,page}=await reads(K,PHONE);
+ await ask(page,HOME);await list(page);await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');
+ server.stale=1;server.jobs.clear();const from=context.sent.length;
+ await page.locator('#cwConfirmGenerate').click();await list(page);
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent==='قرأنا وصفك من جديد. أعد ما غيّرته في القائمة إن احتجت.');
+ assert.equal(await K.status(page),'تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.','no failure is left on the page behind it');
+ await fits(page);await K.shot(page,'393-10-read-again');
+ assert.deepEqual(actions(context,from).filter(a=>['design','read_brief'].includes(a)),['design','read_brief']);assert.equal(server.designs.length,0);
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);assert.equal(server.designs.length,1);assert.deepEqual(server.designs[0].reading.changes,{});
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// A box that says otherwise than his words is shown with the list, and goes with the start.
+async function boxes(K){
+ const {server,context,page}=await reads(K,PHONE);
+ await page.locator('#cwBrief').fill(HOME);await floors(page,'3');
+ await ask(page);await list(page);
+ assert.match(await page.locator('.cw-reading').innerText(),/^خانات تخالف وصفك$[^]*إن بدأت الآن نأخذ بما كتبته في الخانات: عدد الأدوار 3\.$/m);
+ await fits(page);await K.shot(page,'393-11-boxes');
+ const from=context.sent.length;
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const design=context.sent.slice(from).find(x=>x.action==='design'),read=context.sent.find(x=>x.action==='read_brief');
+ assert.equal(design.brief,HOME+'\nعدد الأدوار: 3');
+ // his box is his row, whatever was read in his words, and what he was shown is told to the designer
+ assert.deepEqual(design.requirements.map(r=>[r.metric,r.expected,r.source_id]),[['level_count',3,'brief:form']]);
+ assert.deepEqual(design.as_written,['تعارض بين الوصف والحقول في عدد الأدوار: الوصف يذكر «دورين» والحقل 3. صحّح أحدهما قبل التصميم.']);
+ assert.equal(read.brief,design.brief,'the words read are the words sent');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// The same box, when the reading asks about it: said once, and what happens if he leaves it is said there.
+async function boxAsked(K){
+ const {server,context,page}=await reads(K,PHONE,{books:{[HOME]:null,[BOXED]:boxed}});
+ // the type he chose goes with the reading, with his answers and with the start
+ await page.locator('#cwTypeChips [data-type="villa"]').click();await page.locator('#cwBrief').fill(HOME);await floors(page,'3');
+ await ask(page);await list(page);
+ const said=await page.locator('.cw-reading').innerText();
+ assert.ok(!said.includes('خانات تخالف وصفك'),said);assert.equal(said.split('عدد الأدوار: 3').length-1,2,'the question and its choice, and no line of its own');
+ assert.match(said,/إن تركته نأخذ بما كتبته في الخانات: عدد الأدوار 3\./);
+ await fits(page);await K.shot(page,'393-13-box-asked');
+ await press(page,'answer 1 n1');await says(page,'سجّلنا جوابك: دورين.');assert.ok(!(await page.locator('.cw-reading').innerText()).includes('إن تركته'));
+ assert.ok((await lines(page)).includes('دوران'));
+ const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ const design=context.sent.slice(from).find(x=>x.action==='design');
+ assert.deepEqual([design.brief,design.reading.answers,design.as_written],[BOXED,{1:'n1'},undefined]);
+ for(const action of ['read_brief','answer_reading','design'])assert.equal(context.sent.filter(x=>x.action===action).at(-1).building_type,'villa',action);
+ assert.equal(await page.locator('#cwBrief').inputValue(),HOME,'his own words stay in the box, without what ACS wrote after them');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// The list in the dark colours of a phone at night.
+async function dark(K){
+ const {context,page}=await reads(K,{...PHONE,scheme:'dark'});
+ await ask(page,HOME);await list(page);await press(page,'change 6');await press(page,'answer 7 room');await fits(page);await K.shot(page,'393-12-dark');assert.deepEqual(context.errors,[]);
+}
+
+cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
+ ['closed','the switch closed: the same requests, the same dialog, and the list\'s file is not fetched',closed],
+ ['phone','a phone: the wait, the list, a number in two presses, an answer, and the start that carries them',phone],
+ ['long','the smallest phone and a long description: folded with its count, and back to his words',longList],
+ ['keyboard','a desk with a keyboard alone, from the button to the start',keyboard],
+ ['failed','a reading that fails: another try, or the start as he wrote it',failed],
+ ['back','stopped, pressed again, words changed, the page loaded again: nothing is read twice',comingBack],
+ ['offline','no connection: said, tried again, and what he changed is kept',offline],
+ ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],
+ ['boxes','a box that says otherwise than his words is shown with the list',boxes],
+ ['box-asked','the same box as a question: said once, with what becomes of it if he leaves it',boxAsked],
+ ['dark','the list in dark colours',dark],
+]);

@@ -330,6 +330,7 @@ _EAGER = set(AS.order())
 _LOCAL = set(AS.local_order())
 _LAZY = set(AS.lazy_order())
 _VIEWER = set(AS.viewer_order())   # 3D viewer route (review 2026-11-30 #22), import() from connected-workspace.mjs
+_READING = set(AS.reading_order())   # «فهمنا من وصفك», import() from design-start.mjs where the server reads descriptions
 
 def _frontend_reachable():
     # Traverse literal static and dynamic edges from the actual shell entry.
@@ -347,7 +348,7 @@ def _frontend_reachable():
     return seen
 
 _EXECUTABLE = _frontend_reachable()
-_IMPORTED = (_EAGER | _LOCAL | _LAZY | _VIEWER) & _EXECUTABLE
+_IMPORTED = (_EAGER | _LOCAL | _LAZY | _VIEWER | _READING) & _EXECUTABLE
 _carrier = {}                     # علامة → الملفّات المنشورة التي تحملها
 _frontend_files = dict(modules)
 _frontend_files['index.html(shell)'] = shell
@@ -852,7 +853,7 @@ chk('and every boot script that ships is actually referenced by the shell — '
 # KI-12: الرسم ما زال مغلقاً، لكنّ له مدخلين معلنَين لا مدخلاً واحداً:
 # main.js للمسار المشترك، وui/local-studio-entry.mjs لمسار الضيف،
 # وui/panels-entry.js للوحات الاختيارية. إعلان الملفّ وحده لا يثبت وصول المتصفّح إليه.
-_IMPORTED = list(AS.order()) + list(AS.local_order()) + list(AS.lazy_order()) + list(AS.viewer_order())
+_IMPORTED = list(AS.order()) + list(AS.local_order()) + list(AS.lazy_order()) + list(AS.viewer_order()) + list(AS.reading_order())
 _EXEMPT = {'main.js', 'shared-state.js'}
 _expected = sorted(k for k in modules
                    if k not in _EXEMPT and not k.startswith('boot/')
