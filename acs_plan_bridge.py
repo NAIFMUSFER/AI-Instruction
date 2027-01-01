@@ -1446,8 +1446,10 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     except ChatEditProposedSize as offer:
         raise offer.answered(told)
     except ChatEditUnchanged as same:
-        # «خلاص 3 تكفي» on a plan that has three: nothing to draw, and his line follows him.
-        as_drawn = acs_brief_check.settles_as_drawn(before.model, before.brief, requirements, said, told)
+        # «خلاص 3 تكفي» on a plan that has three: nothing to draw, and his line follows him. Where the reply says why it
+        # could not do a thing he asked for beside it, he is told that.
+        if (outcome or {}).get('kind') in (None, 'done', 'already_done'):
+            as_drawn = acs_brief_check.settles_as_drawn(before.model, before.brief, requirements, said, told)
         from acs_residential_access import street_question
         if as_drawn is None and type(same) is ChatEditUnchanged and (street_question(before.model) or any(
                 note.get('asks') for note in acs_plot_rules.fall_findings(before.model, before.brief))):
