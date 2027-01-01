@@ -21,6 +21,9 @@ const list=page=>page.waitForFunction(()=>document.querySelector('#cwPaidConfirm
 const says=(page,text)=>page.waitForFunction(t=>document.querySelector('.cw-reading [role=status]')?.textContent.includes(t),text,{timeout:20000});
 const press=(page,key)=>page.locator(dialog+' [data-key="'+key+'"]').click();
 const lines=page=>page.locator('.cw-reading-text').allInnerTexts();
+// A number that says otherwise than his words opens the questions card above the button as he leaves the box: a
+// press that starts before it is there ends on the card (today's page too). He sees it, then presses.
+const floors=async(page,n)=>{await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill(n);await page.locator('#cwLevels').blur();await page.locator('#cwClarifications').waitFor({state:'visible'});};
 const ask=async(page,words)=>{if(words)await page.locator('#cwBrief').fill(words);await page.locator('#cwDesignFull').click();};
 const actions=(context,from=0)=>context.sent.slice(from).map(s=>s.action).filter(Boolean);
 // Nothing of the dialog reaches past it, no button is smaller than a finger, no button's words are cut.
@@ -253,7 +256,7 @@ async function outOfDate(K){
 // A box that says otherwise than his words is shown with the list, and goes with the start.
 async function boxes(K){
  const {server,context,page}=await reads(K,PHONE);
- await page.locator('#cwBrief').fill(HOME);await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill('3');
+ await page.locator('#cwBrief').fill(HOME);await floors(page,'3');
  await ask(page);await list(page);
  assert.match(await page.locator('.cw-reading').innerText(),/^خانات تخالف وصفك$[^]*إن بدأت الآن نأخذ بما كتبته في الخانات: عدد الأدوار 3\.$/m);
  await fits(page);await K.shot(page,'393-11-boxes');
@@ -270,7 +273,8 @@ async function boxes(K){
 // The same box, when the reading asks about it: said once, and what happens if he leaves it is said there.
 async function boxAsked(K){
  const {server,context,page}=await reads(K,PHONE,{books:{[HOME]:null,[BOXED]:boxed}});
- await page.locator('#cwBrief').fill(HOME);await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill('3');
+ // the type he chose goes with the reading, with his answers and with the start
+ await page.locator('#cwTypeChips [data-type="villa"]').click();await page.locator('#cwBrief').fill(HOME);await floors(page,'3');
  await ask(page);await list(page);
  const said=await page.locator('.cw-reading').innerText();
  assert.ok(!said.includes('خانات تخالف وصفك'),said);assert.equal(said.split('عدد الأدوار: 3').length-1,2,'the question and its choice, and no line of its own');
@@ -281,6 +285,8 @@ async function boxAsked(K){
  const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
  const design=context.sent.slice(from).find(x=>x.action==='design');
  assert.deepEqual([design.brief,design.reading.answers,design.as_written],[BOXED,{1:'n1'},undefined]);
+ for(const action of ['read_brief','answer_reading','design'])assert.equal(context.sent.filter(x=>x.action===action).at(-1).building_type,'villa',action);
+ assert.equal(await page.locator('#cwBrief').inputValue(),HOME,'his own words stay in the box, without what ACS wrote after them');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
 // The list in the dark colours of a phone at night.

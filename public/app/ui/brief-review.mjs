@@ -78,7 +78,16 @@ export const typedText = brief => { const own = ownerText(brief); return own.tri
 export function ownerText(brief) {
   const text = String(brief ?? '');
   const at = text.search(/\n+نوع المشروع: (?:سكني \/ عمارة \/ فيلا|مستودع \/ صناعي)(?:\n|$)/u);
-  return at > 0 ? text.slice(0, at) : text;
+  return wordsBeforeList(at > 0 ? text.slice(0, at) : text);
+}
+// What he changed on the list «فهمنا من وصفك» is saved after his words, each on a line of its own
+// (acs_facts.FIXED, MEANT, NOT_MEANT), then his decisions in the review. In the box they would be read
+// as his words, beside the old ones they correct.
+const FROM_LIST = /^(?:تصحيح مني|توضيح مني|لا أقصد): /u, FROM_REVIEW = /^قرار المالك في المراجعة \(بدل /u;
+function wordsBeforeList(text) {
+  const lines = text.split('\n'); let cut = lines.length;
+  for (let i = lines.length - 1; i > 0 && (FROM_LIST.test(lines[i]) || FROM_REVIEW.test(lines[i])); i--) if (FROM_LIST.test(lines[i])) cut = i;
+  return cut < lines.length ? lines.slice(0, cut).join('\n') : text;
 }
 
 // Owns the existing requirements form only. No network, model or approval access.
@@ -339,7 +348,7 @@ export function createBriefEditor(root,{storageKey,onError,siteOptional=()=>fals
   // those words, not something typed: it follows the description, like a box an example filled.
   // A customer opened a ready design, wrote a description of a 300 to 400 m² plot in its place, and
   // the ready design's 20 × 25 m went to the designer as «إدخال منك» (24 Dec 2026).
-  function readFromWords(r){return r.source_id==='brief:text'||r.source_id==='brief:confirmed';}
+  function readFromWords(r){return ['brief:text','brief:confirmed','brief:read'].includes(r.source_id);}   // brief:read: read by an AI
   function dropVersionSizes(saved,data){
     if(!Array.isArray(data?.requirements)||typeof saved.brief!=='string'||saved.brief.trim()===ownerText(data.brief||'').trim())return;
     for(const r of data.requirements){

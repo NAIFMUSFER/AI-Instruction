@@ -116,13 +116,13 @@ class Reader{
  }
  known(reading){
   only(reading,['job_id','answers','changes']);const job=this.jobs.get(reading.job_id);
-  if(!job||job.state!=='SUCCEEDED'||this.stale>0){this.stale--;throw new Refused('READING_STALE','تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.',409);}
+  if(!job||job.state!=='SUCCEEDED'||this.stale>0){this.stale--;throw new Refused('READING_STALE','تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.');}
   return job;
  }
  answer(sent){
   only(sent,['action','reading'],['building_type']);this.answers++;this.types.push('building_type' in sent?sent.building_type:'(stored)');
   if(this.busy>0){this.busy--;throw new Refused('GENERATION_BUSY','الخدمة مشغولة الآن. أعد المحاولة بعد قليل.',503);}
-  const job=this.known(sent.reading);return listed(this.book(job.brief),sent.reading);
+  const job=this.known(sent.reading);return {ok:true,...listed(this.book(job.brief),sent.reading)};
  }
  // Answered here, or passed on without the field the back end behind this page does not know.
  before(action,sent){
@@ -134,7 +134,7 @@ class Reader{
    if(action==='design'){
     only(sent,['action','job_id','brief','expected_head','confirmed'],['requirements','building_type','as_written','typed_lines','reading']);
     if(this.running)throw new Refused('GENERATION_IN_PROGRESS','توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.',409);
-    if(sent.reading){const job=this.known(sent.reading);if(job.brief!==sent.brief)throw new Refused('READING_STALE','تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.',409);listed(this.book(job.brief),sent.reading);}
+    if(sent.reading){const job=this.known(sent.reading);if(job.brief!==sent.brief)throw new Refused('READING_STALE','تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.');listed(this.book(job.brief),sent.reading);}
     this.designs.push(sent);const {reading,...rest}=sent;return {post:rest};
    }
   }catch(e){

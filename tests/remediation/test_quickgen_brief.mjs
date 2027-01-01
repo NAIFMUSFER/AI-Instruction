@@ -631,6 +631,36 @@ await check('a new description after a ready design takes none of the ready desi
   store.clear();
 });
 
+// «فهمنا من وصفك»: the version is saved with the sentences of what he changed on the list after his words, and
+// with rows read from them by an AI. Brief and rows are what the server's read_start gives.
+await check('a version designed from the list gives back his own words, and boxes that follow them', async () => {
+  const {ownerText} = await import('../../public/app/ui/brief-review.mjs');
+  const HIS = 'فيلا دورين على ارض ٢٠ في ٢٥\nابي تنور، وما نبي قبو. بيتنا الحالي فيه مسبح';
+  const saved = HIS + '\nتصحيح مني: بلا تنور\nتوضيح مني: 4 غرف نوم\nلا أقصد: بلا قبو';
+  const level = {id: 'read-1', metric: 'level_count', expected: 2, source: 'requested', source_id: 'brief:read', read_by: 'brief:read', evidence: 'دورين', confirmed: true};
+  const write = text => { $('cwBrief').value = text; $('cwBriefForm').dispatchEvent({type: 'input', target: $('cwBrief')}); };
+  store.clear();
+  editor.fill({brief: saved, requirements: [level]});
+  assert.equal($('cwBrief').value, HIS, 'the old numbers would be read beside the corrections, and the corrections as his words');
+  assert.equal(String($('cwLevels').value), '2');
+  write('فيلا ثلاثة أدوار على أرض أخرى');
+  assert.equal(String($('cwLevels').value), '3', 'a number read from the words of the version before is not one he typed');
+  // what he settled on the list is his: it stays, as a number typed in the box does
+  store.clear();
+  editor.fill({brief: HIS + '\nتصحيح مني: 3 أدوار', requirements: [{...level, expected: 3, source_id: 'brief:form', evidence: 'تصحيح مني: 3 أدوار'}]});
+  assert.deepEqual([$('cwBrief').value, String($('cwLevels').value)], [HIS, '3']);
+  write(HIS + ' ومصعد');
+  assert.equal(String($('cwLevels').value), '3');
+  // a decision of his in the review is written after them; on a version without the list it stays as it is today
+  const decided = '\nقرار المالك في المراجعة (بدل دوران): عدد الأدوار: 3';
+  assert.equal(ownerText(saved + decided), HIS);
+  assert.equal(ownerText(HIS + decided), HIS + decided);
+  // only the lines at the end, only as ACS writes them, and never the whole text
+  for (const own of ['تصحيح مني: بلا تنور', 'لا أقصد: القبو\nأقصد الملحق', 'فيلا\nلا أقصد قبوًا كاملًا', HIS + '\n', HIS]) assert.equal(ownerText(own), own);
+  assert.equal(ownerText('\n'.repeat(20000) + 'فيلا\nلا أقصد: قبو'), '\n'.repeat(20000) + 'فيلا');
+  store.clear();
+});
+
 await check('two things that may not hold together are brought up once at a start, with «كلاهما صحيح», and never stop him',async()=>{
   const {installDecisions}=await import('../../public/app/ui/brief-decisions.mjs');
   const prior=globalThis.window;
