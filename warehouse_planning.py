@@ -3185,7 +3185,8 @@ def brief_docks(brief):
     smaller of the two. ``span`` is where in ``brief`` the counts are said."""
     if not isinstance(brief, str) or not brief.strip():
         return None
-    t, where = _folded(brief)
+    from acs_brief_check import _teens_in_digits
+    t, where = _teens_in_digits(*_folded(brief))
     mentions = _dock_mentions(t)
     if not mentions:
         return None

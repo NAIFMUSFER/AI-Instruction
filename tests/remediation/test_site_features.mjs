@@ -286,6 +286,20 @@ console.log('PASS: a malformed site draws nothing');
   made.length=0;
   drawSiteFeatures({w:14,d:16,features:[panel,{...panel,kind:'screen',rect:[5,3,.12,5]}]},16,[]);
   assert.deepEqual(made.filter(n=>n.tag==='rect').map(n=>n.attrs.fill),['#8abac6','#625951']);
+  // The arrow on a ramp or steps points to its high end, whichever way it climbs, and a step has a line at each riser.
+  for (const [direction, axis, sign] of [['N', 1, -1], ['S', 1, 1], ['E', 0, 1], ['W', 0, -1]]) for (const kind of ['ramp', 'steps']) {
+    made.length = 0;
+    const rect = axis ? [2, 3, 1.5, 4] : [2, 3, 4, 1.5];
+    drawSiteFeatures({w: 14, d: 16, features: [{kind, name: 'مدخل', rect, direction, risers: 5}]}, 16, []);
+    const arrows = made.filter(n => n.attrs['data-way-up']);
+    assert.deepEqual(arrows.map(n => n.attrs['data-way-up']), [direction], kind);
+    const [tail, tip] = [...arrows[0].attrs.d.matchAll(/[ML](-?[0-9.]+) (-?[0-9.]+)/g)].map(m => [Number(m[1]), Number(m[2])]);
+    assert.ok((tip[axis] - tail[axis]) * sign > 3 && tip[1 - axis] === tail[1 - axis], kind + ' climbs ' + direction + ': ' + arrows[0].attrs.d);
+    assert.equal(made.filter(n => n.attrs['data-tread']).length, kind === 'steps' ? 4 : 0);
+  }
+  made.length = 0;
+  drawSiteFeatures({w: 14, d: 16, features: [{kind: 'ramp', name: 'مدخل', rect: [2, 3, 1.5, 4]}]}, 16, []);
+  assert.equal(made.filter(n => n.attrs['data-way-up']).length, 0, 'no arrow where the plan does not say which way it climbs');
   console.log('PASS: the villa\'s deck and carport are painted on the garden and the yard, and every name is in the clear');
 
   // The helpers by themselves.

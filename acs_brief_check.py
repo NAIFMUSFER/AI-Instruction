@@ -254,8 +254,8 @@ def _count(value):
 
 
 # «عشرين في خمسة عشر» is 20 × 15 m, «خمسطعش» as he says it; never its first word alone. brief-program.mjs (TEENS) reads the same.
-_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"ثلا?ث?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
-          (r"ست?ه?", 16), (r"سبعه?", 17), (r"ثما?ن(?:يه?)?", 18), (r"تسعه?", 19))
+_TEENS = ((r"ا?حد[اي]?", 11), (r"اثن[اي]|اثنت[اي]|ا?ثن|اطن", 12), (r"[ثت]لا?[ثت]?ه?", 13), (r"اربعه?", 14), (r"خمسه?", 15),
+          (r"ست?ه?", 16), (r"سبعه?", 17), (r"[ثت]ما?ن(?:يه?)?", 18), (r"تسعه?", 19))
 _TEEN = r"(?:(?:" + "|".join(w for w, _ in _TEENS) + r")(?:\s+عشره?|[تط]?عشر?))"
 _TEEN_VALUES = tuple((re.compile(r"(?:" + w + r")(?:\s+عشره?|[تط]?عشر?)"), n) for w, n in _TEENS)
 _TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?:ون|ين)"
@@ -264,6 +264,20 @@ _TENS_SAID = r"(?:عشر|ثلاث|اربع|خمس|ست|سبع|ثمان|تسع)(?
 def _teen(word):
     """11 to 19 when ``word`` says one of them in words, else None."""
     return next((n for said, n in _TEEN_VALUES if said.fullmatch(word)), None)
+
+
+_TEEN_SAID = re.compile(r"(?<![\w])(?P<lead>[وف]?(?:ال|لل|[بلك])|[وف])?(?P<n>" + _TEEN + r")(?![\w])")
+
+
+def _teens_in_digits(text, where):
+    """(text, where) of normal() with 11 to 19 said in words written in digits: «خمسة عشر موقف» was
+    held as 10. Each keeps its place in the brief, and «لحد عشر» is «up to ten».
+    brief-program.mjs teensInDigits does the same."""
+    for m in reversed(list(_TEEN_SAID.finditer(text))):
+        if "\n" not in m["n"] and not (m["lead"] and m["n"].startswith(("حد ", "حدا ", "حدي "))):
+            a, b = m.span("n")
+            text, where[a:b] = text[:a] + str(_teen(m["n"])) + text[b:], [where[a], where[b - 1]]
+    return text, where
 
 
 # A side said in words, as the owner speaks it (G-55): «خمسة ونص في أربعة» is 5.5 × 4,
@@ -498,7 +512,7 @@ class _Reader:
     def __init__(self, brief, steps=False):
         self.brief = brief
         self.steps = steps
-        self.text, self.where = normal(brief)
+        self.text, self.where = _teens_in_digits(*normal(brief))
         self.low = self.text.lower()
         self.rows, self.ids = [], set()
         self.conflicts = []     # (family, level, [(start, end)]): two counts for the same rooms (unclear_items)
@@ -2546,13 +2560,15 @@ _PARKING = (
     # The line a parking box of one is sent as.
     (re.compile(_B + r"[وب]?موقف\s+(?:واحد\s+لل?سيار|ل?سياره\s+واحد)" + _TAIL + _E + r"(?!\s+(?:ل|في\s+)?كل)"), 1),
 )
+_HUNDRED_BEFORE = re.compile(r"(?<![\w])م(?:ا?ئ|ي)(?:ه|ت[اي]ن)\s+$")      # «مئة وعشرة مواقف» is no 10
 _EACH_BEFORE = re.compile(r"كل\s+\S+\s+(?:(?:لها|له|فيها|فيه|معها|معه)\s+)?$")     # «لكل شقة موقف واحد للسيارات»
 
 
 def _parking(reader):
     for pattern, value in _PARKING:
         m = pattern.search(reader.low)
-        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])):
+        if m and not reader.negated(m.start()) and not (value == 1 and _EACH_BEFORE.search(reader.low[:m.start()])) and not (
+                m.group(0)[0] == "و" and _HUNDRED_BEFORE.search(reader.low[:m.start()])):
             n = value or _count(m.group("n").replace(",", ""))
             if n:
                 reader.add("stated_parking_count", m.start(), m.end(), "عدد المواقف", str(n), n)

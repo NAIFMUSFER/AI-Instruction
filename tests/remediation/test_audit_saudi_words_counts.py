@@ -178,8 +178,8 @@ class StatedCounts(unittest.TestCase):
         "مستشفى 170 سريرًا و5 غرف عمليات": [("bed", 170, "170 سريرًا"), ("operating_room", 5, "و5 غرف عمليات")],
         "مبنى إداري 14 مكتبًا وغرفتا اجتماعات": [("office", 14, "14 مكتبًا"), ("meeting_room", 2, "وغرفتا اجتماعات")],
         "مول 218 محلًا": [("shop", 218, "218 محلًا")],
-        # Not counts: a compound number this reader does not add up, a library's books.
-        "خمسة عشر فصلا": [],
+        "خمسة عشر فصلا": [("classroom", 15, "خمسة عشر فصلا")],
+        # Not a count: a library's books.
         "مكتبة فيها 3 مكتبات": [],
     }
 
@@ -328,6 +328,25 @@ class ReadingSlips(unittest.TestCase):
         for brief, sides in (("صالة خمسة في خمسة عشر", [[5.0, 15.0]]), ("صالة خمسة في خمسة وعشرين", []),
                              ("مجلس خمسطعش في اثنعش", [[15.0, 12.0]]), ("صالة عشرة في اثني عشر ونص", [[10.0, 12.5]])):
             self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], sides, brief)
+
+    def test_eleven_to_nineteen_in_words_is_never_ten(self):
+        """«خمسة عشر موقف سيارات» was held as 10 stalls, and bedrooms and docks alike (1 January 2027)."""
+        words = {11: ("أحد عشر", "إحدى عشرة", "حدعش"), 12: ("اثنا عشر", "اثنتي عشرة", "اثنعش"), 13: ("ثلاثة عشر", "تلاتة عشر", "ثلطعش"),
+                 14: ("أربعة عشر", "أربع عشرة"), 15: ("خمسة عشر", "خمس عشرة", "خمسطعش"), 16: ("ستة عشر", "سطعش"), 17: ("سبعة عشر",),
+                 18: ("ثمانية عشر", "ثماني عشرة", "تمنطعش"), 19: ("تسعة عشر", "تسعطعش")}
+        for said, metric in (("أبي %s موقف سيارات", "stated_parking_count"), ("مواقف تكفي %s سيارة", "stated_parking_count"),
+                             ("كراج ل%s سيارة", "stated_parking_count"), ("سكن فيه %s غرفة نوم", "stated_room_count"),
+                             ("مستودع فيه %s رصيف تحميل", "stated_dock_count"), ("عمارة كل دور %s شقة", "stated_units_per_level")):
+            for n, all_said in words.items():
+                for word in all_said:
+                    got = rows(said % word, metric)
+                    self.assertEqual([r["expected"] for r in got], [n], said % word)
+                    self.assertIn(word, got[0]["evidence"])
+        for brief, n in (("عشرة مواقف", 10), ("لحد عشر مواقف", 10), ("3 مصاعد وعشرة مواقف", 10), ("واحد عشر موقف", 11)):
+            self.assertEqual([r["expected"] for r in rows(brief, "stated_parking_count")], [n], brief)
+        self.assertEqual([r["expected"] for r in rows("عدد المصاعد خمسة\nعشرة مواقف", "stated_parking_count")], [10])      # two lines, two numbers
+        self.assertEqual(rows("مئة وعشرة مواقف", "stated_parking_count"), [])           # 110: no 10
+        self.assertEqual([r["sides"] for r in rows("أرض عشرين في خمسة عشر وفيها خمسة عشر موقف", "stated_plot_m")], [[20, 15]])
 
     def test_a_size_in_feet_or_words_is_in_the_brief_for_the_card(self):
         def program(w, d):

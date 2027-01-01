@@ -2017,10 +2017,10 @@ function whNounCount(seg,re){
   const m=re.exec(seg); if(!m) return null;
   const word=m[0], before=seg.slice(0,m.index), after=seg.slice(m.index+word.length);
   if(/(?:ين|ان)$/.test(word)&&/رصيف|مسار|خط|محط|باب|بوابت/.test(word)) return 2;
+  let g=before.match(/(\d{1,3})\s*$/); if(g) return +g[1];      // «12 رصيفا للشحن» اثنا عشر لا واحد
   // «بابا شحن» «رصيفا تفريغ»: المثنى مضافاً إلى اسم الدور، اثنان؛ و«رصيفًا للشحن» واحد
   // (المراجعة ٠٨؛ warehouse_planning.brief_docks يقرأ «رصيفا» كذلك).
   if(/^(?:رصيفا|بابا|بوابتا)$/.test(word)) return /^\s+(?:ال)?(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)/.test(after)?2:1;
-  let g=before.match(/(\d{1,3})\s*$/); if(g) return +g[1];
   g=before.match(/(?:^|\s)(?:و|ب|بـ|ل)?([؀-ۿ]+)\s*$/); if(g&&AR_NUM[g[1]]!=null) return AR_NUM[g[1]];
   const roleGap='(?:(?:لل|ل|ال)?(?:استلام|وارد|تفريغ|شحن|صادر|تحميل)\\s*)?';
   g=after.match(new RegExp('^\\s*'+roleGap+'(?:[:=])?\\s*(\\d{1,3})(?![\\d.])(?!\\s*(?:م|متر|m|%)(?!['+WH_L+'a-z]))','i')); if(g) return +g[1];
@@ -2087,8 +2087,11 @@ function whClauseAt(t,idx){
   return t.slice(a,b);
 }
 /* حقائق الأرصفة والتشغيل من الوصف — كل حقل يحمل مصدره (العميل أو افتراض). */
+/* «خمسة عشر رصيفًا» خمسة عشر لا عشرة (acs_brief_check._teens_in_digits). */
+const WH_TEEN_RE=new RegExp('(?<!['+WH_L+'])([وبفل]?)([اأإ]حد[ىي]?|اثن[اي]|اثنت[اي]|'+Object.keys(AR_NUM).filter(w=>AR_NUM[w]>2&&AR_NUM[w]<10).join('|')+')[^\\S\\n]+عشر[ةه]?(?!['+WH_L+'])','g');
+const WH_TEEN=(m,p,w)=>p+(/ح/.test(w)?11:/^اثن/.test(w)?12:10+AR_NUM[w]);
 function warehouseBriefFacts(txt){
-  const t=whText(txt).replace(WH_BOTH_RE,WH_BOTH), first=whFacts(t,null);
+  const t=whText(txt).replace(WH_TEEN_RE,WH_TEEN).replace(WH_BOTH_RE,WH_BOTH), first=whFacts(t,null);
   // «تحميل» وحده هو الشحن إذا ذكر الوصف عدداً لأرصفة الاستلام وحدها ولم يذكر عدداً للشحن.
   if(first.loading&&first.receivingCounted&&first.shipping.count==null&&!first.totalMarked)
     return whFacts(t,'shipping');

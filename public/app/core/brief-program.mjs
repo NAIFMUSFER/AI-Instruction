@@ -165,7 +165,7 @@ const building='(?:المبنى|العمار[ةه]|البناء|البناي[ة�
 const tens = {عشر: 20, ثلاث: 30, اربع: 40, خمس: 50, ست: 60, سبع: 70, ثمان: 80, تسع: 90};
 const tensWord = `(?:${Object.keys(tens).join('|')})(?:ون|ين)`;
 // «عشرين في خمسة عشر» is 20 × 15, «خمسطعش» as he says it; never its first word alone (acs_brief_check._TEEN).
-const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['ثلا?ث?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['ثما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
+const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['[ثت]لا?[ثت]?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['[ثت]ما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
 const teenWord = `(?:(?:${TEENS.map(([w]) => w).join('|')})(?:\\s+عشر[ةه]?|[تط]?عشر?))`;
 const teenOf = word => TEENS.find(([w]) => new RegExp(`^(?:${w})(?:\\s+عشر[ةه]?|[تط]?عشر?)$`, 'u').test(word))?.[1];
 const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
@@ -766,6 +766,17 @@ function plainMap(brief) {
     where.splice(m.index, m[0].length);
   }
   return {low: out.toLowerCase(), where};
+}
+const TEEN_SAID = new RegExp(`(?<![\\p{L}\\p{N}_])([وف]?(?:ال|لل|[بلك])|[وف])?(${teenWord})(?![\\p{L}\\p{N}_])`, 'gu');
+// 11 to 19 said in words are written in digits, each at its own place; «لحد عشر» is «up to ten» (acs_brief_check._teens_in_digits).
+function teensInDigits({low, where}) {
+  for (const m of [...low.matchAll(TEEN_SAID)].reverse()) {
+    if (m[2].includes('\n') || m[1] && /^حد[اي]? /.test(m[2])) continue;
+    const a = m.index + (m[1] || '').length, b = a + m[2].length;
+    low = low.slice(0, a) + teenOf(m[2]) + low.slice(b);
+    where.splice(a, b - a, where[a], where[b - 1]);
+  }
+  return {low, where};
 }
 /** Rows for the sides the brief states for the main and guests' entrance (metric
  *  stated_entrance_side), as acs_brief_check.extract makes them: none where its words name
@@ -2293,7 +2304,7 @@ export function unclearQuestion({quote, word, bare, feminine, others = [], how =
  *  a majlis for men or women, a lift shaft reserved for later), stated_room_count
  *  (acs_room_words.json's counted kinds) and stated_capacity. */
 export function statedRooms(brief) {
-  const text = String(brief ?? ''), {low, where} = plainMap(text), chars = Array.from(text), out = [];
+  const text = String(brief ?? ''), {low, where} = teensInDigits(plainMap(text)), chars = Array.from(text), out = [];
   const throughMarks = b => { while (b < chars.length && /[ً-ْٰـ]/u.test(chars[b])) b++; return b; };
   const lines = [];
   for (let at = 0; at <= low.length;) {
