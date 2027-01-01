@@ -258,7 +258,8 @@ async function whole(browser){
  const refused=await save(page);
  assert.equal(refused.ok,false);assert.equal(refused.code,'STORAGE_QUOTA');
  assert.deepEqual((await projects(page))[MAIN],before[MAIN],'the saved design is as it was');
- assert.match(await page.locator('#guestSaveStatus').textContent(),/ممتلئة|تعذّر|امتلأ/);
+ // The page's own save may be under way at this moment, and says so first; it meets the same full device.
+ await page.waitForFunction(()=>/ممتلئة|تعذّر|امتلأ/.test(document.getElementById('guestSaveStatus').textContent));
  await page.evaluate(()=>{window.__full=false;});
  assert.equal((await save(page)).ok,true,'and once there is room, both are saved');
  const now=await projects(page);
