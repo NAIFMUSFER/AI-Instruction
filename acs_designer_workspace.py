@@ -590,7 +590,7 @@ def read_start(out, stored, typed):
         raise PlanError(*refused)                                    # said once: his yes starts it (written_doubts)
     out["typed_lines"] = [*typed, *(x["text"] for x in found["said"])]
     asked = {q["n"]: q["text"] for q in found["questions"]}
-    open_ = [(x["n"], "«%s»" % x["quote"]) for x in [*found["lines"], *found["left"]] if x["state"] == "ask" and x["n"] not in asked]
+    open_ = [(x["n"], "«%s»" % x["quote"]) for x in [*found["lines"], *found["left"]] if x["state"] == "ask" and x["n"] not in asked and not x.get("unsaid")]
     out["doubts"] = {"read_by": BC.READ_MARK, "held": [x["text"] for x in found["said"]] + [_boxed(r) for r in boxes],
                      "said": [text for n, text in [*asked.items(), *open_] if n not in boxed]
                      + [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)]}
@@ -638,7 +638,7 @@ def _his_boxes(brief, stated, typed, touched, settled, was):
     land, sides = _subject({"metric": "stated_plot_m"}), ("site_width_m", "site_depth_m")
     over = lambda row: _subject(row) in settled or row["metric"] in sides and land in settled \
         or was.get(_subject(row)) == _values([row])[_subject(row)] or row["metric"] in sides and row["expected"] in was.get(land, ((),))[0]
-    held, beside, rows, at = {line.strip() for line in brief.split("\n")}, [], [], {}
+    beside, rows, at = [], [], {}
     for start, line in _lines_at(brief):
         at.setdefault(line.strip(), start + len(line) - len(line.lstrip()))
     end = len(brief)

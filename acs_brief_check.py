@@ -5720,6 +5720,7 @@ def _understood_read(row):
         text = _READ_TEXT[metric].format(label=label, shown=said)
     elif metric == "stated_room_size_m":
         text = understood(dict(row, source_id=None, level=None, bound=None, family=None if part else row.get("family"))) + bound
+        text = text.replace("صافيًا", "من الداخل")
     else:
         text = understood(dict(row, source_id=None))
     place = str(row.get("place") or "")
@@ -6064,6 +6065,11 @@ def _lacking(model, row, brief):
         if ruled_storeys(model, [want["key"]]):
             return None
         drawn, tick = NONE_THERE, "أقبل التصميم بلا " + _ABSENT_LABEL[want["key"]]
+    elif metric == "stated_units_per_level" and row.get("told") is not True:       # «شقة في كل دور»: each storey is counted below, and here one home that fills two
+        there, whole = _places(model, want) or [], _places(model, {"metric": metric})[0][2]
+        if whole >= n * max(1, len(there)) or any(homes != n for _, _, homes in there):
+            return None
+        drawn = "%d في المبنى كله" % whole if whole else NONE_THERE
     elif metric in ("stated_units_per_level", "stated_room_count"):
         there = _places(model, want)
         enough = there is None or want.get("bound") == "min"
@@ -6082,13 +6088,21 @@ def _lacking(model, row, brief):
         drawn = drawn if any(have for _, have in found) else NONE_THERE
     else:
         state, _, _, *told = _measured(model, {**row, **want, "told": None, "least": None}, set(), brief)
-        if state != "mismatch":
+        if state != "mismatch" or metric == "stated_dock_count" and _docks_of(model) > n:
             return None
         drawn, tick = told[0]["drawn"], told[0]["tick"]
         drawn = NONE_THERE if drawn.startswith("لا ") else drawn
     said = "ولم نجد ذلك في التصميم" if drawn == NONE_THERE else "وفي التصميم " + drawn
     meant = row["label"] if row.get("told") is True else understood(row)
     return "mismatch", "طلبتَ «%s»، %s." % (meant, said), None, _told(row, drawn, tick, meant=meant)
+
+
+NOT_DRAWN = "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم."
+
+
+def _unnumbered(row):
+    """Whether the AI read a thing he gave no number of («محلات»): he is never told that he asked for one of it."""
+    return row.get("read_by") == READ_MARK and row.get("bound") == "min" and row.get("expected") == 1 and not re.search(r"\d", str(row.get("shown")))
 
 
 def _measured(model, row, used, brief):
@@ -6102,7 +6116,7 @@ def _measured(model, row, used, brief):
     if missed is not None:
         return missed
     if row.get("told") is True and row.get("open") is True:       # a question he left open, and nothing to compare
-        return "note", "كتبتَ «%s»، ولم يتضح لنا المقصود، ولم يصلنا جوابك قبل التصميم؛ راجعه في المخطط بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
+        return "note", "كتبتَ «%s»، ولم يتضح لنا المقصود، ولم يؤكَّد قبل التصميم؛ راجعه في المخطط بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
             _cut_words(row.get("evidence"))), None
     if row.get("told") is True:       # a line of his list that no measure holds yet (acs_facts.start_rows)
         return "note", "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % row.get("label"), None
@@ -6195,6 +6209,8 @@ def _measured(model, row, used, brief):
                 and len(rooms) < expected:
             # G-04 (2026-12-10): a count a school, hotel, hospital or mall states is said as
             # drawn out of asked, and what is missing is named: «المرسوم 12 من 14؛ ينقص 2».
+            if _unnumbered(row):
+                return "mismatch", NOT_DRAWN % understood(row), 0, told
             return "mismatch", COUNT_SHORT % (row.get("label"), want, where, len(rooms), expected, expected - len(rooms)) \
                 + (BEDS_COUNTED if row["family"] in _BED_FAMILIES else ""), len(rooms), told
         # A pattern's word may be another room in a building nobody lives in; what an AI read is that room.
@@ -6244,6 +6260,8 @@ def _measured(model, row, used, brief):
     if metric == "stated_parking_count":
         found = car_stalls(model)
         state, words = stalls_against(expected, found)
+        if state == "short" and _unnumbered(row):
+            words = NOT_DRAWN % understood(row)
         return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None, stalls_told(expected, found)
     if metric == "stated_pool_size_m":
         pools = _pools(model)
@@ -6354,7 +6372,7 @@ def _measured(model, row, used, brief):
             return "note", "«%s» %s كما في وصفك، ولم يُرسم في هذا التصميم؛ هذه ملاحظة لا تمنع الاعتماد." % (
                 row.get("label"), WHEN_SHOWN[row["when"]]), 0
         thing = indefinite(row.get("label") or "هذا العنصر")
-        return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0, _told(
+        return "mismatch", NOT_DRAWN % row.get("label"), 0, _told(
             row, "لا " + thing, "أقبل التصميم بلا " + thing)
     if metric == ABSENT_METRIC:
         key = row.get("key")
