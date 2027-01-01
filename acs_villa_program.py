@@ -522,6 +522,7 @@ def units_check(building, brief, requirements, owner):
     or majlis is told. Fewer flats than asked, and no dwelling for the owner, are
     told in the brief's words. Each flat's own way to the street is the access
     walk's (acs_residential_access.issues)."""
+    from acs_brief_check import read_by_ai
     blocking, advisory = [], []
     found = P.villa_units(brief, requirements)
     templates, first = _storeys(building)
@@ -549,7 +550,7 @@ def units_check(building, brief, requirements, owner):
     if found is not None:
         asked = P.villa_units_text(found)
         drawn = flats_drawn(building, owner)
-        if drawn < found['flats']:
+        if drawn < found['flats'] and not read_by_ai(requirements):      # his list's own line counts them
             more = found['flats'] - drawn
             # «في طلبك» keeps the asked units in the nominative («وشقتان»).
             advisory.append(_finding('VILLA_UNITS_FEWER', 'advisory', 'في طلبك ' + asked + '، والمخطط '

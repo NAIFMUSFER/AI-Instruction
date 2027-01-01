@@ -55,7 +55,8 @@ REPLY = {"schema": "acs.facts/1", "building_type": "villa", "type_quote": "في�
     {"quote": "ومصعد", "kind": "element", "role": "lift", "state": "asked"},
     {"quote": "بدون قبو", "kind": "basement", "state": "ruled_out"}]}
 STOREYS, LAND, BEDS, MAJLIS, POOL, LIFT, BASEMENT = "1234567"
-VILLA = json.loads((ROOT / "tests/remediation/fixtures/villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
+FIXTURES = ROOT / "tests/remediation/fixtures"
+VILLA = json.loads((FIXTURES / "villa_program/villa_livable.json").read_text(encoding="utf-8"))["model"]
 
 
 def parsed(reply):
@@ -68,6 +69,19 @@ def kept(text=TEXT, reply=REPLY, building_type=None):
 
 
 EXAMPLE = kept(FR.EXAMPLE, FR.EXAMPLE_REPLY)
+# The villa as it is drawn; what a test writes after it is what the plan does not have.
+HOUSE = "فيلا من دورين على أرض 18 في 28 متر\nفيها 4 غرف نوم"
+
+
+def read(more, *facts, house=3):
+    """A finished reading of the villa with ``more`` written after it: lines 1 to 3 are true of the plan, ``facts`` come after."""
+    base = [{"quote": "دورين", "kind": "storeys", "total": 2}, {"quote": "أرض 18 في 28 متر", "kind": "plot", "w": 18, "d": 28},
+            {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4}]
+    return kept(HOUSE + "\n" + more, dict(REPLY, facts=base[:house] + list(facts)))
+
+
+def storey(n, quote):
+    return {"scope": {"quote": quote, "is": "storey:%d" % n}}
 
 
 def start(changes=None, answers=None, stored=None, **more):
@@ -108,9 +122,11 @@ class Table(JobsTable):
             self.rows[READ_JOB] = dict({"id": READ_JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "resume_command": asked,
                                         "created_at": "2026-12-30T10:00:00+00:00", "checkpoint": FR.receipt(
                                             asked, stored["reply"], FACTS.check(stored["brief"], stored["reply"]))}, **more)
-        self.asked_for_a_reading = 0
+        self.asked_for_a_reading, self.member = 0, True
 
     def _request(self, method, path, payload=None, **kwargs):
+        if method == "GET" and path.startswith("/rest/v1/acs_projects?"):
+            return [{"id": PROJECT}] if self.member else []
         if method == "GET" and "checkpoint->>kind=eq." + FR.KIND in path:
             self.asked_for_a_reading += 1
             asked = dict(part.split("=eq.", 1) for part in path.split("?", 1)[1].split("&") if "=eq." in part)
@@ -127,9 +143,9 @@ class Lines(unittest.TestCase):
         count = lambda now, low, high, *more: dict({"change": ["drop", "value", *("state",) * bool(more)], "value": now, "min": low, "max": high},
                                                    **({"state": more[0]} if more else {}))
         self.assertEqual({n: {k: v for k, v in line.items() if k in ("change", "value", "min", "max", "state")} for n, line in lines.items() if n}, {
-            1: count(2, 1, 200), 2: {"change": ["drop"]}, 3: count(1, 1, 10000, "asked"), 4: {"change": ["drop"]},
-            5: count(1, 1, 10000, "asked"), 6: count(2, 1, 10000, "asked"), 7: count(1, 1, 10000, "asked"), 8: count(4, 1, 10000, "asked"),
-            9: count(1, 1, 10000, "asked"), 10: count(1, 1, 10000, "asked"), 11: {"change": ["drop", "state"], "state": "asked"},
+            1: count(2, 1, 99), 2: {"change": ["drop"]}, 3: count(1, 1, 200, "asked"), 4: {"change": ["drop"]},
+            5: count(1, 1, 200, "asked"), 6: count(2, 1, 200, "asked"), 7: count(1, 1, 200, "asked"), 8: count(4, 1, 200, "asked"),
+            9: count(1, 1, 200, "asked"), 10: count(1, 1, 200, "asked"), 11: {"change": ["drop", "state"], "state": "asked"},
             12: {"change": ["drop", "state"], "state": "ruled_out"}})
 
     def test_a_change_is_the_line_and_its_question_goes(self):
@@ -149,16 +165,16 @@ class Lines(unittest.TestCase):
                 FACTS.settled(TEXT, parsed(REPLY), None, answers, changes)
 
     def test_a_line_that_speaks_against_his_is_asked_about_and_never_two_numbers(self):
-        """He refuses the kitchens; «واحد منهم خارجي» still asks for one. No row holds it until he says."""
+        """He refuses the kitchens; «واحد منهم خارجي» still asks for one. Nothing holds it until he says."""
         found = FACTS.settled(EXAMPLE["brief"], EXAMPLE["reply"], None, {}, {6: {"state": "ruled_out"}})
         question, = found["questions"]
-        self.assertEqual((question["n"], question["why"], question["text"]), (7, "G7", "كتبتَ «واحد منهم خارجي» وكتبتَ «بلا مطبخ». أيهما تريد؟"))
-        rows = {r["id"] for r in FACTS.start_rows(EXAMPLE["brief"], "\n".join([EXAMPLE["brief"], *(x["text"] for x in found["said"])]), found)}
-        self.assertNotIn("read-7", rows)
+        self.assertEqual((question["n"], question["why"], question["text"]), (7, "G7", "كتبتَ «واحد منهم خارجي» وكتبتَ «بلا مطبخ في الدور الأرضي». أيهما تريد؟"))
+        rows = {r["id"]: r for r in FACTS.start_rows(EXAMPLE["brief"], "\n".join([EXAMPLE["brief"], *(x["text"] for x in found["said"])]), found)}
+        self.assertEqual((rows["read-7"]["open"], rows["read-7"]["source_id"]), (True, "brief:read"))
         # His answer keeps one of the two and takes the other away.
         code = next(c["code"] for c in question["choices"] if "بلا مطبخ" in c["text"])
         found = FACTS.settled(EXAMPLE["brief"], EXAMPLE["reply"], None, {7: code}, {6: {"state": "ruled_out"}})
-        self.assertEqual((found["questions"], 7 in listed(found), listed(found)[6]["text"]), ([], False, "بلا مطبخ"))
+        self.assertEqual((found["questions"], 7 in listed(found), listed(found)[6]["text"]), ([], False, "بلا مطبخ في الدور الأرضي"))
 
     def test_the_same_presses_twice_give_the_same_list(self):
         presses = ({}, {3: {"value": 5}, 6: {"drop": True}})
@@ -205,19 +221,21 @@ class Start(unittest.TestCase):
         box = "المجموع 5 غرف نوم."
         command = start(brief=TEXT + "\n" + box, typed_lines=[box])
         beds = [r for r in command["requirements"] if r.get("family") == "bedroom"]
-        self.assertEqual([(r["expected"], r["source_id"], r["evidence"] in box) for r in beds], [(5, "brief:form", True)], "the box, and not the read line")
+        self.assertEqual([(r["expected"], r["source_id"], r.get("open")) for r in beds], [(5, "brief:form", None), (6, "brief:read", True)],
+                         "the box holds; his sentence of another number is asked about once")
         # He then changed the same line on the list: that is his later word.
         command = start({BEDS: {"value": 4}}, brief=TEXT + "\n" + box, typed_lines=[box])
         beds = [r for r in command["requirements"] if r.get("family") == "bedroom"]
         self.assertEqual([(r["expected"], r["evidence"]) for r in beds], [(4, "تصحيح مني: 4 غرف نوم")])
 
     def test_an_open_question_never_stops_the_start(self):
-        """Nothing is held for it, and the designer is told that it is open."""
+        """Nothing is held for it, the designer is told that it is open, and what his words say is asked about after the design."""
         import test_facts_read as read
         stored = {"brief": read.TEXT, "building_type": None, "reply": parsed(read.REPLY)}
         question, = FACTS.check(stored["brief"], stored["reply"])["questions"]
         command = start(stored=stored)
-        self.assertIsNone(row(command, question["n"]))
+        left = row(command, question["n"])
+        self.assertEqual((left["open"], left["source_id"], left["metric"], left["expected"]), (True, "brief:read", "stated_units_per_level", 2))
         self.assertIn(question["text"], command["doubts"]["said"])
         self.assertIn(question["text"], FRAME.as_written(command["doubts"]))
         answered = start(answers={str(question["n"]): "floor"}, stored=stored)
@@ -301,6 +319,11 @@ class Free(Site):
         with patch.object(FR, "PROMPT_VERSION", "older"):
             self.assertEqual((await self.answer())[1]["error"]["code"], "READING_STALE", "read by rules that have changed since")
 
+    async def test_who_left_the_project_reads_nothing_of_it(self):
+        self.table.member = False
+        status, body = await self.answer()
+        self.assertEqual((body["error"]["code"], self.table.asked_for_a_reading), ("PROJECT_ACCESS_DENIED", 0), status)
+
     async def test_what_is_refused_starts_nothing(self):
         for reading in (self.reading({"99": {"drop": True}}), self.reading({BEDS: {"value": 0}}), self.reading(answers={BEDS: "yes"}),
                         self.reading({str(n): {"drop": True} for n in range(1, 62)}), self.reading(job="x"), None, "x"):
@@ -366,16 +389,14 @@ class Off(Site):
             os.environ.pop("ACS_READING_FACTS", None)
 
     async def test_nothing_of_it_exists(self):
-        def bare(answer):
-            answer[1]["error"].pop("request_id", None)
-            return answer
+        """The codes of a field and a command nobody knows; whose list was open when it was closed is told so."""
         for value in self.SWITCH:
             with self.subTest(value):
                 self.switched(value)
-                self.assertEqual(bare(await self.answer()), bare(await call(self.middleware, {"action": "nonsense", "reading": self.reading()})))
-                named = bare(await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}})))
-                self.assertEqual(named, bare(await self.design(brief=TEXT, nonsense=1)))
-                self.assertEqual((named[0], named[1]["error"]["message"]), (400, "الطلب يحتوي حقولاً غير مدعومة."))
+                for answer, like in ((await self.answer(), await call(self.middleware, {"action": "nonsense"})),
+                                     (await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}})), await self.design(brief=TEXT, nonsense=1))):
+                    self.assertEqual((answer[0], answer[1]["error"]["code"]), (like[0], like[1]["error"]["code"]))
+                    self.assertEqual(answer[1]["error"]["message"], FR.CLOSED)
         self.assertEqual((list(self.table.rows), self.table.asked_for_a_reading, H.SPEND.MEMORY.rows), ([READ_JOB], 0, {}))
 
     async def test_a_start_stores_what_it_stored(self):
@@ -453,11 +474,11 @@ class Saved(unittest.TestCase):
     def ws(self):
         return S.workspace(self.store, PROJECT, ACTOR)
 
-    def saved(self, command):
-        """(the version, its job) of a design that came back with the villa."""
+    def saved(self, command, building=VILLA):
+        """(the version, its job) of a design that came back with ``building``."""
         job = {"id": JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "expected_head": None, "resume_command": command,
                "checkpoint": {"kind": "designer", "session_id": "sesn_0000000001"}, "created_at": "2026-12-30T10:00:00+00:00"}
-        job["revision_id"] = DW.admit(self.store, PROJECT, ACTOR, job, D.normalise_building(copy.deepcopy(VILLA)))
+        job["revision_id"] = DW.admit(self.store, PROJECT, ACTOR, job, D.normalise_building(copy.deepcopy(building)))
         self.store.jobs.rows[JOB] = job
         return job["revision_id"], job
 
@@ -526,6 +547,651 @@ class Later(Saved):
         told = lambda brief: json.dumps(JUDGE.request(VILLA, brief, command["requirements"]), ensure_ascii=False)
         self.assertIn("تصحيح مني", told(command["brief"]).replace(command["brief"], ""))
         self.assertNotIn("تصحيح مني", told(TEXT))
+
+
+class Differences(Saved):
+    def shown(self, command, building=VILLA):
+        """[(what was understood, what is drawn, is it asked or does it hold)] of his page."""
+        rid, _ = self.saved(command, building)
+        stops = self.stops(rid)
+        return [(l["understood"], l["drawn"], stops[l["requirement_id"]]) for l in S.view(self.store, PROJECT, ACTOR)["differences"]]
+
+    def notes(self, rid, rows=("read-4",)):
+        return [n["message"] for n in self.ws().review(rid)["advisories"] if n.get("requirement_id") in rows]
+
+
+class Refused(Differences):
+    """What he does not want is measured like what he wants: a refused room that is drawn is shown to him, and stops what he
+    pressed. Before, it was a note («لا يقيس ACS هذا البند») and the plan was approved without a word about it."""
+
+    def test_every_refused_room_that_is_drawn_is_a_difference(self):
+        """One by one, each kind of room the villa has."""
+        drawn = {"dining": "بدون غرفة طعام", "majlis": "بدون مجلس", "kitchen": "بدون مطبخ", "living": "بدون صالة", "bathroom": "بدون حمامات"}
+        for role, words in drawn.items():
+            with self.subTest(role=role):
+                self.setUp()
+                one, = self.shown(start(stored=read(words, {"quote": words, "kind": "rooms", "role": role, "state": "ruled_out"})))
+                self.assertEqual(one[2], "asked")
+                self.assertTrue(one[0].startswith("بلا "), one)
+
+    def test_a_kind_acs_can_find_is_never_only_told(self):
+        """The ones the villa lacks too: a maid's room, a driver's room, a laundry, a gym, an outdoor kitchen…"""
+        for role, spec in FACTS.ROLES.items():
+            words = "بدون " + spec["ar"]
+            fact = {"quote": words, "kind": "rooms" if spec["room"] else "element", "role": role, "state": "ruled_out"}
+            found = row(start(stored=read(words, fact, house=2)), 3)
+            if found is None:
+                self.assertEqual(role, "guest_room")       # «غرفة ضيوف» of a home is asked about by itself
+                continue
+            key = spec["as"].get("family") or spec["as"].get("key")
+            measured = key in BC._ABSENT_KIND or key in {*BC.FAMILIES, *BC._WC_FAMILIES} and not {"master", "wc"} & set(spec["as"])
+            self.assertEqual("told" not in found, measured, role)
+            self.assertEqual(found["expected"], 0 if measured else 1, role)
+
+    def test_a_room_refused_in_one_storey_is_looked_for_there_alone(self):
+        words = "بدون مجلس في الدور %s"
+        for name, n, stands in (("الأول", 1, []), ("الأرضي", 0, [("بلا مجلس في الدور الأرضي", "asked")])):
+            with self.subTest(storey=n):
+                self.setUp()
+                place = "في الدور " + name
+                found = self.shown(start(stored=read(words % name, {"quote": words % name, "kind": "rooms", "role": "majlis", "state": "ruled_out",
+                                                                    **storey(n, place)})))
+                self.assertEqual([(x[0], x[2]) for x in found], stands)
+        words = "بدون حمام في الدور الأول"
+        self.setUp()
+        (said, _, how), = self.shown(start(stored=read(words, {"quote": words, "kind": "rooms", "role": "bathroom", "state": "ruled_out",
+                                                                **storey(1, "في الدور الأول")})))
+        self.assertEqual((said, how), ("بلا حمامات في الدور الأول", "asked"))
+
+    def test_what_he_pressed_away_holds(self):
+        """«لا أريده» on the dining room: the plan has one, so it is not approved as it is."""
+        command = start({"4": {"state": "ruled_out"}}, stored=read("وغرفة طعام", {"quote": "وغرفة طعام", "kind": "rooms", "role": "dining"}))
+        self.assertEqual(command["brief"].split("\n")[-1], "تصحيح مني: بلا غرفة طعام")
+        rid, _ = self.saved(command)
+        self.assertEqual(self.stops(rid), {"read-4": "holds"})
+        self.assertEqual(self.code(self.approve, rid), "PLAN_NOT_READY")
+        message, = [i["message"] for i in self.ws().review(rid)["issues"]]
+        self.assertTrue(message.startswith("طلبتَ «بلا غرفة طعام»، وفي التصميم "), message)
+
+
+class AtLeast(Differences):
+    """A line no measure of today holds in full («3 غرف نوم في كل شقة»، «5 أدوار للمكاتب») is not left as a note when the plan
+    lacks what is sure of it: today's start, which reads the same words by its patterns, shows that difference."""
+    # Three storeys of one flat each: three bedrooms and a kitchen in the first, four in the second, two in the third.
+    FLATS = json.loads((FIXTURES / "floor_program/owner_v1_live.json").read_text(encoding="utf-8"))
+    FLATS = FLATS.get("model", FLATS)
+    STORE = json.loads((FIXTURES / "launch_r1/warehouse_docks.json").read_text(encoding="utf-8"))
+    STORE = STORE.get("model", STORE)
+
+    def of(self, building, words, *facts):
+        self.setUp()
+        text = "مبنى على أرض 18 في 28 متر\n" + words
+        return self.shown(start(stored=kept(text, dict(REPLY, building_type=None, type_quote="", facts=list(facts)))), building)
+
+    def drawn(self, *args):
+        return [(drawn, how) for _, drawn, how in self.of(*args)]
+
+    def test_a_number_in_every_flat_is_counted_in_each(self):
+        flat = {"scope": {"quote": "في كل شقة", "is": "flat"}}
+        beds = lambda n: ("%d غرف نوم في كل شقة" % n, {"quote": "%d غرف نوم" % n, "kind": "rooms", "role": "bedroom", "value": n, **flat})
+        self.assertEqual(self.drawn(self.FLATS, *beds(3)), [("2 في شقة واحدة، 4 في شقة واحدة", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مطبخ في كل شقة", {"quote": "مطبخ", "kind": "rooms", "role": "kitchen", **flat}), [])
+        # A plan that marks no flat holds that many in the whole building at the least, or it is asked.
+        self.assertEqual(self.drawn(self.STORE, *beds(3)), [("لا يوجد", "asked")])
+
+    def test_a_number_in_every_storey_is_counted_in_each(self):
+        floor, upper = ({"scope": {"quote": q, "is": code}} for q, code in (("في كل دور", "floor"), ("فوق", "upper")))
+        beds = {"kind": "rooms", "role": "bedroom", "value": 4}
+        self.assertEqual(self.drawn(VILLA, "4 غرف نوم فوق", {"quote": "4 غرف نوم", **beds, **upper}), [])
+        self.assertEqual(self.drawn(VILLA, "4 غرف نوم في كل دور", {"quote": "4 غرف نوم", **beds, **floor}), [("لا يوجد في الدور الأرضي", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "شقتين فوق", {"quote": "شقتين", "kind": "flats", "value": 2, **upper}),
+                         [("1 في الدور الأول، 1 في الدور الثاني", "asked")])
+
+    def test_one_home_over_all_the_storeys_is_no_flat_in_each(self):
+        each = {"scope": {"quote": "كل دور", "is": "floor"}, "kind": "flats", "value": 1, "quote": "شقة واحدة"}
+        text = "كل دور شقة واحدة"
+        line, = FACTS.start_rows(text, text, settle(kept(text, dict(REPLY, building_type=None, type_quote="", facts=[each]))))
+        house = copy.deepcopy(self.FLATS)
+        for floor in list(house["floors"].values())[1:]:      # one kitchen, in the ground storey
+            floor["rooms"] = [r for r in floor["rooms"] if not BC.in_family(r, "kitchen")]
+        self.assertEqual(BC._measured(self.FLATS, line, set(), text)[0], "ok")
+        for one_home in (house, VILLA):                        # the villa's home is its owner's
+            self.assertEqual(BC._measured(one_home, line, set(), text)[:2], ("mismatch", "طلبتَ «شقة واحدة في كل دور»، وفي التصميم 1 في المبنى كله."))
+        ground = copy.deepcopy(VILLA)
+        ground["floors"] = dict(list(ground["floors"].items())[:1])
+        ground["levels"] = [lv for lv in ground["levels"] if lv["template"] in ground["floors"]]
+        self.assertEqual(BC._measured(ground, line, set(), text)[0], "ok", "one storey, one home")
+
+    def test_a_size_said_of_all_the_rooms_is_asked_of_each(self):
+        size = {"quote": "غرف النوم ما تقل عن 4 في 5", "kind": "room_size", "role": "bedroom", "w": 4, "d": 5, "bound": "min"}
+        (said, drawn, how), = self.of(VILLA, size["quote"] + " وهي أربع غرف", size, {"quote": "أربع غرف", "kind": "rooms", "role": "bedroom", "value": 4})
+        self.assertIn("4 غرف نوم", said, "one of the four is that large, and he asked for all of them")
+        self.assertEqual(how, "asked")
+
+    def test_a_number_other_lines_add_to_is_the_least_of_the_whole(self):
+        four, master = {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4}, {"quote": "وماستر", "kind": "rooms", "role": "master_bedroom"}
+        self.assertEqual(self.of(VILLA, "4 غرف نوم وماستر", four, master), [("4 غرف نوم", "4", "asked")])
+        self.assertEqual(self.of(VILLA, "3 غرف نوم وماستر", {**four, "quote": "3 غرف نوم", "value": 3}, master), [])
+
+    def test_a_thing_of_a_part_is_looked_for_in_the_whole_plan(self):
+        """In the annex, or of one part of his project: a plan with none of it at all does not have it there either."""
+        annex = {"scope": {"quote": "في الملحق", "is": "annex"}}
+        for words, fact in (("غرفة خادمة في الملحق", {"quote": "غرفة خادمة", "kind": "rooms", "role": "maid_room", **annex}),
+                            ("مسبح خاص في شاليه العائلة", {"quote": "مسبح خاص", "kind": "element", "role": "pool", "only": "شاليه العائلة"}),
+                            ("مصلى نساء", {"quote": "مصلى نساء", "kind": "rooms", "role": "women_prayer"}),
+                            ("مصعد طعام", {"quote": "مصعد طعام", "kind": "element", "role": "other", "name": "مصعد طعام"}),
+                            ("موقفين لكل شقة", {"quote": "موقفين", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}})):
+            with self.subTest(words=words):
+                self.assertEqual(self.drawn(VILLA, words, fact), [("لا يوجد", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مصعد طعام", {"quote": "مصعد طعام", "kind": "element", "role": "other", "name": "مصعد طعام"}), [])
+
+    def test_the_storeys_of_a_part_are_the_least_of_the_building(self):
+        storeys = lambda n, **more: {"quote": "%d أدوار" % n, "kind": "storeys", "total": n, **more}
+        self.assertEqual(self.drawn(VILLA, "مكاتب 4 أدوار", storeys(4, only="مكاتب")), [("دوران", "asked")])
+        self.assertEqual(self.drawn(self.FLATS, "مكاتب 3 أدوار", storeys(3, only="مكاتب")), [])
+        # «كل بيت دورين» and no other word of the storeys: a plan of three is not that.
+        each = {"quote": "دورين", "kind": "storeys", "total": 2, "scope": {"quote": "كل بيت", "is": "flat"}}
+        self.assertEqual(self.drawn(self.FLATS, "كل بيت دورين", each), [("3 أدوار", "asked")])
+        self.assertEqual(self.drawn(VILLA, "كل بيت دورين", each), [])
+
+    def test_a_room_no_plan_of_work_has_is_asked_about(self):
+        """Read as that room, not matched as a word: a store with no gym is asked about like a villa with none."""
+        for role, words in (("gym", "صالة رياضة"), ("maid_room", "غرفة خادمة"), ("coffee_corner", "ركن قهوة")):
+            with self.subTest(role=role):
+                self.assertEqual(self.drawn(self.STORE, words, {"quote": words, "kind": "rooms", "role": role}), [("لا يوجد", "asked")])
+
+    def test_a_basement_asked_for_and_not_drawn_is_asked_about(self):
+        fact = {"quote": "قبو", "kind": "basement"}
+        self.assertEqual(self.of(VILLA, "مع قبو", fact), [("قبو", "لا يوجد", "asked")])
+        below = copy.deepcopy(VILLA)
+        below["levels"].insert(0, {**below["levels"][0], "id": "B1", "name": "القبو", "elevation": -3.2})
+        row = next(r for r in start(stored=read("مع قبو", fact))["requirements"] if r["label"] == "قبو")
+        self.assertEqual([BC._measured(m, row, set(), "مع قبو")[0] for m in (VILLA, below)], ["mismatch", "note"])
+
+    def test_what_holds_people_is_looked_for(self):
+        """«المصلى يكفي 250»: how many it holds is not measured, and a plan with no prayer hall holds none."""
+        fact = {"quote": "المصلى يكفي 250 شخص", "kind": "capacity", "role": "prayer", "value": 250}
+        self.assertEqual(self.of(VILLA, "المصلى يكفي 250 شخص", fact), [("سعة المصلى 250", "لا يوجد", "asked")])
+
+    def test_a_room_called_by_his_own_words_is_looked_for_as_the_one_it_is(self):
+        """«غرفة للغسيل» under no role is a laundry all the same; «مغسلة أموات» is not."""
+        other = lambda quote, kind="rooms", **more: (quote, {"quote": quote, "kind": kind, "role": "other", "name": quote, **more})
+        self.assertEqual(self.drawn(self.STORE, *other("غرفة للغسيل")), [("لا يوجد", "asked")])
+        self.assertEqual(self.drawn(self.STORE, *other("غرفة غسيل وكوي", "element")), [("لا يوجد", "asked")])
+        self.assertEqual(self.of(self.STORE, *other("مغسلة أموات")), [])
+
+    def test_a_size_of_a_hall_no_measure_finds_by_name_is_kept_by_some_room(self):
+        hall = lambda w, d: ("صالة عرض %d × %d" % (w, d), {"quote": "صالة عرض %d × %d" % (w, d), "kind": "room_size", "role": "showroom", "w": w, "d": d})
+        self.assertEqual(self.drawn(self.STORE, *hall(70, 40)), [("أكبر فراغ 60 × 40 م", "asked")])
+        self.assertEqual(self.drawn(self.STORE, *hall(40, 60)), [])
+
+    def test_homes_called_by_another_name_are_counted_as_homes(self):
+        rooms = lambda n: ("%d استوديوهات" % n, {"quote": "%d استوديوهات" % n, "kind": "rooms", "role": "studio", "value": n})
+        self.assertEqual(self.drawn(self.FLATS, *rooms(3)), [])
+        self.assertEqual(self.drawn(self.FLATS, *rooms(5)), [("3", "asked")])
+
+    def test_storeys_named_beside_something_unclear_are_the_least_of_the_building(self):
+        words = "اربع ادوار متكررة والارضي مواقف"
+        said = [x for x in self.of(VILLA, words, {"quote": words, "kind": "unclear", "about": "rooms"}) if "أدوار" in x[0]]
+        self.assertEqual([x[1:] for x in said], [("دوران", "asked")])
+
+    def test_a_thing_acs_does_not_draw_is_named_by_its_line(self):
+        """«بارتفاع دورين» is his whole quote: that ACS draws no such space is said all the same."""
+        rid, _ = self.saved(start(stored=read("استقبال بارتفاع دورين", {"quote": "بارتفاع دورين", "kind": "element", "role": "double_height"})))
+        self.assertIn("ولا يرسم ACS بعد", self.notes(rid)[0])
+
+    def test_what_is_not_sure_is_still_only_told(self):
+        """At the most, about, later: a plan without it may be what he meant."""
+        for more in ({"value": 6, "bound": "max"}, {"value": 6, "bound": "about"}):
+            words = "6 غرف نوم على الأكثر" if more["bound"] == "max" else "حوالي 6 غرف نوم"
+            self.assertEqual(self.of(self.STORE, words + " في كل شقة", {"quote": words, "kind": "rooms", "role": "bedroom", **more,
+                                                                        "scope": {"quote": "في كل شقة", "is": "flat"}}), [])
+        self.assertEqual(self.of(VILLA, "مصعد لاحقًا", {"quote": "مصعد لاحقًا", "kind": "element", "role": "lift", "when": "later"}), [])
+
+    def test_a_thing_acs_does_not_draw_is_said_beside_the_line_it_stands_in(self):
+        """«مسبح مع شلال»: the pool is looked for, and the waterfall is said to be undrawn."""
+        words = "مسبح مع شلال واستقبال بارتفاع دورين"
+        facts = {"quote": "مسبح مع شلال", "kind": "element", "role": "pool"}, {"quote": "استقبال بارتفاع دورين", "kind": "rooms", "role": "reception"}
+        rid, job = self.saved(start(stored=read(words, *facts)))
+        self.assertEqual(self.stops(rid), {"read-4": "asked"})
+        self.assertEqual(len(self.notes(rid, ("read-4-beside", "read-5-beside"))), 2)
+        labels = [card["label"] for card in DW.not_done_items(job)]
+        self.assertTrue(any("شلال" in label for label in labels), labels)
+
+    def test_flats_beside_a_villa_are_still_looked_for(self):
+        """The notes of a villa with flats rest on the number of flats; a line only told has it as well."""
+        rows = FACTS.start_rows(*(2 * ("فيلا مع شقتين للإيجار في الملحق",)), FACTS.settled("فيلا مع شقتين للإيجار في الملحق", parsed(dict(
+            REPLY, type_quote="فيلا", facts=[{"quote": "شقتين", "kind": "flats", "value": 2, "scope": {"quote": "في الملحق", "is": "annex"}}]))))
+        self.assertEqual(PL.villa_units("فيلا مع شقتين للإيجار في الملحق", rows)["flats"], 2)
+
+
+class Edited(Differences):
+    """A written edit takes the place of what the list said of the same thing, whichever way the list wrote it."""
+
+    def after(self, words, facts, ask, changes=None):
+        """[(label, expected, whose)] of the rows of a room or a thing after the edit ``ask``, and its changes."""
+        command = start(changes, stored=read(words, *facts))
+        model = D.normalise_building(copy.deepcopy(VILLA))
+        _, rows, said_so = BC.follow_chat_request(model, model, command["brief"], command["requirements"], ask)
+        self.assertTrue(BC.read_by_ai(rows))
+        return [(r["label"], r["expected"], r["source_id"]) for r in rows if r["id"] not in ("read-1", "read-2", "read-3")], [x[0] for x in said_so]
+
+    def test_a_room_removed_in_writing_is_not_demanded_any_more(self):
+        """Each room and thing the list can ask for, by its name."""
+        for role, name, ask in (("maid_room", "غرفة خادمة", "احذف غرفة الخادمة"), ("majlis", "مجلس", "بدون مجلس"), ("dining", "غرفة طعام", "احذف غرفة الطعام"),
+                                ("laundry", "غرفة غسيل", "احذف غرفة الغسيل"), ("driver_room", "غرفة سائق", "احذف غرفة السائق"),
+                                ("gym", "صالة رياضة", "احذف صالة الرياضة"), ("pool", "مسبح", "احذف المسبح"), ("lift", "مصعد", "احذف المصعد")):
+            fact = {"quote": name, "kind": "rooms" if FACTS.ROLES[role]["room"] else "element", "role": role}
+            for more in ({}, storey(0, "في الأرضي"), {"value": 2, "bound": "max"}):
+                with self.subTest(role=role, more=more):
+                    words = name + " في الأرضي" * bool("scope" in more) + " 2 على الأكثر" * bool("bound" in more)
+                    rows, said_so = self.after(words, [{**fact, **more}], ask)
+                    self.assertEqual([(n, who) for _, n, who in rows], [(0, "chat:edit")], rows)
+                    self.assertEqual(len(said_so), 1)
+
+    def test_every_line_of_the_room_goes_with_it(self):
+        facts = [{"quote": "مجلس رجال", "kind": "rooms", "role": "majlis_men"}, {"quote": "مجلس نساء", "kind": "rooms", "role": "majlis_women"},
+                 {"quote": "مسبح", "kind": "element", "role": "pool"}]
+        rows, _ = self.after("مجلس رجال ومجلس نساء ومسبح", facts, "بدون مجلس")
+        self.assertEqual([(n, who) for _, n, who in rows], [(0, "chat:edit"), (1, "brief:read")])
+        self.assertEqual(rows[1][0], "مسبح")
+
+    def test_a_room_added_in_writing_takes_its_refusal_away(self):
+        """Refused in his words, pressed away on the list, or refused only for later: the newer word is that he wants it."""
+        no = {"quote": "بدون غرفة طعام", "kind": "rooms", "role": "dining", "state": "ruled_out"}
+        want = {"quote": "غرفة طعام", "kind": "rooms", "role": "dining"}
+        for words, fact, changes in (("بدون غرفة طعام", no, None), ("غرفة طعام", want, {"4": {"state": "ruled_out"}})):
+            with self.subTest(words=words, changes=changes):
+                rows, _ = self.after(words, [fact], "أضف غرفة طعام", changes)
+                self.assertEqual([(n, who) for _, n, who in rows], [(1, "chat:edit")], rows)
+        # Refused in the first storey alone, and added: the refusal there stands, unless he names that storey.
+        words = "بدون غرفة طعام في الدور الأول"
+        there = {**no, "quote": words, **storey(1, "في الدور الأول")}
+        rows, _ = self.after(words, [there], "أضف غرفة طعام")
+        self.assertEqual([(n, who) for _, n, who in rows], [(0, "brief:read"), (1, "chat:edit")])
+        rows, _ = self.after(words, [there], "أضف غرفة طعام في الدور الأول")
+        self.assertNotIn((0, "brief:read"), [(n, who) for _, n, who in rows])
+
+    def test_a_line_that_was_only_told_gives_way_to_the_same_room_alone(self):
+        facts = [{"quote": "مسبحين على الأكثر", "kind": "element", "role": "pool", "value": 2, "bound": "max"}, {"quote": "مصعدين على الأكثر", "kind": "element", "role": "lift", "value": 2, "bound": "max"}]
+        rows, _ = self.after("مسبحين على الأكثر ومصعدين على الأكثر", facts, "أضف مسبح")
+        self.assertEqual([(label, who) for label, _, who in rows], [("مصعدان على الأكثر", "brief:read"), ("مسبح", "chat:edit")])
+
+
+class LeftOpen(Differences):
+    """A question he left open starts the design all the same, and its plan is held against his words: a difference is asked
+    about once. Before, nothing of it was said again, and a plan of two storeys passed for «أربعة أدوار»."""
+    FOUR = "فيلا أربعة أدوار على أرض 18 في 28 متر"
+
+    def four(self, **more):
+        reply = dict(REPLY, facts=[{"quote": "أربعة أدوار", "kind": "unclear", "about": "storeys"}, REPLY["facts"][1]])
+        return start(stored=kept(self.FOUR, reply), **more)
+
+    def test_a_number_he_was_asked_about_is_asked_once_more_after_the_design(self):
+        command = self.four()
+        self.assertEqual(command["doubts"]["said"], ["كتبتَ «أربعة أدوار». ما المقصود؟"])
+        rid, _ = self.saved(command)
+        line, = S.view(self.store, PROJECT, ACTOR)["differences"]
+        self.assertEqual((line["said"], line["understood"], line["drawn"], self.stops(rid)), (self.FOUR, "4 أدوار", "دوران", {"read-1": "asked"}))
+        self.assertEqual(self.code(self.approve, rid), "UNMET_ACKNOWLEDGEMENT_REQUIRED")
+        self.assertTrue(self.approve(rid, [line["key"]])["approval"])
+
+    def test_a_plan_that_does_what_his_words_say_asks_nothing(self):
+        words = "دورين فيها 3 غرف"
+        facts = {"quote": "دورين", "kind": "unclear", "about": "storeys"}
+        self.assertEqual(self.shown(start(stored=kept("فيلا " + words, dict(REPLY, facts=[facts])))), [])
+
+    def test_one_or_two_storeys_is_two_at_the_most(self):
+        """«اللي تشوفونه» leaves the choice to us, inside what he said; three storeys are not inside it."""
+        for words, more in (("دور أو دورين", {"kind": "unclear", "about": "storeys"}), ("دور أو دورين، اللي تشوفونه", {"kind": "storeys", "when": "you_choose"})):
+            for building, shown in ((VILLA, []), (AtLeast.FLATS, [("دوران على الأكثر (الأرضي والأول)", "3 أدوار", "asked")])):
+                with self.subTest(words, storeys=len(building["floors"])):
+                    self.setUp()
+                    self.assertEqual(self.shown(start(stored=kept("مبنى " + words, dict(REPLY, building_type=None, type_quote="", facts=[dict(quote=words, **more)]))), building), shown)
+        for words, most in (("ثلاثة أدوار أو أربعة", 4), ("دور أو دورين فيها 4 غرف", 2)):
+            with self.subTest(words):
+                stored = kept(words, dict(REPLY, building_type=None, type_quote="", facts=[{"quote": words, "kind": "unclear", "about": "storeys"}]))
+                line, = FACTS.start_rows(words, words, settle(stored))
+                self.assertEqual((line["metric"], line["expected"]), (BC.LEVEL_MAX_METRIC, most))
+
+    def test_what_is_ours_to_choose_keeps_to_its_limit(self):
+        shops = {"quote": "محلين على الأقل والباقي عليكم", "kind": "rooms", "role": "shop", "value": 2, "when": "you_choose"}
+        (said, _, how), = self.shown(start(stored=read(shops["quote"], dict(shops, bound="min"))))
+        self.assertEqual((said, how), ("محلان على الأقل", "asked"))
+        self.setUp()
+        self.assertEqual(self.shown(start(stored=read("محلين أو اللي تشوفونه", dict(shops, quote="محلين أو اللي تشوفونه")))), [], "no limit, nothing to ask")
+
+    def test_wanted_or_refused_is_asked_whatever_the_plan_does(self):
+        """The reading says that he wants it, his words beside it say no. He is never left without a word."""
+        for role, kind, words, said in (("pool", "element", "ومسبح ما نبيه", "مسبح"), ("dining", "rooms", "وغرفة طعام ما نبيها", "بلا غرفة طعام")):
+            with self.subTest(role=role):
+                self.setUp()
+                stored = read(words, {"quote": words.split(" ما")[0], "kind": kind, "role": role, "state": "asked"})
+                question, = FACTS.check(stored["brief"], stored["reply"])["questions"]
+                self.assertEqual(question["why"], "G4")
+                one, = self.shown(start(stored=stored))
+                self.assertEqual((one[0], one[2]), (said, "asked"))
+
+    def test_words_with_nothing_to_compare_are_told(self):
+        words = "كل واحد من العيال له غرفه"
+        rid, _ = self.saved(start(stored=read(words, {"quote": words, "kind": "unclear", "about": "rooms"})))
+        note, = self.notes(rid)
+        self.assertTrue(note.startswith("كتبتَ «%s»، ولم يتضح لنا المقصود" % words), note)
+        self.assertEqual(self.stops(rid), {})
+
+    def test_what_is_not_in_his_words_is_no_requirement(self):
+        """«لم نجد في وصفك جملة تقول: مطبخ خارجي»، left open: he never said it, so nothing is asked of the plan for it."""
+        command = start(stored=read("ومجلس", {"quote": "مطبخ خارجي", "kind": "rooms", "role": "outdoor_kitchen"}))
+        self.assertEqual((row(command, 4), len(command["doubts"]["said"])), (None, 1))
+
+
+def settle(stored, answers=None, changes=None):
+    return FACTS.settled(stored["brief"], stored["reply"], None, answers, changes)
+
+
+class Said(unittest.TestCase):
+    """What the designer is told of each line he settled is what he did to it: no more, and not without its place."""
+
+    def test_a_refusal_keeps_the_place_of_its_line(self):
+        """A bathroom of the first storey, bedrooms of each flat, parking of each flat: refused there, and nowhere else."""
+        flat = {"scope": {"quote": "في كل شقة", "is": "flat"}}
+        for words, fact, told in (
+                ("حمام في الدور الأول", {"kind": "rooms", "role": "bathroom", **storey(1, "في الدور الأول")}, "بلا حمام في الدور الأول"),
+                ("مجلس في الدور الأرضي", {"kind": "rooms", "role": "majlis", **storey(0, "في الدور الأرضي")}, "بلا مجلس في الدور الأرضي"),
+                ("3 غرف نوم في كل شقة", {"kind": "rooms", "role": "bedroom", "value": 3, **flat}, "بلا غرفة نوم في كل شقة"),
+                ("مجلس في مبنى أ", {"kind": "rooms", "role": "majlis", "only": "مبنى أ"}, "بلا مجلس («مبنى أ»)"),
+                ("غرفة غسيل", {"kind": "rooms", "role": "laundry"}, "بلا غرفة غسيل")):
+            with self.subTest(words=words):
+                found = settle(read(words, {"quote": words, **fact}), changes={4: {"state": "ruled_out"}})
+                self.assertEqual([x["text"] for x in found["said"]], ["تصحيح مني: " + told])
+        rows = start({"4": {"state": "ruled_out"}}, stored=read("حمام في الدور الأول", {"quote": "حمام في الدور الأول", "kind": "rooms",
+                                                                                        "role": "bathroom", **storey(1, "في الدور الأول")}))
+        self.assertEqual((row(rows, 4)["level"], row(rows, 4)["expected"], row(rows, 4)["family"]), (1, 0, "bathroom"))
+
+    def test_his_no_is_told_and_his_words_stay_open(self):
+        """«وفهمنا: غرفتا نوم. هل هذا صحيح؟» — «لا». The same when the question quotes more than the line: «مصعد مستقبلا»."""
+        for written, quote, fact, understood in (("مع 3 أجنحة", "3 أجنحة", {"kind": "rooms", "role": "bedroom", "value": 2}, "غرفتا نوم"),
+                                                 ("مصعد مستقبلا", "مصعد", {"kind": "element", "role": "lift"}, "مصعد")):
+            with self.subTest(written=written):
+                stored = read(written, {"quote": quote, **fact})
+                question, = FACTS.check(stored["brief"], stored["reply"])["questions"]
+                self.assertEqual((question["n"], [c["code"] for c in question["choices"]]), (4, ["yes", "no"]))
+                command, words = start(answers={"4": "no"}, stored=stored), question["quote"]
+                self.assertEqual(command["doubts"]["held"], ["لا أقصد: %s (في قولي «%s»)" % (understood, words)])
+                self.assertIn(command["doubts"]["held"][0], command["brief"].split("\n"))
+                self.assertEqual(command["doubts"]["said"], ["«%s»" % words], "what he did mean is still to be settled")
+                left = row(command, 4)
+                self.assertEqual((left["told"], left["open"], left["evidence"]), (True, True, words), "and it is said after the design")
+
+    def test_no_to_a_line_that_is_not_his_takes_nothing_he_said_away(self):
+        facts = [{"quote": "غرفة سينما", "kind": "rooms", "role": "cinema"}, {"quote": "مطبخ خارجي", "kind": "rooms", "role": "outdoor_kitchen"}]
+        found = settle(read("وغرفة سينما", *facts), {5: "no"})
+        self.assertEqual([x["text"] for x in found["said"]], ["لا أقصد: مطبخ خارجي"])
+        self.assertEqual(found["left"], [])
+        # The same name invented once more: the line he did write is not spoken against.
+        found = settle(read("وغرفة سينما", facts[0], {**facts[0], "quote": "صالة أفلام"}), {5: "no"})
+        self.assertEqual((found["said"], [x["n"] for x in found["lines"]]), ([], [1, 2, 3, 4]))
+
+    def test_of_two_lines_with_the_same_text_the_sentence_says_which(self):
+        words = "محل للحلاقة ومحل للورد"
+        facts = [{"quote": "محل للحلاقة", "kind": "rooms", "role": "shop"}, {"quote": "محل للورد", "kind": "rooms", "role": "shop"}]
+        said_of = lambda changes, *more: [x["text"] for x in settle(read(words, *(more or facts)), changes=changes)["said"]]
+        self.assertEqual(said_of({5: {"drop": True}}), ["لا أقصد: محل (في قولي «محل للورد»)"])
+        self.assertEqual(said_of({4: {"value": 2}}), ["تصحيح مني: محلان (في قولي «محل للحلاقة»)"])
+        self.assertEqual(said_of({4: {"drop": True}, 5: {"drop": True}}), ["لا أقصد: محل", "لا أقصد: محل"])
+        twice = [{"quote": "محل", "kind": "rooms", "role": "shop"}] * 2
+        self.assertEqual(said_of({5: {"drop": True}}, *twice), ["لا أقصد: محل (في قولي «محل» في المرة 2)"])
+
+    def test_one_block_says_nothing_of_another(self):
+        """The office of block «أ» is refused; the office of block «ب» is another office, and a question of neither."""
+        words = "مكتب في مبنى أ ومكتب في مبنى ب"
+        facts = [{"quote": "مكتب في مبنى " + x, "kind": "rooms", "role": "office", "only": "مبنى " + x} for x in "أب"]
+        found = settle(read(words, *facts), changes={4: {"state": "ruled_out"}})
+        self.assertEqual(([q["text"] for q in found["questions"]], [x["state"] for x in found["lines"]]), ([], ["read"] * 5))
+        # Refused everywhere, the office of a block is asked about.
+        facts[0] = {"quote": "مكتب", "kind": "rooms", "role": "office"}
+        found = settle(read(words, *facts), changes={4: {"state": "ruled_out"}})
+        self.assertEqual([(q["n"], q["why"]) for q in found["questions"]], [(5, "G7")])
+
+    def test_his_number_over_the_total_he_wrote_is_asked_about(self):
+        """He counts 6 bedrooms on the list; «المجموع 5 غرف نوم» still stands. Both can not hold."""
+        words = "المجموع 5 غرف نوم"
+        total = {"quote": words, "kind": "rooms", "role": "bedroom", "value": 5, "scope": {"quote": "المجموع", "is": "building"}}
+        stored = read(words, total)
+        self.assertEqual(settle(stored)["questions"], [], "four of five are no contradiction")
+        for changes, asks in (({3: {"value": 6}}, 4), ({4: {"value": 3}}, 3), ({3: {"value": 5}}, None), ({4: {"value": 8}}, None), ({3: {"value": 2}}, None)):
+            with self.subTest(changes=changes):
+                found = settle(stored, changes=changes)
+                self.assertEqual([(q["n"], q["why"]) for q in found["questions"]], [(asks, "G7")] if asks else [])
+
+    def test_a_wish_acs_does_not_draw_is_said_after_the_design(self):
+        """«الأرض منحدرة»: the card says what is drawn instead, as it does without the list."""
+        words = "الأرض منحدرة"
+        command = start(stored=read(words, {"quote": words, "kind": "wish"}))
+        today = [r for r in BC.extract(words) if r["metric"] == BC.FEATURE_METRIC]
+        found = row(command, 4)
+        self.assertEqual([(r["expected"], r["label"], r["shown"]) for r in today], [(found["expected"], found["label"], found["shown"])])
+        self.assertEqual((found["metric"], found["source_id"], found["evidence"]), (BC.FEATURE_METRIC, "brief:read", words))
+
+
+def boxed(text, *values):
+    """(the description with his boxes' lines, their rows) as the page sends them."""
+    names = {"site_width_m": "عرض الأرض", "site_depth_m": "عمق الأرض", "level_count": "عدد الأدوار"}
+    rows = []
+    for metric, value in values:
+        line = "%s: %d" % (names[metric], value)
+        text += "\n" + line
+        rows.append({"id": "box-" + metric, "metric": metric, "expected": value, "source": "requested", "source_id": "brief:form", "confirmed": True,
+                     "evidence": line, "source_span": {"start": len(text) - len(line), "end": len(text)}})
+    return text, rows
+
+
+def list_of(text, *facts, answers=None, changes=None, kind=None, quote=""):
+    """(the reading, its lines by number, its groups by title) of an invented text."""
+    stored = kept(text, dict(REPLY, building_type=kind, type_quote=quote, facts=list(facts)))
+    found = settle(stored, answers, changes)
+    return found, listed(found), {g["title"]: [x["text"] for x in g["lines"]] for g in FACTS.lines(found)}
+
+
+class Words(Differences):
+    """What the list says to a customer: never «one» of what he gave no number of, no line like a program's, nothing twice."""
+
+    def test_several_without_a_number_are_never_one(self):
+        ground = {"scope": {"quote": "في الأرضي", "is": "storey:0"}}
+        for text, fact, said in (("محلات في الأرضي", dict(quote="محلات", kind="rooms", role="shop", **ground), "محلات في الدور الأرضي"),
+                                 ("ومواقف قدام", dict(quote="ومواقف قدام", kind="parking"), "مواقف سيارات"),
+                                 ("والسيارات توقف قدام", dict(quote="والسيارات توقف قدام", kind="parking"), "موقف سيارات"),
+                                 ("مكاتب فوق", dict(quote="مكاتب فوق", kind="rooms", role="office"), "مكاتب"),
+                                 ("كل دور شقق", dict(quote="شقق", kind="flats", scope={"quote": "كل دور", "is": "floor"}), "شقق في كل دور"),
+                                 ("أوض للعيال", dict(quote="أوض للعيال", kind="rooms", role="bedroom"), "غرف نوم"),
+                                 ("كل فصل بحمامه", dict(quote="كل فصل بحمامه", kind="rooms", role="bathroom"), "حمام («كل فصل»)")):
+            with self.subTest(text):
+                found, lines, _ = list_of(text, fact)
+                self.assertEqual((lines[1]["text"], lines[1]["value"], lines[1]["min"], found["lines"][0]["state"]), (said, None, 1, "read"))
+        for text, role, said in (("ومحل", "shop", "محل"), ("مكتب بين المحلات", "office", "مكتب"), ("حمام للمكاتب", "bathroom", "حمام")):
+            with self.subTest(text):
+                self.assertEqual([(x["text"], x["value"]) for x in list_of(text, {"quote": text, "kind": "rooms", "role": role})[1].values()], [(said, 1)])
+        shops = {"quote": "محلات", "kind": "rooms", "role": "shop"}
+        self.assertEqual(list_of("محلات", shops, changes={1: {"value": 3}})[1][1]["text"], "3 محلات", "he may still give the number")
+
+    def test_and_the_plan_without_them_is_not_told_to_lack_one(self):
+        for words, fact, said in (("ومحلات", {"kind": "rooms", "role": "shop"}, "محلات"), ("ومواقف", {"kind": "parking"}, "مواقف سيارات"),
+                                  ("وأرصفة تحميل", {"kind": "docks"}, "أرصفة تحميل")):
+            with self.subTest(words):
+                self.setUp()
+                rid, _ = self.saved(start(stored=read(words, dict(fact, quote=words))))
+                issue, = [x["message"] for x in self.ws().review(rid)["issues"] if x.get("requirement_id") == "read-4"]
+                self.assertIn("«%s»" % said, issue)
+                self.assertNotRegex(issue.split("صحّح")[0], r"\d")
+                self.assertEqual(self.stops(rid), {"read-4": "asked"})
+        self.assertEqual(AtLeast.drawn(self, AtLeast.STORE, "وأرصفة تحميل", {"quote": "وأرصفة تحميل", "kind": "docks"}), [], "the store has four")
+
+    of = AtLeast.of
+
+    def test_no_line_reads_like_a_program_s(self):
+        for text, fact, said in (("ممر عرضه مترين", {"kind": "room_size", "role": "corridor", "w": 2}, "مقاس الممر: «ممر عرضه مترين»"),
+                                 ("أربع دشات", {"kind": "element", "role": "other", "name": "دشات", "value": 4}, "دشات، العدد 4"),
+                                 ("مختبرين", {"kind": "rooms", "role": "lab", "value": 2}, "مختبران"),
+                                 ("عددنا 45 موظف", {"kind": "capacity", "role": "other", "name": "موظف", "value": 45}, "السعة 45 («موظف»)"),
+                                 ("أربعة محلات على كيفكم", {"kind": "rooms", "role": "shop", "value": 4, "when": "you_choose"}, "تركتَ لنا: 4 محلات"),
+                                 ("دون أي باب بين البيتين", {"kind": "element", "role": "other", "name": "دون أي باب بين البيتين", "state": "ruled_out"}, "دون أي باب بين البيتين"),
+                                 ("المجلس 5 في 7", {"kind": "room_size", "role": "majlis", "w": 5, "d": 7}, "المجلس 5 × 7 م من الداخل"),
+                                 ("كل شقة لها موقف واحد", {"kind": "parking", "value": 1, "scope": {"quote": "كل شقة", "is": "flat"}}, "موقف سيارة واحد لكل شقة"),
+                                 ("والدور الثاني مفتوح", {"kind": "storeys", "ground": 1, "above": 2, "bound": "min"}, "3 أدوار على الأقل")):
+            with self.subTest(text):
+                self.assertEqual(list_of(text, dict({"quote": text}, **fact))[0]["lines"][0]["text"], said)
+
+    def test_the_names_of_the_groups_and_of_what_is_left_out(self):
+        text = "عمارة في بيت أهلي مسبح والأولاد ثلاثة وأبي لون أبيض"
+        stored = dict(REPLY, building_type="residential", type_quote="عمارة", facts=[{"quote": "وأبي لون أبيض", "kind": "wish"}],
+                      not_asked=[{"quote": "في بيت أهلي مسبح", "why": "present_house"}, {"quote": "والأولاد ثلاثة", "why": "people"}])
+        groups = {g["title"]: [x["text"] for x in g["lines"]] for g in FACTS.lines(settle(kept(text, stored)))}
+        self.assertEqual(groups, {"نوع المبنى": ["عمارة سكنية"], "يصل إلى المصمم كما كتبتَه، ولا نفحصه آليًا": ["وأبي لون أبيض"],
+                                  "قرأناه ولم نعدّه طلبًا": ["في بيت أهلي مسبح (وضعك الحالي)", "والأولاد ثلاثة (عن الناس)"]})
+
+    def test_a_number_no_building_has_is_refused(self):
+        for words, value, most in (("4 غرف نوم", 4, 200), ("300 غرفة نوم", 300, 600)):
+            fact = {"quote": words, "kind": "rooms", "role": "bedroom", "value": value}
+            with self.subTest(words):
+                self.assertEqual(list_of(words, fact)[1][1]["max"], most)
+                self.assertEqual(list_of(words, fact, changes={1: {"value": most}})[1][1]["value"], most)
+                with self.assertRaises(FACTS.NotHis):
+                    list_of(words, fact, changes={1: {"value": most + 1}})
+        storeys = {"quote": "دورين", "kind": "storeys", "total": 2}
+        self.assertEqual(list_of("دورين", storeys)[1][1]["max"], 99)
+
+    def test_a_wish_another_line_tells_is_not_listed_twice(self):
+        text = "ومسبح صغير داخلي، وديكور هادئ، ومسبح صغير داخلي جنب الصالة"
+        pool, wish = {"quote": "ومسبح صغير داخلي", "kind": "element", "role": "pool"}, {"quote": "مسبح صغير", "kind": "wish"}
+        rest = {"quote": "وديكور هادئ", "kind": "wish"}, {"quote": "صغير داخلي جنب الصالة", "kind": "wish"}
+        title = FACTS.SPEC["titles"]["wishes"]
+        self.assertEqual(list_of(text, pool, wish, *rest)[2][title], ["وديكور هادئ", "صغير داخلي جنب الصالة"], "one that says more stays")
+        self.assertEqual(list_of(text, pool, wish, *rest, changes={1: {"drop": True}})[2][title], ["مسبح صغير", "وديكور هادئ", "صغير داخلي جنب الصالة"])
+
+
+class WorthAsking(Differences):
+    """A question is only what he can answer, and whose answer changes something. Without one the line stands under
+    «نحتاج تأكيدك», and is held no more than before."""
+    ASK = "نحتاج تأكيدك"
+
+    def test_what_has_no_answer_is_not_asked(self):
+        floor, second = {"scope": {"quote": "كل دور شقة", "is": "flat"}}, {"scope": {"quote": "والثاني", "is": "storey:1"}}
+        two = {"quote": "دورين", "kind": "storeys", "total": 2}
+        for text, facts in (("أرض على شارعين", [{"quote": "على شارعين", "kind": "street"}]),
+                            ("محتارين بين مكتب وغرفة ضيوف", [{"quote": "محتارين بين مكتب وغرفة ضيوف", "kind": "unclear", "about": "rooms"}]),
+                            ("الدور الثاني: لا يوجد", [{"quote": "الدور الثاني: لا يوجد", "kind": "unclear", "about": "storeys"}]),
+                            ("والدور الثاني بعد سنة", [{"quote": "والدور الثاني بعد سنة", "kind": "unclear", "about": "storeys", "when": "later"}]),
+                            ("دور أو دورين", [{"quote": "دور أو دورين", "kind": "unclear", "about": "storeys"}]),
+                            ("الضيوف مالهم مدخل لحالهم حاليا", [dict(quote="الضيوف مالهم مدخل لحالهم حاليا", name="الضيوف مالهم مدخل لحالهم حاليا", kind="element", role="other", state="ruled_out")]),
+                            ("يعلوه سكن للحارس", [{"quote": "يعلوه سكن للحارس", "kind": "storeys", "above": 1, "bound": "min"}]),
+                            ("كل دور شقة مساحتها 200 متر ومجلس", [dict(quote="ومجلس", kind="rooms", role="majlis", **floor)]),
+                            ("ديوانيتين ولكل منهما مغاسل", [{"quote": "ولكل منهما مغاسل", "kind": "rooms", "role": "bathroom"}]),
+                            ("دورين، الأول مجلس والثاني جيم", [two, dict(quote="جيم", kind="rooms", role="gym", **second)]),
+                            ("فيها غرفة كبيرة. مترين في ثلاثة", [{"quote": "مترين في ثلاثة", "kind": "room_size", "role": "other", "name": "غرفة الكاميرات", "w": 2, "d": 3}])):
+            with self.subTest(text):
+                found, lines, groups = list_of(text, *facts)
+                last = found["lines"][-1]
+                self.assertEqual((found["questions"], last["state"]), ([], "ask"))
+                self.assertEqual(len(groups[self.ASK]), 1, "and the line is there all the same")
+                rows = [r for r in FACTS.start_rows(text, text, found) if r["id"].startswith("read-%d" % last["n"])]
+                self.assertTrue(rows and all(r.get("open") for r in rows), "what is in doubt is never held")
+
+    def test_what_a_word_of_the_type_names_by_the_way_is_no_question(self):
+        for text, quote, kind in (("نبني بيت لله في الحي", "بيت لله", "mosque"), ("مبنى لطالبات الجامعة", "مبنى لطالبات الجامعة", "residential")):
+            with self.subTest(text):
+                found = list_of(text, kind=kind, quote=quote)[0]
+                self.assertEqual((found["questions"], found["type"]["state"]), ([], "read"))
+        found = list_of("أبغى دورين", {"quote": "دورين", "kind": "storeys", "total": 2}, kind="villa", quote="")[0]
+        self.assertEqual(found["questions"][0]["text"], "لم تذكر نوع المبنى، وفهمنا أنه فيلا. هل هذا صحيح؟")
+
+    def test_a_number_that_can_mean_two_things_has_its_answers(self):
+        for text, about, more, code, said, metric, answers in (
+                ("المساحة 300 متر وما أبي أزيد", "building", {"bound": "max"}, "footprint", "مساحة المبنى على الأرض 300 م² على الأكثر", "stated_capacity",
+                 ["مساحة الأرض", "مساحة المبنى على الأرض", "مجموع مساحات الأدوار"]),
+                ("على ٣٠٠ متر", "plot", {}, "land_area", "أرض مساحتها 300 م²", "stated_plot_area_m2", ["مساحة الأرض", "مساحة المبنى على الأرض", "مجموع مساحات الأدوار"]),
+                ("الارتفاع ستة أمتار", "height", {}, "clear_height", "ارتفاع صافٍ 6 م", "stated_clear_height_m",
+                 ["من الأرضية إلى السقف من الداخل", "ارتفاع الدور كاملًا", "ارتفاع المبنى كله من الخارج"]),
+                ("أربعة أدوار", "storeys", {}, "over_ground", "5 أدوار (أرضي + 4)", "level_count", ["4 أدوار مع الأرضي", "4 أدوار فوق الأرضي"])):
+            fact = dict({"quote": text, "kind": "unclear", "about": about}, **more)
+            with self.subTest(text):
+                question, = list_of(text, fact)[0]["questions"]
+                self.assertEqual((question["text"], [c["text"] for c in question["choices"]]), ("كتبتَ «%s». ما المقصود؟" % text, answers))
+                found, lines, _ = list_of(text, fact, answers={1: code})
+                self.assertEqual((lines[1]["text"], found["questions"], [x["text"] for x in found["said"]]), (said, [], ["توضيح مني: " + said]))
+                brief = text + "\n" + found["said"][0]["text"]
+                row, = [r for r in FACTS.start_rows(text, brief, found) if r["id"] == "read-1"]
+                self.assertEqual((row["source_id"], row.get("open"), row["metric"]), (FACTS.HIS_ROW, None, metric))
+        storeys = {"quote": "أربعة أدوار", "kind": "unclear", "about": "storeys"}
+        self.assertEqual(list_of("أربعة أدوار", storeys, answers={1: "with_ground"}, changes={1: {"value": 3}})[1][1]["text"], "3 أدوار",
+                         "and the line he made clear can be changed like any other")
+        with self.assertRaises(FACTS.NotHis):
+            list_of("أربعة أدوار", storeys, answers={1: "footprint"})
+
+    def test_a_question_says_what_it_asks(self):
+        whole = "النساء والأطفال لا يدخلون من هنا"
+        for text, fact, said in ((whole, {"kind": "element", "role": "other", "name": whole, "state": "asked"}, "كتبتَ «%s». هل تطلب هذا في التصميم؟" % whole),
+                                 ("محلات ما أدري عنها", {"kind": "element", "role": "shop", "state": "ruled_out"}, "كتبتَ «محلات ما أدري عنها». هل تريد محلات أم لا؟")):
+            with self.subTest(text):
+                question, = list_of(text, dict({"quote": text}, **fact))[0]["questions"]
+                self.assertEqual((question["text"], [c["code"] for c in question["choices"]]), (said, ["asked", "ruled_out"]))
+        name = {"quote": "ثلاثة في أربعة", "kind": "room_size", "role": "store", "name": "غرفة العدة", "w": 3, "d": 4}
+        question, = list_of("وغرفة للعدة. ثلاثة في أربعة", name)[0]["questions"]
+        self.assertEqual(question["text"], "كتبتَ «ثلاثة في أربعة»، وفهمنا: المخزن 3 × 4 م من الداخل. هل هذا صحيح؟", "his sentence is there: never «لم نجد»")
+
+    def test_a_line_without_a_question_says_what_was_understood(self):
+        text = "كل دور شقة مساحتها 200 متر ومجلس"
+        _, lines, _ = list_of(text, dict(quote="ومجلس", kind="rooms", role="majlis", scope={"quote": "كل دور شقة", "is": "flat"}))
+        self.assertEqual((lines[1]["text"], lines[1]["quote"]), ("مجلس في كل شقة", "ومجلس"))
+        whole = "الضيوف مالهم مدخل لحالهم حاليا"
+        self.assertEqual(list_of(whole, dict(quote=whole, name=whole, kind="element", role="other", state="ruled_out"))[1][1]["text"], whole, "never «بلا» before a sentence")
+
+    def test_nobody_is_told_that_he_did_not_answer_what_he_was_not_asked(self):
+        words = "محتارين بين مكتب وغرفة ضيوف"
+        command = start(stored=read(words, {"quote": words, "kind": "unclear", "about": "rooms"}, {"quote": "سينما منزلية", "kind": "unclear", "about": "rooms"}))
+        self.assertEqual(command["doubts"]["said"], ["«%s»" % words], "and the designer reads no words that are not his")
+        rid, _ = self.saved(command)
+        note, = self.notes(rid)
+        self.assertNotIn("جواب", note)
+
+
+class Boxes(Differences):
+    """What he typed in a box holds, the designer is told so, and a line he settled on the list is his later word."""
+
+    def from_boxes(self, values, *facts, **more):
+        text, rows = boxed(HOUSE, *values)
+        return start(stored=kept(text, dict(REPLY, facts=REPLY["facts"][:2] + list(facts))), requirements=rows, **more)
+
+    def test_the_designer_is_told_the_box_and_not_that_the_point_is_open(self):
+        command = self.from_boxes([("level_count", 3)], {"quote": "عدد الأدوار: 3", "kind": "storeys", "total": 3})
+        self.assertEqual((command["doubts"]["held"], command["doubts"]["said"]), (["عدد الأدوار: 3"], []))
+        self.assertEqual([(r["expected"], r["source_id"]) for r in command["requirements"] if r["metric"] == "level_count"], [(3, "brief:form"), (2, "brief:read")])
+        # The plan has two storeys, as his sentence says and not as his box does.
+        self.assertEqual(self.stops(self.saved(command)[0]), {"box-level_count": "holds"})
+        # Both boxes of the land as well, and one of them alone.
+        for values in ([("site_width_m", 20), ("site_depth_m", 30)], [("site_width_m", 20)]):
+            told = self.from_boxes(values)["doubts"]["held"]
+            self.assertEqual(told, [line for line in ("عرض الأرض: 20 م", "عمق الأرض: 30 م")[:len(values)]])
+
+    def test_the_land_he_settled_takes_the_place_of_both_boxes(self):
+        typed = {"quote": "عرض الأرض: 20", "d_quote": "عمق الأرض: 30", "kind": "plot", "w": 20, "d": 30}
+        values = [("site_width_m", 20), ("site_depth_m", 30)]
+        command = self.from_boxes(values, typed, answers={"2": "n2"})
+        self.assertEqual(command["doubts"]["held"], ["توضيح مني: أرض 18 × 28 م", "لا أقصد: أرض 20 × 30 م"])
+        self.assertEqual(self.stops(self.saved(command)[0]), {}, "the plan stands on the land he chose")
+        # The same when the two boxes were read as two lines, and when his boxes stand in no line at all.
+        two = [{"quote": "عرض الأرض: 20", "kind": "plot", "w": 20}, {"quote": "عمق الأرض: 30", "kind": "plot", "d": 30}]
+        for facts, changes in ((two, {"3": {"drop": True}}), ([typed], {"3": {"drop": True}})):
+            with self.subTest(facts=facts):
+                command = self.from_boxes(values, *facts, changes=changes)
+                self.assertNotIn("عرض الأرض: 20 م", command["doubts"]["held"])
+        # The box's own number chosen: it holds once, as his answer.
+        command = self.from_boxes(values, typed, answers={"2": "n3"})
+        self.assertEqual([r["metric"] for r in command["requirements"] if r["source_id"] == "brief:form"], ["stated_plot_m"])
+        self.assertEqual(command["requirements"][-1]["sides"], [20, 30])
+
+    def test_a_line_he_dropped_leaves_a_box_of_another_number(self):
+        command = self.from_boxes([("level_count", 3)], changes={"1": {"drop": True}})
+        self.assertEqual([(r["expected"], r["source_id"]) for r in command["requirements"] if r["metric"] == "level_count"], [(3, "brief:form")])
 
 
 # Each reads one thing out of the description by a pattern.

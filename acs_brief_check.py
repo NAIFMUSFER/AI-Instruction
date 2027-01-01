@@ -18,6 +18,7 @@ rows say what was read, and nothing is guessed from the design.
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections import Counter
 import functools
 from itertools import islice
 import json
@@ -5296,12 +5297,12 @@ def _stalls(model):
     return found["drawn"], found["usable"], found["short"]
 
 
-def _pools(model):
+def _pools(model, level=None):
     import acs_site_features as SITE
-    out = [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
+    out = [] if level else [f["rect"] for f in SITE.site_plan(model.get("site")) if f.get("kind") == "pool"]
     # «صالة مطلة على المسبح» and «سطح المسبح» describe a view or an
     # adjacent surface. Their dimensions cannot fulfil a requested pool size.
-    for _, room in _rooms(model):
+    for _, room in _rooms(model, level):
         role = _role(room)
         if role in ("pool", "swimming_pool"):
             out.append(_rect(room))
@@ -5347,16 +5348,17 @@ def docks_by_use(model):
     return out if groups else None
 
 
-def _things(model):
-    """Every room, object in a room and site item of ``model`` (a roof tank or plant counts as well)."""
+def _things(model, level=None):
+    """Every room, object in a room and site item of ``model`` (a roof tank or plant counts as well), or of its
+    one storey ``level``: the site is the ground storey's."""
     floors = model.get("floors") if isinstance(model.get("floors"), dict) else {}
     things = []
-    for floor in floors.values():
+    for floor in floors.values() if level is None else [floors.get(t) for i, t in _levels_of(model) if i == level]:
         for room in (floor.get("rooms") if isinstance(floor, dict) else None) or []:
             if isinstance(room, dict):
                 things.append(room)
                 things += [o for o in room.get("objects") or [] if isinstance(o, dict)]
-    return things + _site_items(model)
+    return things if level else things + _site_items(model)
 
 
 def _thing_text(thing):
@@ -5425,21 +5427,22 @@ def ruled_storeys(model, keys):
     return [lv for lv in model.get("levels") or [] if isinstance(lv, dict) and storey_kind(model, lv) in kinds]
 
 
-def absent_found(model, key):
+def absent_found(model, key, level=None):
     """What ``model`` draws of a thing the brief rules out (ABSENT_SPECS ``key``), in plain
-    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none."""
+    Arabic («قبو»، «ملحق (السطح)»، «مسبح»، «غرفة الخادمة («غرفة خادمة»)»), or None when it draws none.
+    ``level``: in that storey alone («بلا مجلس في الدور الأول»)."""
     kind, label = _ABSENT_KIND.get(key), _ABSENT_LABEL.get(key)
     if kind == "storey":
         levels = ruled_storeys(model, [key])
         return ("أكثر من " * (len(levels) > 1) + label + said_storeys(levels[:4], model["levels"], label)) if levels else None
     if kind == "majlis":
-        named = [r for _, r in _rooms(model) if in_family(r, "majlis")
+        named = [r for _, r in _rooms(model, level) if in_family(r, "majlis")
                  and (key == "majlis" or re.search(_MAJLIS_NAMED[key]["design"], plain(_name(r))))]
         return "%s («%s»)" % (label, _name(named[0]).strip()[:40]) if named else None
     if key == "pool":
-        return label if _pools(model) else None
+        return label if _pools(model, level) else None
     words, roles = _PRESENT[key]
-    for thing in _things(model):
+    for thing in _things(model, level):
         role = str(thing.get("role") or thing.get("kind") or "").strip().lower()
         text = _thing_text(thing)
         if key == "elevator" and (role in _SHAFT_ROLES or _SHAFT_NAME.search(text)):
@@ -5717,6 +5720,7 @@ def _understood_read(row):
         text = _READ_TEXT[metric].format(label=label, shown=said)
     elif metric == "stated_room_size_m":
         text = understood(dict(row, source_id=None, level=None, bound=None, family=None if part else row.get("family"))) + bound
+        text = text.replace("صافيًا", "من الداخل")
     else:
         text = understood(dict(row, source_id=None))
     place = str(row.get("place") or "")
@@ -5993,6 +5997,115 @@ def _single_bed_furniture(model, row, brief, level):
     return "mismatch", msg, n, _told(row, str(n), meant="عدد الأسرّة المفردة %s" % expected)
 
 
+def _of_kind(rooms, row):
+    """Which of ``rooms`` the count ``row`` counts."""
+    if row.get("family") in FAMILIES:
+        # «مطبخ رئيسي ومطبخ خارجي»: the outdoor kitchen drawn as one is one of them (_named_kitchens).
+        kin = [row["family"]] + [f for f in row.get("also") or () if isinstance(f, str) and f in FAMILIES]
+        return [r for r in rooms if any(in_family(r, f) for f in kin)]
+    words = row.get("words") if isinstance(row.get("words"), list) else []
+    return [r for r in rooms if words and _token_match(words, _tokens(_name(r)))]
+
+
+def _homes(model, rooms_of):
+    """{a dwelling the plan marks: its rooms}, the owner's own beside his flats left out. An id on two storeys is one home
+    over both, unless each storey has a kitchen of its own: plans tell flats apart on each storey alone."""
+    from acs_villa_program import owner_unit
+    owner, drawn = owner_unit(model), {}
+    for i, rooms in rooms_of:
+        for room in rooms:
+            if isinstance(room.get("unit_id"), str) and room["unit_id"] and room["unit_id"] != owner:
+                drawn.setdefault(room["unit_id"], {}).setdefault(i, []).append(room)
+    homes = {}
+    for unit, storeys in drawn.items():
+        apart = all(any(in_family(r, "kitchen") for r in rooms) for rooms in storeys.values())
+        for i, rooms in storeys.items():
+            homes.setdefault((unit, i if apart else None), []).extend(rooms)
+    return homes
+
+
+def _places(model, want):
+    """[(its name, its rooms, its homes)] of the places ``want`` is said of: every storey, or each above the ground one, every
+    flat, the basement, the annex, one storey, or the whole building. None when the plan marks no such place."""
+    scope, level = want.get("scope"), want.get("level")
+    levels = [(i, t, [r for r in model["floors"][t].get("rooms") or [] if isinstance(r, dict) and _rect(r)]) for i, t in _levels_of(model)]
+    at = lambda found: [(floor_name(i), rooms, len(_homes(model, [(i, rooms)]))) for i, _, rooms in found] or None
+    annex, half = ({lv["template"] for lv in ruled_storeys(model, [key])} for key in ("annex", "mezzanine"))
+    if type(level) is int or scope == "basement":
+        return at([x for x in levels if (x[0] < 0 if level is None else x[0] == level)])
+    if scope == "annex":
+        return at([x for x in levels if x[1] in annex])
+    if scope in ("floor", "upper"):
+        found = [x for x in levels if x[1] not in annex | half and x[0] >= (scope == "upper") and x[0] not in want.get("except", ())]
+        flats = [x for x in found if any(r.get("unit_id") for r in x[2])]      # a storey of shops or of parking holds no flats
+        return at(flats if want["metric"] == "stated_units_per_level" else found)
+    homes = _homes(model, [(i, rooms) for i, _, rooms in levels])
+    if scope == "flat":
+        return [("شقة", rooms, 1) for rooms in homes.values()] or None
+    return [("", [r for _, _, rooms in levels for r in rooms], len(homes))]
+
+
+def _lacking(model, row, brief):
+    """What the plan lacks of a line of his list that no measure holds in full (acs_facts._as_measured), as _measured's four;
+    None when nothing is known to be missing. ``least`` says what is sure of it: a number in every storey or flat he names
+    is counted in each of them, and of anything else the whole building holds that much at the least."""
+    want = row["least"]
+    metric, n, tick = want["metric"], want["expected"], "أقبل التصميم كما هو"
+    if metric == "level_count":
+        have = len(storeys_drawn(model))
+        if have == n or have > n and want.get("bound") == "min":
+            return None
+        drawn, tick = storeys_said(have), storeys_tick(have, n)
+    elif metric == "stated_room_size_m" and want.get("family") not in FAMILIES:     # «صالة تخزين 60 × 40»: some room is that large
+        sizes = [_size(r, model, want.get("basis")) for _, r in _rooms(model)]
+        if not sizes or not all(_smaller(size, want["sides"]) for size in sizes):
+            return None
+        drawn = "أكبر فراغ " + _pair(*(round(v, 2) for v in max(sizes, key=lambda p: p[0] * p[1])))
+    elif want.get("key") in STOREY_KEYS:
+        if ruled_storeys(model, [want["key"]]):
+            return None
+        drawn, tick = NONE_THERE, "أقبل التصميم بلا " + _ABSENT_LABEL[want["key"]]
+    elif metric == "stated_units_per_level" and row.get("told") is not True:       # «شقة في كل دور»: each storey is counted below, and here one home that fills two
+        there = _places(model, want) or []
+        whole = _places(model, {"metric": metric})[0][2] + any(not homes for _, _, homes in there)      # and the owner's own
+        if whole >= n * max(1, len(there)) or any((homes or 1) != n for _, _, homes in there):
+            return None
+        drawn = "%d في المبنى كله" % whole if whole else NONE_THERE
+    elif metric in ("stated_units_per_level", "stated_room_count"):
+        there = _places(model, want)
+        enough = there is None or want.get("bound") == "min"
+        found = [(name, max(homes * (metric == "stated_units_per_level"), len(_of_kind(rooms, want))))      # «3 استوديوهات»: homes, or named so
+                 for name, rooms, homes in there or _places(model, {"metric": metric})]
+        off = [(name, have) for name, have in found if have != n and not (enough and have > n)]
+        if metric == "stated_units_per_level" and off == [("", n + 1)]:
+            from acs_residential_access import VILLA_WITH_UNITS, dwelling_kind
+            off = off * (dwelling_kind(model, brief) != VILLA_WITH_UNITS)          # the owner's own home beside them
+        if not off:
+            return ("ok", "", None) if there and ("scope" in want or "level" in want) else None
+        counts = [(have, name) for name, have in off]
+        if want.get("scope") == "flat" and there:
+            counts = [(have, counted(k, "unit")) for have, k in sorted(Counter(have for have, _ in counts).items())]
+        drawn = "، ".join("%s%s" % (have or NONE_THERE, " في " + name if name else "") for have, name in counts)
+        drawn = drawn if any(have for _, have in found) else NONE_THERE
+    else:
+        state, _, _, *told = _measured(model, {**row, **want, "told": None, "least": None}, set(), brief)
+        if state != "mismatch" or metric == "stated_dock_count" and _docks_of(model) > n:
+            return None
+        drawn, tick = told[0]["drawn"], told[0]["tick"]
+        drawn = NONE_THERE if drawn.startswith("لا ") else drawn
+    said = "ولم نجد ذلك في التصميم" if drawn == NONE_THERE else "وفي التصميم " + drawn
+    meant = row["label"] if row.get("told") is True else understood(row)
+    return "mismatch", "طلبتَ «%s»، %s." % (meant, said), None, _told(row, drawn, tick, meant=meant)
+
+
+NOT_DRAWN = "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم."
+
+
+def _unnumbered(row):
+    """Whether the AI read a thing he gave no number of («محلات»): he is never told that he asked for one of it."""
+    return row.get("read_by") == READ_MARK and row.get("bound") == "min" and row.get("expected") == 1 and not re.search(r"\d", str(row.get("shown")))
+
+
 def _measured(model, row, used, brief):
     """``_measure``'s three, and for a mismatch or a height that can not be measured a fourth: the pieces
     of its ``ask`` (_told)."""
@@ -6000,6 +6113,12 @@ def _measured(model, row, used, brief):
     level = row.get("level") if type(row.get("level")) is int else None
     if metric == NONE_STATED:
         return "ok", "", None
+    missed = _lacking(model, row, brief) if isinstance(row.get("least"), dict) else None
+    if missed is not None:
+        return missed
+    if row.get("told") is True and row.get("open") is True:       # a question he left open, and nothing to compare
+        return "note", "كتبتَ «%s»، ولم يتضح لنا المقصود، ولم يؤكَّد قبل التصميم؛ راجعه في المخطط بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
+            _cut_words(row.get("evidence"))), None
     if row.get("told") is True:       # a line of his list that no measure holds yet (acs_facts.start_rows)
         return "note", "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % row.get("label"), None
     if metric == SHAPE_METRIC and shape_drawn_of(row):
@@ -6071,14 +6190,10 @@ def _measured(model, row, used, brief):
         if row.get("family") in _WC_FAMILIES:
             return _measure_wc(model, row, level)
         if row.get("family") in FAMILIES:
-            # «مطبخ رئيسي ومطبخ خارجي»: the outdoor kitchen drawn as one is one of them (_named_kitchens).
-            kin = [row["family"]] + [f for f in row.get("also") or () if isinstance(f, str) and f in FAMILIES]
-            rooms = [r for _, r in _rooms(model, level) if any(in_family(r, f) for f in kin)]
             strong = True
         else:
-            words = row.get("words") if isinstance(row.get("words"), list) else []
-            rooms = [r for _, r in _rooms(model, level) if words and _token_match(words, _tokens(_name(r)))]
             strong = False
+        rooms = _of_kind([r for _, r in _rooms(model, level)], row)
         where = " في " + floor_name(level) if level is not None else ""
         # FV-1: a count said as a minimum, or whose words leave the total open, is kept by
         # more rooms; an approximate one is noted, never blocking (_totals).
@@ -6095,9 +6210,12 @@ def _measured(model, row, used, brief):
                 and len(rooms) < expected:
             # G-04 (2026-12-10): a count a school, hotel, hospital or mall states is said as
             # drawn out of asked, and what is missing is named: «المرسوم 12 من 14؛ ينقص 2».
+            if _unnumbered(row):
+                return "mismatch", NOT_DRAWN % understood(row), 0, told
             return "mismatch", COUNT_SHORT % (row.get("label"), want, where, len(rooms), expected, expected - len(rooms)) \
                 + (BEDS_COUNTED if row["family"] in _BED_FAMILIES else ""), len(rooms), told
-        if not rooms and (not strong or not _lived_in(model)):
+        # A pattern's word may be another room in a building nobody lives in; what an AI read is that room.
+        if not rooms and not (strong and (_lived_in(model) or row.get("read_by") == READ_MARK)):
             return "note", "%s: طلبتَ %s%s، ولم يجد ACS في التصميم فراغات بهذا الاسم ليعدّها؛ راجعها بنفسك." % (
                 row.get("label"), want, where), None
         if bound == "about":
@@ -6143,6 +6261,8 @@ def _measured(model, row, used, brief):
     if metric == "stated_parking_count":
         found = car_stalls(model)
         state, words = stalls_against(expected, found)
+        if state == "short" and _unnumbered(row):
+            words = NOT_DRAWN % understood(row)
         return {"ok": "ok", "short": "mismatch", "undrawn": "note"}[state], words, None, stalls_told(expected, found)
     if metric == "stated_pool_size_m":
         pools = _pools(model)
@@ -6253,13 +6373,13 @@ def _measured(model, row, used, brief):
             return "note", "«%s» %s كما في وصفك، ولم يُرسم في هذا التصميم؛ هذه ملاحظة لا تمنع الاعتماد." % (
                 row.get("label"), WHEN_SHOWN[row["when"]]), 0
         thing = indefinite(row.get("label") or "هذا العنصر")
-        return "mismatch", "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم." % row.get("label"), 0, _told(
+        return "mismatch", NOT_DRAWN % row.get("label"), 0, _told(
             row, "لا " + thing, "أقبل التصميم بلا " + thing)
     if metric == ABSENT_METRIC:
         key = row.get("key")
         if key not in _ABSENT_KIND:
             return "note", "تعذّر على ACS قراءة %s." % _quote(row), None
-        found = absent_found(model, key)
+        found = absent_found(model, key, level)
         if type(expected) in (int, float) and expected >= 1:     # the owner took the design's value
             return "ok", "", 1 if found else 0
         if found is None:
@@ -6271,6 +6391,8 @@ def _measured(model, row, used, brief):
         if row.get("source_id") == CHAT_SOURCE:
             return "mismatch", "طلبتَ في تعديلك ألّا يكون في التصميم %s، وفيه %s." % (
                 _ABSENT_LABEL[key], found), 1, told
+        if row.get("read_by") == READ_MARK and row.get("source_id") != READ_MARK:      # pressed on his list, or a box
+            return "mismatch", "طلبتَ «%s»، وفي التصميم %s." % (understood(row), found), 1, told
         return "mismatch", "كتبتَ في وصفك «%s»، وفي التصميم %s." % (
             " ".join(str(row.get("evidence") or row.get("label") or "").split())[:80], found), 1, told
     if metric == LEVEL_MAX_METRIC:
@@ -6403,7 +6525,7 @@ def read_by_ai(rows):
     return any(isinstance(r, dict) and READ_MARK in (r.get("source_id"), r.get("read_by")) for r in rows or ())
 
 
-_SERVERS = ("read_by", "told", "unmeasured", "about", "street")     # what only acs_facts.start_rows and read_start write
+_SERVERS = ("read_by", "told", "unmeasured", "about", "least", "street", "open")     # what only acs_facts.start_rows and read_start write
 
 
 def from_a_request(rows):
@@ -6959,6 +7081,13 @@ def _subject(row):
     return (metric,)
 
 
+def thing_of(row):
+    """The room or the thing a row asks for, counts or refuses, whichever way it is written; None of any other row."""
+    row = row.get("about") or row
+    return row.get("key") or row.get("family") if row.get("metric") in ("stated_room_count", "stated_space_present", ABSENT_METRIC) \
+        and True not in (row.get("master"), row.get("wc")) else None
+
+
 def _value_of(row):
     return tuple(sorted(row["sides"])) if row.get("metric") in _SIDED else row.get("expected")
 
@@ -7128,6 +7257,26 @@ ABSENT_LIFTED = "يُسمح به — كما في طلبك"
 NOT_SAID = "لم يُذكر"
 
 
+def _rows_of_thing(rows, key, low, ruled):
+    """The places of the rows an edit that refuses ``key`` (``ruled``), or adds it, takes the place of. Of a brief read by
+    pattern, the one row of the key. Of his list, every line of the thing when he now refuses it; when he adds it, each
+    refusal of it, in the whole building or in the storey he names."""
+    plain_row = lambda r: r.get("key") == key and r.get("metric") in ("stated_space_present", ABSENT_METRIC)
+    at = [i for i, r in enumerate(rows) if isinstance(r, dict) and plain_row(r)][:1]
+    if not any(isinstance(r, dict) and r.get("read_by") == READ_MARK for r in rows):
+        return at
+    out = []
+    for i, r in enumerate(rows):
+        thing = thing_of(r) if isinstance(r, dict) else None
+        if thing != key and not (key == "majlis" and str(thing).startswith("majlis")):
+            continue
+        what = r.get("about") or r
+        refuses = r.get("expected") == 0 or what["metric"] == ABSENT_METRIC and not what.get("expected")
+        if ruled or refuses and (what.get("level") is None or plain(floor_name(what["level"])) in low):
+            out.append(i)
+    return out
+
+
 def _follow_absence(rows, read, low, brief, changes):
     """Applies an edit request's ruled-out and asked-for items to ``rows`` (in place),
     each said in a line added to ``brief``; returns the brief."""
@@ -7147,16 +7296,16 @@ def _follow_absence(rows, read, low, brief, changes):
                 asked.setdefault(m[0], None)
     ids = {r.get("id") for r in rows if isinstance(r, dict)}
     for key, request in list(ruled.items()) + list(asked.items()):
-        at = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("key") == key
-                   and r.get("metric") in ("stated_space_present", ABSENT_METRIC)), None)
+        places = _rows_of_thing(rows, key, low, key in ruled)
+        at = places[0] if places else None
         row = rows[at] if at is not None else None
         if key in ruled:
-            if row is not None and row.get("metric") == ABSENT_METRIC and not row.get("expected"):
+            if len(places) == 1 and row.get("metric") == ABSENT_METRIC and not row.get("expected") and row.get("level") is None:
                 continue                      # already ruled out
             new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 0,
                    "shown": ABSENT_ASKED}
         else:
-            if row is None or row.get("metric") != ABSENT_METRIC or row.get("expected"):
+            if row is None or row.get("read_by") != READ_MARK and (row.get("metric") != ABSENT_METRIC or row.get("expected")):
                 continue                      # the brief did not rule it out: nothing to lift
             if request is None:
                 new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 1,
@@ -7165,7 +7314,8 @@ def _follow_absence(rows, read, low, brief, changes):
                 new = {k: v for k, v in request.items() if k not in ("id", "source_span", "evidence")}
         label = str(new.get("label") or _ABSENT_LABEL[key])
         evidence = "%s: %s" % (label, new["shown"])
-        was_shown = str(row.get("shown") or row.get("expected")) if row is not None else NOT_SAID
+        was_shown = "، ".join(dict.fromkeys(str(rows[i]["label"] if rows[i].get("told") else rows[i].get("shown") or rows[i].get("expected"))
+                                            for i in places)) or NOT_SAID
         brief = brief + "\n" + ("%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence) if row is not None
                                 else "%s: %s" % (CHAT_LEAD, evidence))
         if row is not None:
@@ -7179,7 +7329,7 @@ def _follow_absence(rows, read, low, brief, changes):
         new.update(id=rid, source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                    source_span={"start": len(brief) - len(evidence), "end": len(brief)})
         if row is not None:
-            rows[at] = new
+            rows[:] = [new if i == at else r for i, r in enumerate(rows) if i == at or i not in places]
         else:
             rows.append(new)
         changes.append((label, was_shown, new["shown"]))
@@ -7412,7 +7562,8 @@ def _new_chat_rows(rows, asked, read, said, brief):
         presence = metric == "stated_space_present"
         if presence:
             key = new.get("key")
-            if not key or key in disputed or any(r.get("key") == key for r in held) or (
+            if not key or key in disputed or any(r.get("key") == key and not (      # refused in another storey alone
+                    r.get("metric") == ABSENT_METRIC and r.get("level") is not None) for r in held) or (
                     key == "pool" and any(r.get("metric") == "stated_pool_size_m" for r in read)):
                 continue
         elif new not in asked or any(_subject(r) == _subject(new) for r in held) or sum(
@@ -7595,7 +7746,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     # A line of his list that was only told gives way to his newer word of the same thing.
     newer = [r for r in rows if isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE]
     rows[:] = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("about"), dict) and any(
-        _subject(r["about"]) == _subject(a) and a.get("level") in (None, r["about"].get("level")) for a in newer))]
+        (thing_of(r) == thing_of(a) is not None if r["about"]["metric"] not in _FOLLOWED else _subject(r["about"]) == _subject(a))
+        and r["about"]["metric"] != ABSENT_METRIC and a.get("level") in (None, r["about"].get("level")) for a in newer))]
     for note in _edit_unclear(said, low):
         brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the

@@ -91,7 +91,7 @@ class EveryLimit(unittest.TestCase):
         lim = limiter(edit_hour=1)
         lim.check("actor:x", "edit", now=HOUR0)
         refused = lim.check("actor:x", "edit", now=HOUR0 + 600)
-        self.assertEqual(RL.refusal_message(refused), "بلغت حد التعديلات في الساعة. أعِد المحاولة بعد 50 دقيقة.")
+        self.assertEqual(RL.refusal_message(refused), "بلغت حد قراءة الوصف والتعديل في الساعة. أعِد المحاولة بعد 50 دقيقة.")
         self.assertEqual(RL.refusal_message({"allowed": False}), RL.MSG_GLOBAL)
 
 
@@ -115,7 +115,7 @@ class Refused(unittest.IsolatedAsyncioTestCase):
         with patch.object(H.RL, "default_limiter", return_value=Limiter()):
             status, body = await self.call(middleware, store, BR.read_command())
         self.assertEqual((status, body["error"]["code"]), (429, E.ACS_RATE_LIMITED))
-        self.assertEqual(body["error"]["message"], "بلغت حد التعديلات في الساعة. أعِد المحاولة بعد 40 دقيقة.")
+        self.assertEqual(body["error"]["message"], "بلغت حد قراءة الوصف والتعديل في الساعة. أعِد المحاولة بعد 40 دقيقة.")
         self.assertNotIn("تجاوزت حد التوليد", json.dumps(body, ensure_ascii=False))
         self.assertEqual(store.jobs, {})
 
