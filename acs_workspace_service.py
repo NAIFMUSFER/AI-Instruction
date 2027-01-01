@@ -1584,8 +1584,9 @@ def chat_and_save(store, project_id, actor_id, command, *, on_progress=None):
             if on_progress:
                 controls["on_progress"] = on_progress
             controls["job_id"] = command["job_id"]    # on every AI log event of the edit (FB-03)
+            from acs_plan_bridge import with_his_lines
             reply = SH.reset(runner.run("acs_workspace_service:budgeted_chat_candidate", {
-                "building": kwargs["building"], "notes": kwargs["notes"],
+                "building": kwargs["building"], "notes": with_his_lines(kwargs["notes"], ws.get(ws.head)),
                 "max_provider_calls": command["max_provider_calls"],
             }, **controls))
             # A wall a few centimetres off its line is put back, as in a new design (_put_right).
