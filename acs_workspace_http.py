@@ -263,15 +263,20 @@ async def _read_words(store, project_id, actor_id, command):
 async def _reading_named(store, project_id, actor_id, command):
     """[the finished reading a start names (``reading``)], or [] for a start as before it."""
     import acs_facts_read as FR
-    if not FR.enabled() or not isinstance(command, dict) or command.get("action") != "design" or "reading" not in command:
+    if not isinstance(command, dict) or command.get("action") != "design" or "reading" not in command:
         return []
+    if not FR.enabled():                                  # closed while his list was open
+        raise PlanError("INVALID_PLAN_COMMAND", FR.CLOSED)
     return [await asyncio.to_thread(FR.of_job, store, project_id, actor_id, command["reading"])]
 
 
 async def _answer_reading(store, project_id, actor_id, command):
     """«فهمنا من وصفك» as it stands with his answers and changes: free, with no job, applied here alone."""
     import acs_facts_read as FR
+    if not FR.enabled():
+        raise PlanError("PLAN_COMMAND_NOT_SUPPORTED", FR.CLOSED)
     _actor_hour(actor_id, "answers")
+    await asyncio.to_thread(PHOTOREAL.member, store, project_id)      # his own reading, and still a project of his
     stored = await asyncio.to_thread(FR.of_job, store, project_id, actor_id, command.get("reading"))
     read = await _in_turn(actor_id, "read_words", command, stored)
     if "error" in read:
@@ -2417,7 +2422,7 @@ class WorkspaceMiddleware:
                 result = await self._start(scope, store, project_id, actor_id, command)
             elif action == "design":
                 result = await self._start_design(store, project_id, actor_id, command, scope=scope)
-            elif action == "answer_reading" and _reads_facts():
+            elif action == "answer_reading":
                 result = await _answer_reading(store, project_id, actor_id, command)
             elif action == "design_rows":
                 # The rows the review will hold the design to, listed in the owner's

@@ -122,9 +122,11 @@ class Table(JobsTable):
             self.rows[READ_JOB] = dict({"id": READ_JOB, "project_id": PROJECT, "created_by": ACTOR, "state": "SUCCEEDED", "resume_command": asked,
                                         "created_at": "2026-12-30T10:00:00+00:00", "checkpoint": FR.receipt(
                                             asked, stored["reply"], FACTS.check(stored["brief"], stored["reply"]))}, **more)
-        self.asked_for_a_reading = 0
+        self.asked_for_a_reading, self.member = 0, True
 
     def _request(self, method, path, payload=None, **kwargs):
+        if method == "GET" and path.startswith("/rest/v1/acs_projects?"):
+            return [{"id": PROJECT}] if self.member else []
         if method == "GET" and "checkpoint->>kind=eq." + FR.KIND in path:
             self.asked_for_a_reading += 1
             asked = dict(part.split("=eq.", 1) for part in path.split("?", 1)[1].split("&") if "=eq." in part)
@@ -317,6 +319,11 @@ class Free(Site):
         with patch.object(FR, "PROMPT_VERSION", "older"):
             self.assertEqual((await self.answer())[1]["error"]["code"], "READING_STALE", "read by rules that have changed since")
 
+    async def test_who_left_the_project_reads_nothing_of_it(self):
+        self.table.member = False
+        status, body = await self.answer()
+        self.assertEqual((body["error"]["code"], self.table.asked_for_a_reading), ("PROJECT_ACCESS_DENIED", 0), status)
+
     async def test_what_is_refused_starts_nothing(self):
         for reading in (self.reading({"99": {"drop": True}}), self.reading({BEDS: {"value": 0}}), self.reading(answers={BEDS: "yes"}),
                         self.reading({str(n): {"drop": True} for n in range(1, 62)}), self.reading(job="x"), None, "x"):
@@ -382,16 +389,14 @@ class Off(Site):
             os.environ.pop("ACS_READING_FACTS", None)
 
     async def test_nothing_of_it_exists(self):
-        def bare(answer):
-            answer[1]["error"].pop("request_id", None)
-            return answer
+        """The codes of a field and a command nobody knows; whose list was open when it was closed is told so."""
         for value in self.SWITCH:
             with self.subTest(value):
                 self.switched(value)
-                self.assertEqual(bare(await self.answer()), bare(await call(self.middleware, {"action": "nonsense", "reading": self.reading()})))
-                named = bare(await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}})))
-                self.assertEqual(named, bare(await self.design(brief=TEXT, nonsense=1)))
-                self.assertEqual((named[0], named[1]["error"]["message"]), (400, "الطلب يحتوي حقولاً غير مدعومة."))
+                for answer, like in ((await self.answer(), await call(self.middleware, {"action": "nonsense"})),
+                                     (await self.design(brief=TEXT, reading=self.reading({BEDS: {"value": 4}})), await self.design(brief=TEXT, nonsense=1))):
+                    self.assertEqual((answer[0], answer[1]["error"]["code"]), (like[0], like[1]["error"]["code"]))
+                    self.assertEqual(answer[1]["error"]["message"], FR.CLOSED)
         self.assertEqual((list(self.table.rows), self.table.asked_for_a_reading, H.SPEND.MEMORY.rows), ([READ_JOB], 0, {}))
 
     async def test_a_start_stores_what_it_stored(self):
