@@ -2137,9 +2137,11 @@ _EACH_JUST_BEFORE = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها
 _LIST_OF_EACH = (r"((?:(?!(?<!\w)\w{0,3}(?:كل|فوق|تحت|دور|ادوار|طابق|طوابق|ارضي|سطح|حوش|قبو|ملحق)(?:ه|ها|هم|هن)?(?!\w))(?!(?<!\w)و(?:ال|لل))[^،,.؛:؟?\n])*)$")
 _EACH_HAS = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها|من\s+ال\w+))?\s+(?:(?:(?:يكون|تكون)\s+)?(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي)(?!\w)|(?=ب(?!ين)\w))" + _LIST_OF_EACH)
 _FOR_EACH = re.compile(_EACH_OF.replace("(?:ل|ب|في", "(?:ل|في").replace("+)?كل", "+)كل") + r")\s+(?!و)" + _LIST_OF_EACH)      # «لكل محل حمام و[مستودع]»
+_OPENS = re.compile(r"(?:^|[،,.:؛;؟!?\n\-])\s*$")          # … not «موقف لكل محل ومصلى»
+_FOR_VISITORS = re.compile(r"(?<!\w)(?:لل|ل)(?:زوار|زباين|زبائن|عملاء|متسوقين|مراجعين)(?!\w)")
 _A_STOREY = re.compile(r"(?:دور|ادوار|طابق|طوابق|طبقه|شقه|شقق)$")
 _ALL_OF = re.compile(r"كل\s+ال\w")                          # «كل العيال» is all of them together
-_ALL_OF_IT = re.compile(r"كل\s+ال(?!(?:اقسام|محلات|دكاكين|مكاتب|معارض|فصول|بيوت|فلل|اجنحه|غرف|عيادات|شاليهات|ا?ستوديوهات)(?!\w))")      # «كل البيت فيه 3 حمامات», not «كل الأقسام فيها حمامين»
+_ALL_OF_IT = re.compile(r"كل\s+ال(?!(?:\w+ات|اقسام|دكاكين|مكاتب|معارض|فصول|بيوت|فلل|اجنحه|غرف|ورش|مباني|عماير|عمائر|شقق|مخازن|مطاعم|مدارس|عنابر)(?!\w))")      # «كل البيت فيه 3 حمامات», not «كل الأقسام فيها حمامين»
 _A_ROOM = re.compile(r"(?:غرف|حجر|اوض)\w*$")               # «كل غرفة بحمامها ومجلس»: the majlis is the house's (SPEC["in_a_room"])
 _FOR_ALL = re.compile(r"(?<!\w)(?:مشترك\w*|للكل|للجميع|عام|عامه|رئيسيه?|واحده?\s+(?:للكل|للجميع|مشترك\w*))(?!\w)")
 
@@ -2163,7 +2165,12 @@ def _of_each_one(text, fact):
                 continue                                   # «كل غرفة بحمامها والسواق غرفته»: of somebody else
             at = a + 1 if him.low.startswith("و", a) else a
             near = None if at > a else _EACH_JUST_BEFORE.search(him.low, max(0, a - 40), a)
-            found = near if near and not _ALL_OF.search(near.group(1)) else _EACH_HAS.search(him.low, max(0, a - 120), at) or _FOR_EACH.search(him.low, max(0, a - 120), at)
+            found = near if near and not _ALL_OF.search(near.group(1)) else _EACH_HAS.search(him.low, max(0, a - 120), at)
+            if not found:                                  # «لكل محل حمام ومستودع»: what each has, not «… ومصلى» of them all
+                found = _FOR_EACH.search(him.low, max(0, a - 120), at)
+                if found and (not _OPENS.search(him.low[:found.start()]) or fact.get("role") in ("prayer", "reception", "waiting", "lobby")
+                              or _FOR_VISITORS.search(him.low[a:b] + _NEXT.split(him.low[b:b + 40])[0])):
+                    found = None
             if found and found is not near and (_ALL_OF_IT.search(found.group(1)) or _A_ROOM.search(found.group(1)) and fact.get("role") not in SPEC["in_a_room"]):
                 found = None
             if found and re.search(r"\w$", him.low[:at]) and not re.search(r"(?<!\w)[وب]{1,2}$", him.low[:at]) or found and _FOR_ALL.search(him.low[a:b] + _NEXT.split(him.low[b:b + 40])[0]):

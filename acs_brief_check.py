@@ -7699,12 +7699,21 @@ _PART_MORE = re.compile(r"و\s?(?:نص|نصف|ربع|ثلث|\d|عشر|مي[هة]
 # The whole clause in signs: a number of the thing (Q), one of it (1), it (K: many of it, D: «المجلس»), a number (N), and the signs above.
 _TO_N = re.compile(r"[VARW]?C?KFNTN|[ARW]C?KTN|W?(?:F?Q|FN)TN|W?F[QN]TQ|WTQ|V?C?KT?N(?:O[NQ])?|VC[D1]T?N|V?Q(?:O[NQ1])?")
 # What he says beside the number that leaves it in doubt (_speaks_against).
-_TAKES_BACK = re.compile(r"(?<!\w)(?:ا?قصد(?:ي|ت)?|عفوا|اسف|اسفه|غلط\w*|بالاصح|(?:اكثر|ازيد|اقل)(?=\s*$|\s+(?:من\s+(?:كذا|كده|هيك|جذي)|شوي\w*|بكثير)))(?!\w)|^\s*لا+\s*$")
+_TAKES_BACK = re.compile(r"(?<!\w)(?:ا?قصد(?:ي|ت)?|عفوا|اسف|اسفه|غلط\w*|بالاصح|(?:اكثر|ازيد|اقل)(?=\s*$|\s+و|\s+(?:من\s+(?:كذا|كده|هيك|جذي)|شوي\w*|بكثير)))(?!\w)|^\s*لا+\s*$")
 _NTH = {"ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8}
 _A_SIZE_AFTER = re.compile(r"\s*(?:[x×*%]|في\s+\d|(?:متر|امتار|م|م2|م²|سم|بالميه|بالمئه)(?!\w))")
-_A_SIZE_BEFORE = re.compile(r"(?:[x×*]|\d\s+في|(?<!\w)(?:عرض|طول|مساح|ارتفاع|مقاس|بعد|سماك|عمق)\w*(?:\s+\w+)?)\s*$")
+_A_SIZE_BEFORE = re.compile(r"(?:[x×*]|\d\s+في|(?<!\w)[وب]?(?:ال)?(?:عرض|طول|مساح|ارتفاع|مقاس|بعد|سماك|عمق|ارتداد|ميزاني|تكلف|سعر)\w*(?:\s+[^\W\d]+)?)\s*$")
 _NO_NOUN = re.compile(r"\s*(?:$|(?:في|من|على|علي|عند|مع|او|ولا|بس|فقط|كل|كفايه|تكفي|يكفي|افضل|احسن|اذا|لو|مو|مب|مش|ما|عادي|زين|طيب|حلو|ل(?:ل|كل)\w*|ب(?:ال|كل)\w*|و\w+)(?!\w))")
 _A_ROOM_OF = re.compile(r"(?:غرف(?:ه|تين|تان)?|حجر(?:ه|تين)?|اوض(?:ه|تين)?)(?!\w)")
+# A thing of its own beside what the line counts: «والمواقف 8», «ودرج واحد», «والأدوار 4» (not «والأدوار العلوية 4»).
+_ANOTHER_THING = re.compile("|".join("(?:%s)" % family[1] for family in FAMILIES.values())
+                            + r"|درج|سلم|سلالم|مصعد|مصاعد|ا[سص]ن?[سص]ير|(?<!\w)\w{0,3}باب(?!\w)|ابواب|مدخل|مداخل|مخرج|مخارج|شباك|شبابيك|نافذ|نوافذ|موقف|مواقف|كراج|مسبح|مسابح|بلكون|شرف[هات]|حديق"
+                            r"|(?:ادوار|طوابق|شقق)(?=\s*(?:\d|$))")
+_STOREYS_IN_ALL = re.compile(r"\s*و?(?:ال)?(?:ادوار|طوابق)\s+(?!ال|فوق|لي)\S+\s*$")
+# What is said of the things counted («تكون ماستر», «وخلهم على الشارع», «للضيوف»): then it may be one of them he speaks of.
+_OF_THEM = re.compile(r"(?<!\w)(?:و?[تي]كون\w*|\w+(?:هم|هن|ها|هما)|و?لل\w+)(?!\w)")
+_POLITE = re.compile(r"\s*(?:لو\s+سمحت\w*|من\s+فضلك\w*|فضلا|شكرا|رجاء|الله\s+يعافيك\w*|بس|فقط|تكفي|كذا|خلاص)?\s*$")
+_EACH_PART = re.compile(r"\s*(?:واحد(?:ه)?|وحد(?:ه|ا)|ماستر|رئيسي(?:ه)?|غرفه|حجره|اوضه)(?!\w)")
 
 
 def _counted_in_places(row):
@@ -7800,7 +7809,7 @@ def _clause_asks(clause, want, name, verb):
     signs, found, placed, rest = read
     somewhere = type(want.get("level")) is int or want.get("scope") not in (None, "building")
     if rest:                                               # «… وحمامين»: another thing, in its own place or in the line's
-        if _EDIT_PLACE.search(rest) and not placed or signs.endswith("N") and _PART_MORE.match(rest):
+        if _EDIT_PLACE.search(rest) and not placed and not _STOREYS_IN_ALL.match(rest) or signs.endswith("N") and _PART_MORE.match(rest):
             return None
     verb = signs[:1] in ("V", "A", "R", "W") and signs[:1] or verb
     said = lambda *ask: (ask, placed if somewhere and ask != ("to", 0) else True, bool(verb), rest)      # none in all is none in each
@@ -7810,6 +7819,9 @@ def _clause_asks(clause, want, name, verb):
         return said("to", 0)
     if signs in ("RK", "RD") and not rest and signs == "RK":
         return said("to", 0)
+    place = _EDIT_STOREY if type(want.get("level")) is int else _EDIT_PLACES.get(want.get("scope"))
+    if (re.fullmatch(r"WC?KN", signs) or signs == "WQ" and place and place.match(clause, re.match(r"\s*\w+\s*", clause).end())) and not re.match(r"\s*و?خذ", clause):
+        return said("if", found[0])                        # «عدّل المواقف 8»: to 8, or of the 8; the plan tells
     too = re.fullmatch(r"V(?:B([Q1])|([Q1])B)", signs)
     if too and (placed or not somewhere):                  # the plan tells which he meant
         return said("either", found[0] if found else 1)
@@ -7827,7 +7839,8 @@ def _speaks_against(piece, want, name, n, after):
     الأخير 4»), one more of them («وشقة للحارس»، «والرابعة ماستر»), a number of nothing («أقصد 4»), or that he takes it back."""
     import acs_facts as FACTS
     scope, units = want.get("scope"), want["metric"] == "stated_units_per_level"
-    if after and _TAKES_BACK.search(piece) or n is not None and any(v > n and re.search(r"(?<!\w)و?ال" + word + r"ه(?!\w)", piece) for word, v in _NTH.items()):
+    back = after and _TAKES_BACK.search(piece)
+    if back and not re.search(r"(?<!\w)و?ال(?!افضل|احسن)\w+\s+$", piece[:back.start()]) or n is not None and any(v > n and re.search(r"(?<!\w)و?ال" + word + r"ه(?!\w)", piece) for word, v in _NTH.items()):
         return True
     storeys = {c for c in FACTS.scopes_in(piece) if c.startswith("storey:")}
     if type(want.get("level")) is int or scope in ("basement", "annex"):
@@ -7840,28 +7853,56 @@ def _speaks_against(piece, want, name, n, after):
         return False
     for a, b, _ in FACTS.numbers(piece):
         word, rest = piece[a:b].strip(), piece[b:]
-        if _A_SIZE_AFTER.match(rest) or _A_SIZE_BEFORE.search(piece[:a]) or re.match(r"\s+من(?:ها|هم|هن)(?!\w)", rest):
+        joined = re.match(r"و(?!احد|حد)(?=\w{2})", word)    # «والسعر أقل وغرفتين للعيال»
+        if _A_SIZE_AFTER.match(rest) or _A_SIZE_BEFORE.search(piece[:a]) and not joined or word in ("الف", "مليون") or re.match(r"\s+من(?:ها|هم|هن)(?!\w)", rest):
             continue
         two = re.search(r"(?:ين|ان)$", word) and not re.search(r"(?:اثن|ثن)(?:ين|ان|تين|تان)$", word)      # «غرفتين»
         noun = (word if two else "") + rest
         room = None if units else _A_ROOM_OF.match(re.sub(r"^\s*(?:و|ال)?", "", noun))
         same = name.match(re.sub(r"^\s*و?", "", noun)) or room and name.search("غرفه نوم") and _NO_NOUN.match(re.sub(r"^\s*(?:و|ال)?", "", noun)[room.end():])
-        if same or not two and _NO_NOUN.match(rest):
+        if same:
             return True
-    return any(_ONE_OF.match(piece, m.start()) and not re.match("ال|لل", m.group(0)) and not re.search(r"(?<!\w)\w{0,2}(?:كل|في|من|داخل|حجم|شكل|مدخل|باب)\s+$", piece[:m.start()])
+        if not two and _NO_NOUN.match(rest):               # «أقصد 4»، «والأخير 4»; not «والمواقف 8», «ودرج واحد»
+            of = re.split(r"(?<!\w)و(?=\w{2}|$)", piece[:a])[-1]
+            if name.search(of) or not _ANOTHER_THING.search(of):
+                return True
+    return any(_ONE_OF.match(piece, m.start()) and not re.search(r"(?:^|\s)(?:ال|لل)", m.group(0)) and not re.match(r"\s+من(?:ها|هم|هن)(?!\w)", piece[m.end():]) and not re.search(r"(?<!\w)\w{0,2}(?:كل|في|من|داخل|حجم|شكل|مدخل|باب)\s+$", piece[:m.start()])
                for m in re.finditer(r"(?<!\w)و?(?=\w)", piece) for m in [name.match(piece, m.end())] if m)
 
 
+def _the_parts(pieces, name, n):
+    """How many of the pieces after his number only tell its parts: «3 غرف نوم، ماستر وغرفتين»، «شقتين، شقة كبيرة وشقة صغيرة»."""
+    import acs_facts as FACTS
+    def count(part):
+        low = re.sub(r"^\s*(?:و(?!احد|حد)(?=\w{2}))?", "", part)
+        values = [v for a, b, v in FACTS.numbers(low) if not _A_SIZE_AFTER.match(low[b:]) and not _A_SIZE_BEFORE.search(low[:a])]
+        if len(values) == 1 and len(values[0]) == 1:
+            first = next(iter(FACTS.numbers(low)))[0]
+            return next(iter(values[0])) if first == 0 or name.match(low) or _EACH_PART.match(low) else None
+        one = name.match(low)
+        return 1 if not values and (_EACH_PART.match(low) or one and _ONE_OF.match(low)) else None
+    if re.match(r"\s*و(?!احد|حد)(?=\w{2})", pieces[0]):
+        return 0                                           # «3 غرف نوم وغرفتين للأطفال»: three, or five
+    for upto in range(1, len(pieces) + 1):
+        parts = [count(part) for piece in pieces[:upto] for part in re.split(r"(?<=\s)(?=و(?!احد|حد)\w{2})", piece) if part.strip()]
+        if None in parts:
+            return 0
+        if len(parts) > 1 and sum(parts) == n:
+            return upto
+    return 0
+
+
 def _number_asked(want, name, low):
-    """What his edit asks for the things of a line: (("to", 3), its place is said, it is an order); None where no clause of it
-    says a number of them alone; False where one does and it is in doubt: two different ones, an exception, or what else he says."""
+    """What his edit asks for the things of a line: (("to", 3), its place is said, it is an order, nothing else is said of
+    them); None where no clause of it says a number of them alone; False where one does and it is in doubt: two different
+    ones, an exception, or what else he says."""
     but = _EDIT_EXCEPT.search(low)                         # «خل كل شقة 3 غرف نوم إلا شقة واحدة»
     low, found, pieces, verb, at, doubt = low[:but.start()] if but else low, [], [], "", 0, bool(but)
     for m in [*_EDIT_CLAUSE.finditer(low), None]:
         clause, joined = low[at:m.start() if m else len(low)], at and not low[at - 1:at].strip(" ")
         mine = _in_signs(clause, want, name)
         verb = next((sign for sign, pattern in _EDIT_SIGNS if sign in ("V", "A", "R", "W") and pattern.match(re.sub(r"^\s+", "", _AND.sub("", clause, count=1) if _AND.match(clause) else clause))), verb if joined else "")
-        doubt = doubt or bool(mine and re.fullmatch(r"V?T?N", mine[0]))      # «لا، خلها 4»
+        doubt = doubt or bool(mine and re.fullmatch(r"V?T?N", mine[0]) and not _STOREYS_IN_ALL.match(clause))      # «لا، خلها 4»
         asked = _clause_asks(clause, want, name, verb)
         pieces.append((asked[3] if asked else clause, bool(found or asked)))
         found += [asked] if asked else []
@@ -7869,7 +7910,16 @@ def _number_asked(want, name, low):
     if not found:
         return None
     how, n = found[0][0]
-    return False if doubt or len({a[0] for a in found}) != 1 or any(_speaks_against(piece, want, name, n if how == "to" else None, after) for piece, after in pieces if piece) else found[0][:3]
+    first = next(i for i, (_, after) in enumerate(pieces) if after)
+    if how == "to":
+        told = [piece for piece, _ in pieces[first:]]
+        told = told if told[0].strip() else told[1:]
+        parts = _the_parts(told, name, n) if told else 0
+        pieces = pieces[:first] + [(piece, True) for piece in told[parts:]]
+    if doubt or len({a[0] for a in found}) != 1 or any(_speaks_against(piece, want, name, None if how == "by" else n, after) for piece, after in pieces if piece):
+        return False
+    alone = all(_POLITE.match(piece) or _ANOTHER_THING.search(piece) and not name.search(piece) and not _OF_THEM.search(piece) for piece, after in pieces if after)
+    return (*found[0][:3], alone)
 
 
 def _follow_drawn(rows, said, before, candidate, brief, changes):
@@ -7885,23 +7935,23 @@ def _follow_drawn(rows, said, before, candidate, brief, changes):
         asked = _number_asked(thing[0], thing[2], low) if thing else None
         if asked is None:
             continue
-        (want, kind, _), ((how, n), placed, order) = thing, asked or (("to", None), False, False)
+        (want, kind, _), ((how, n), placed, order, alone) = thing, asked or (("to", None), False, False, False)
         stalls, flats = kind == "stall", want["metric"] == "stated_units_per_level"
         was, have = ([_stalls(model)[1]] if stalls else [max(homes * flats, len(_of_kind(rooms, want))) for _, rooms, homes in _places(model, want) or []]
                      for model in (before, candidate))
         settled = row.get("source_id") == "review:owner" if stalls else isinstance(row.get("taken"), str)
         more = was[0] + n if n is not None and was and len(set(was)) == 1 else None
-        n = n if how == "to" else more if how == "by" else next((k for k in (n, more) if have and set(have) == {k}), None)
+        n = n if how == "to" else more if how == "by" else next((k for k in ((n,) if how == "if" else (n, more)) if have and set(have) == {k}), None)
         if n == want["expected"] and not settled or n is not None and n < 0:
             continue
         done = bool(have) and set(have) == {n}
         mine = row["shown"] if settled else understood(row)
-        if asked is False or n is None and how == "either" or not done and placed == "loose":
+        if asked is False or n is None and how in ("either", "if") or not done and placed == "loose":
             kept.append((row, want, _EDIT_NUMBER_UNCLEAR % (_cut_words(said), mine)))
             continue
         if n is None or not done and not (placed and order and n) or not settled and sorted(was) == sorted(have) and not order:
             continue
-        if not done and not settled and (how == "by" or row.get("source_id") in ("brief:form", CONFIRMED_ID)):
+        if not done and (not alone or not settled and (how == "by" or row.get("source_id") in ("brief:form", CONFIRMED_ID))):
             kept.append((row, want, _EDIT_NUMBER_NOT_DONE % (_cut_words(said), mine)))
             continue
         place = "" if stalls else "في " + floor_name(want["level"]) if type(want.get("level")) is int else _PLACE_SAID.get(want.get("scope"), "")

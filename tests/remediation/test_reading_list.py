@@ -894,6 +894,37 @@ class AtLeast(Differences):
                 with self.subTest(edit):
                     self.assertEqual((asks(line, edit) or [None])[0], asked)
 
+    def test_a_number_of_something_else_leaves_his_order_clear(self):
+        """«خل كل شقة 3 غرف نوم والأدوار 4»: the four are storeys. A size, a price, another thing or the parts of his number take nothing away from it."""
+        import acs_facts as FACTS
+        beds = ({"metric": "stated_room_count", "family": "bedroom", "scope": "flat", "expected": 4}, re.compile(BC.FAMILIES["bedroom"][1]))
+        units = BC._counted_in_places({"read_by": BC.READ_MARK, "least": {"metric": "stated_units_per_level", "expected": 4, "scope": "floor"}})[::2]
+        stalls = BC._counted_in_places({"read_by": BC.READ_MARK, "metric": "stated_parking_count", "expected": 4})[::2]
+        asks = lambda line, edit: BC._number_asked(*line, FACTS.said(edit).low)
+        others = (" والمواقف 8", " ودرج واحد", " وحمامين ومطبخ واحد", " ومساحتها 120", " والارتفاع 4", " والارتداد 3", " والسعر أقل", " والميزانية 500 ألف", " وكبّر المطبخ", "، والمطبخ 4×5", " لو سمحت")
+        for line, n, edits in ((beds, 3, ["خل كل شقة 3 غرف نوم" + more for more in (*others, " والأدوار 4", " وخل غرفة النوم الرئيسية 5×5", "، ماستر وغرفتين", "، غرفة نوم رئيسية وغرفتين أطفال", "، واحدة ماستر وثنتين للعيال")]),
+                               (units, 2, ["خل كل دور شقتين" + more for more in (*others, "، والأدوار 4", "، شقة كبيرة وشقة صغيرة")]),
+                               (stalls, 8, ["خل 8 مواقف" + more for more in (*others[1:], " والأدوار 4", "، موقف منها للمعاقين")])):
+            for edit in edits:
+                with self.subTest(edit):
+                    self.assertEqual((asks(line, edit) or [None])[0], ("to", n))
+            for more in ("، أقصد 6", " والسعر أقل، خلها 6", " ودرج واحد ولا 6"):        # … and what takes it back still does, beside them
+                with self.subTest(edits[0] + more):
+                    self.assertFalse(asks(line, edits[0] + more))
+        for more in (" والأدوار العلوية 4", " والسعر أقل وغرفتين للعيال", " والمصاعد 2 و2 للضيوف", "، لا أبغى أكثر والمصاعد 2"):
+            with self.subTest(more):
+                self.assertIs(asks(beds, "خل كل شقة 3 غرف نوم" + more), False)
+
+    def test_what_he_says_of_some_of_them_turns_no_line(self):
+        """«أبغى غرفة نوم وحدة في كل شقة، تكون ماستر» is of one of the four: his line follows only a plan that has one in each, and else he is told."""
+        for edit, now, kept_at in (("أبغى غرفة نوم وحدة في كل شقة، تكون ماستر", 4, 4), ("خل غرفتين نوم في كل شقة وخلهم على الشارع", 4, 4), ("خل في كل شقة غرفة نوم وحدة وفيها حمام", 4, 4),
+                                   ("خل غرفتين نوم في كل شقة وخلهم على الشارع", 2, 2), ("خل غرفتين نوم في كل شقة وحمامين", 4, 2), ("غيّر غرف النوم 3 في كل شقة", 3, 3)):
+            with self.subTest(edit, drawn=now):
+                self.assertEqual(self.followed(edit, 4, now), kept_at)
+                self.assertEqual(["لم نجد ذلك في التصميم الجديد" in note for note in BC.edit_notes(self.after.brief)], [True] * (kept_at == 4))
+        self.assertEqual(self.followed("غيّر غرف النوم 3 في كل شقة", 4, 4), 4)       # to three, or the three there are: the plan does not tell
+        self.assertIn("لم يتضح العدد", BC.edit_notes(self.after.brief)[0])
+
     def test_he_is_told_why_his_line_did_not_turn(self):
         """Never in silence: a number in doubt, or one the new plan does not have, is a note in his review."""
         flat = "خل كل شقة 3 غرف نوم"
@@ -1489,7 +1520,11 @@ class Words(Differences):
                 ("لكل محل حمام ومستودع", room("ومستودع", "store"), "مخزن («لكل محل»)", None),
                 ("كل معرض يكون فيه مكتب وحمامين", room("وحمامين", "bathroom", value=2), "حمامان («كل معرض»)", 2),
                 ("كل واحد من الأولاد له غرفة وحمام", room("وحمام", "bathroom"), "حمام («كل واحد»)", None),
+                ("كل الوحدات فيها حمام ومطبخ", room("ومطبخ", "kitchen"), "مطبخ («كل الوحدات»)", None),
                 # Not of each one: a thing for all of them, one in another sentence or above, one of somebody else, a number that is the total.
+                ("موقف لكل محل تجاري ومصلى", room("ومصلى", "prayer"), "مصلى", None),
+                ("حمام لكل مكتب كبير ومطبخ", room("ومطبخ", "kitchen"), "مطبخ", 1),
+                ("لكل محل مدخل من الشارع وحمامين للزوار", room("وحمامين للزوار", "bathroom", value=2), "حمامان", 2),
                 ("كل محل له حمام ومصلى مشترك", room("ومصلى مشترك", "prayer"), "مصلى", None),
                 ("كل محل له حمام، ومواقف قدام", {"quote": "ومواقف قدام", "kind": "parking"}, "مواقف سيارات", None),
                 ("كل محل له حمام وفوقه 3 مكاتب", room("3 مكاتب", "office", value=3), "3 مكاتب", 3),
