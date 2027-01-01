@@ -655,7 +655,12 @@ class AtLeast(Differences):
         for floor in list(house["floors"].values())[1:]:      # one kitchen, in the ground storey
             floor["rooms"] = [r for r in floor["rooms"] if not BC.in_family(r, "kitchen")]
         self.assertEqual(BC._measured(self.FLATS, line, set(), text)[0], "ok")
-        self.assertEqual(BC._measured(house, line, set(), text)[:2], ("mismatch", "طلبتَ «شقة واحدة في كل دور»، وفي التصميم 1 في المبنى كله."))
+        for one_home in (house, VILLA):                        # the villa's home is its owner's
+            self.assertEqual(BC._measured(one_home, line, set(), text)[:2], ("mismatch", "طلبتَ «شقة واحدة في كل دور»، وفي التصميم 1 في المبنى كله."))
+        ground = copy.deepcopy(VILLA)
+        ground["floors"] = dict(list(ground["floors"].items())[:1])
+        ground["levels"] = [lv for lv in ground["levels"] if lv["template"] in ground["floors"]]
+        self.assertEqual(BC._measured(ground, line, set(), text)[0], "ok", "one storey, one home")
 
     def test_a_size_said_of_all_the_rooms_is_asked_of_each(self):
         size = {"quote": "غرف النوم ما تقل عن 4 في 5", "kind": "room_size", "role": "bedroom", "w": 4, "d": 5, "bound": "min"}
@@ -995,6 +1000,7 @@ class Words(Differences):
         ground = {"scope": {"quote": "في الأرضي", "is": "storey:0"}}
         for text, fact, said in (("محلات في الأرضي", dict(quote="محلات", kind="rooms", role="shop", **ground), "محلات في الدور الأرضي"),
                                  ("ومواقف قدام", dict(quote="ومواقف قدام", kind="parking"), "مواقف سيارات"),
+                                 ("والسيارات توقف قدام", dict(quote="والسيارات توقف قدام", kind="parking"), "موقف سيارات"),
                                  ("مكاتب فوق", dict(quote="مكاتب فوق", kind="rooms", role="office"), "مكاتب"),
                                  ("كل دور شقق", dict(quote="شقق", kind="flats", scope={"quote": "كل دور", "is": "floor"}), "شقق في كل دور"),
                                  ("أوض للعيال", dict(quote="أوض للعيال", kind="rooms", role="bedroom"), "غرف نوم"),
@@ -1076,6 +1082,7 @@ class WorthAsking(Differences):
                             ("الدور الثاني: لا يوجد", [{"quote": "الدور الثاني: لا يوجد", "kind": "unclear", "about": "storeys"}]),
                             ("والدور الثاني بعد سنة", [{"quote": "والدور الثاني بعد سنة", "kind": "unclear", "about": "storeys", "when": "later"}]),
                             ("دور أو دورين", [{"quote": "دور أو دورين", "kind": "unclear", "about": "storeys"}]),
+                            ("الضيوف مالهم مدخل لحالهم حاليا", [dict(quote="الضيوف مالهم مدخل لحالهم حاليا", name="الضيوف مالهم مدخل لحالهم حاليا", kind="element", role="other", state="ruled_out")]),
                             ("يعلوه سكن للحارس", [{"quote": "يعلوه سكن للحارس", "kind": "storeys", "above": 1, "bound": "min"}]),
                             ("كل دور شقة مساحتها 200 متر ومجلس", [dict(quote="ومجلس", kind="rooms", role="majlis", **floor)]),
                             ("ديوانيتين ولكل منهما مغاسل", [{"quote": "ولكل منهما مغاسل", "kind": "rooms", "role": "bathroom"}]),

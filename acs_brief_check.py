@@ -6066,8 +6066,9 @@ def _lacking(model, row, brief):
             return None
         drawn, tick = NONE_THERE, "أقبل التصميم بلا " + _ABSENT_LABEL[want["key"]]
     elif metric == "stated_units_per_level" and row.get("told") is not True:       # «شقة في كل دور»: each storey is counted below, and here one home that fills two
-        there, whole = _places(model, want) or [], _places(model, {"metric": metric})[0][2]
-        if whole >= n * max(1, len(there)) or any(homes != n for _, _, homes in there):
+        there = _places(model, want) or []
+        whole = _places(model, {"metric": metric})[0][2] + any(not homes for _, _, homes in there)      # and the owner's own
+        if whole >= n * max(1, len(there)) or any((homes or 1) != n for _, _, homes in there):
             return None
         drawn = "%d في المبنى كله" % whole if whole else NONE_THERE
     elif metric in ("stated_units_per_level", "stated_room_count"):

@@ -1601,6 +1601,8 @@ def _question(text, line, other, levels):
     if why == "G4" and "state" in KINDS[fact["kind"]].get("codes", ()):
         name = _several(fact) or _name(text, fact)
         whole = len(name.split()) > 3                      # «هل تريد النساء ما لهم قسم حاليًا أم لا؟» asks nothing
+        if whole and refused(fact) and said(name).low == said(fact["quote"]).low:
+            return None                                    # nor does «هل تطلب هذا؟» of a whole sentence taken for what he refuses
         return out(words["wanted" if whole or not name else "refused"].format(quote=quote, name=name), _choices("asked", "ruled_out"))
     if why == "G7":
         both = [_cut(x["fact"]["scope_quote"] if y["fact"]["kind"] == "storeys" != x["fact"]["kind"] else x["quote"])
@@ -2261,7 +2263,7 @@ def _possible(line):
     no = refused(fact)
     if "counts" in KINDS[fact["kind"]] and not no and (fact["kind"] in ("storeys", "rooms", "flats", "parking", "docks") or "value" in fact):
         change.append("value")
-        now = _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", 1)
+        now = _storeys(fact) if fact["kind"] == "storeys" else fact.get("value", None if fact["kind"] == "parking" else 1)      # «موقف سيارات» is for many
         more = {"value": None if _several(fact) or _of_each_one(fact) else now, "min": 1, "max": _most(fact)}
     if fact["kind"] != "setback" and "state" in KINDS[fact["kind"]].get("codes", ()):
         change.append("state")
