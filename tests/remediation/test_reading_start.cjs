@@ -24,6 +24,11 @@ const lines=page=>page.locator('.cw-reading-text').allInnerTexts();
 // A number that says otherwise than his words opens the questions card above the button as he leaves the box: a
 // press that starts before it is there ends on the card (today's page too). He sees it, then presses.
 const floors=async(page,n)=>{await page.locator('#cwQuickToggle').click();await page.locator('#cwLevels').fill(n);await page.locator('#cwLevels').blur();await page.locator('#cwClarifications').waitFor({state:'visible'});};
+// «ليس الآن»: the page goes on when the browser reports the dialog closed, a moment after it shuts.
+const leave=async(K,page)=>{
+ await page.locator('#cwCancelGenerate').click();
+ await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.querySelector('#cwStatus')?.textContent.includes('لم يبدأ التصميم'),null,{timeout:10000});await K.idle(page);
+};
 const ask=async(page,words)=>{if(words)await page.locator('#cwBrief').fill(words);await page.locator('#cwDesignFull').click();};
 const actions=(context,from=0)=>context.sent.slice(from).map(s=>s.action).filter(Boolean);
 // Nothing of the dialog reaches past it, no button is smaller than a finger, no button's words are cut.
@@ -199,7 +204,7 @@ async function failed(K){
  await fits(page);await K.shot(page,'393-7-failed');
  server.fails=null;await press(page,'retry');await list(page);assert.equal(await page.locator('[data-key="retry"]').count(),0);
  // and once more, to start without it: nothing of the reading goes along
- await page.locator('#cwCancelGenerate').click();server.fails=['PROVIDER_FAILED','تعذّرت قراءة وصفك آليًا الآن: تعذّر الوصول إلى الخدمة. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
+ await leave(K,page);server.fails=['PROVIDER_FAILED','تعذّرت قراءة وصفك آليًا الآن: تعذّر الوصول إلى الخدمة. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
  await ask(page,TODAY);await off();const from=context.sent.length;
  await page.locator('#cwConfirmGenerate').click();await K.running(page);
  const design=context.sent.slice(from).find(x=>x.action==='design');
@@ -216,14 +221,14 @@ async function comingBack(K){
  await page.waitForFunction(()=>/[3-9] ثوانٍ|1\d ثانية/.test(document.querySelector('.cw-reading-clock')?.textContent||''),null,{timeout:2500});   // the clock went on
  assert.equal(readings().length,1);
  // other words while it runs: the old reading ends first, then these are read
- await page.locator('#cwCancelGenerate').click();await ask(page,LONG);
+ await leave(K,page);await ask(page,LONG);
  await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('ننهي أولًا قراءة بدأت قبل هذه'),null,{timeout:8000});
  await K.shot(page,'393-8-other-first');
  server.held=false;await list(page);assert.deepEqual(readings().map(x=>x.brief),[HOME,LONG]);assert.ok((await lines(page)).includes('3 أدوار'));
- await page.locator('#cwCancelGenerate').click();
+ await leave(K,page);
  // The page is loaded again while a reading runs: it is not taken for a design, and is followed when he presses.
  server.held=true;const third=HOME+' والواجهة بيضاء.';server.books[third]=server.books[HOME];
- await ask(page,third);await page.locator('.cw-reading-clock').waitFor();await page.locator('#cwCancelGenerate').click();
+ await ask(page,third);await page.locator('.cw-reading-clock').waitFor();await leave(K,page);
  await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);
  assert.equal(await page.locator('#cwPaidConfirm').isVisible(),false);assert.ok(await page.locator('#cwDesignFull').isEnabled());
  await ask(page,third);await page.locator('.cw-reading-clock').waitFor();server.held=false;await list(page);
@@ -257,7 +262,7 @@ async function refusedNumber(K){
  // 4, 40, 400: the 40 he passed is not what he asked for
  await box.press('Control+A');await box.pressSequentially('400',{delay:500});await stays('400');
  assert.ok((await lines(page)).includes('4 غرف نوم في الدور الأول'));assert.equal(await page.locator('.cw-reading-mark:visible').count(),0);
- await page.locator('#cwCancelGenerate').click();await ask(page);await list(page);assert.ok((await lines(page)).includes('4 غرف نوم في الدور الأول'));
+ await leave(K,page);await ask(page);await list(page);assert.ok((await lines(page)).includes('4 غرف نوم في الدور الأول'));
  // a number taken before is what stands again, and a box put back with Esc holds nothing up
  await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');await box.press('Control+A');await box.pressSequentially('400',{delay:400});await stays('400');
  await says(page,'5 غرف نوم');await box.fill('7');await box.blur();await says(page,'7 غرف نوم');await box.press('Control+A');await box.pressSequentially('400',{delay:400});await stays('400');await says(page,'7 غرف نوم');
@@ -308,7 +313,7 @@ async function carried(K){
  await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');await press(page,'change 6');
  await press(page,'change 5');await press(page,'more 5');await says(page,'3 مطابخ');await press(page,'change 5');
  await press(page,'change 8');await press(page,'state 8');await says(page,'بلا مصعد');await press(page,'answer 7 room');await says(page,'سجّلنا جوابك');
- await page.locator('#cwEditRequest').click();await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.');
+ await page.locator('#cwEditRequest').click();await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.');await K.idle(page);
  const same=async()=>{
   const shown=await lines(page);for(const must of ['5 غرف نوم في الدور الأول','بلا مصعد','حمام لكل غرفة'])assert.ok(shown.includes(must),must+' in '+shown);
   const box=await page.locator('.cw-reading-ask:has([data-key="seen"])').innerText();
