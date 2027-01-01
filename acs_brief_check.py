@@ -7702,7 +7702,7 @@ _TO_N = re.compile(r"[VARW]?C?KFNTN|[ARW]C?KTN|W?(?:F?Q|FN)TN|W?F[QN]TQ|WTQ|V?C?
 _TAKES_BACK = re.compile(r"(?<!\w)(?:ا?قصد(?:ي|ت)?|عفوا|اسف|اسفه|غلط\w*|بالاصح|(?:زيد|زود|ضيف|نقص|قلل)\w*\s+(?:واحد|وحد)\w*|(?:اكثر|ازيد|اقل)(?=\s*$|\s+و|\s+(?:من\s+(?:كذا|كده|هيك|جذي)|شوي\w*|بكثير)))(?!\w)|^\s*لا+\s*$")
 _NTH = {"ثالث": 3, "رابع": 4, "خامس": 5, "سادس": 6, "سابع": 7, "ثامن": 8}
 _A_SIZE_AFTER = re.compile(r"\s*(?:[x×*%]|في\s+\d|(?:متر|امتار|م|م2|م²|سم|بالميه|بالمئه)(?!\w))")
-_A_SIZE_BEFORE = re.compile(r"(?:[x×*]|\d\s+في|(?<!\w)[وب]?(?:ال)?(?:عرض|طول|مساح|ارتفاع|مقاس|بعد|سماك|عمق|ارتداد|ميزاني|تكلف|سعر|ايجار|سقف)\w*(?:\s+[^\W\d]+)?)\s*$")
+_A_SIZE_BEFORE = re.compile(r"(?:[x×*]|\d\s+في|(?<!\w)[وب]?(?:ال)?(?:عرض|طول|مساح|ارتفاع|مقاس|بعد(?!ين)|سماك|عمق|ارتداد|ميزاني|تكلف|سعر|ايجار|سقف)\w*(?:\s+[^\W\d]+)?)\s*$")
 _NO_NOUN = re.compile(r"\s*(?:$|(?:في|من|على|علي|عند|مع|او|ولا|بس|فقط|كل|كفايه|تكفي|يكفي|افضل|احسن|انسب|اهم|اصح|اوفر|اريح|اكثر|اقل|اذا|لو|مو|مب|مش|ما|عادي|زين|طيب|حلو|ل(?:ل|كل)\w*|ب(?:ال|كل)\w*|و\w+)(?!\w))")
 _A_ROOM_OF = re.compile(r"(?:غرف(?:ه|تين|تان)?|حجر(?:ه|تين)?|اوض(?:ه|تين)?)(?!\w)")
 # A thing of its own beside what the line counts: «والمواقف 8», «ودرج واحد», «والأدوار 4» (not «والأدوار العلوية 4»).
@@ -7874,7 +7874,7 @@ def _speaks_against(piece, want, name, n, after):
         if not two and _NO_NOUN.match(rest):               # «أقصد 4»، «والأخير 4»; not «والمواقف 8», «ودرج واحد»
             of = re.split(r"(?<!\w)و(?!را(?!\w)|سط|ا?حد)(?=\w{2}|$)", piece[:a])[-1]
             before = of[_PUT.match(of).end():]
-            place = _ITS_PLACE.match(before) and not re.search(r"(?<!\w)(?:ال)?(?:ادوار|طوابق|شقق)\s*$", before)
+            place = _ITS_PLACE.match(re.sub(r"^(?:لان|عشان|علشان|قبل|بعد|مع)\s+", "", before)) and not re.search(r"(?<!\w)(?:ال)?(?:ادوار|طوابق|شقق)\s*$", before)
             if min(values) > max(50, 5 * (n or 0)):
                 continue
             if name.search(of) or place or want.get("family") and re.match("(?:ال)?غرف", before) or not (_ANOTHER_THING.search(before) or _NAMED_BEFORE.fullmatch(before)):
