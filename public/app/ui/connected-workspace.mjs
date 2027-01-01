@@ -1779,8 +1779,8 @@ async function designFull(){
   const note=typedNote(typed,false,!!brief);
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   // Where ACS reads his words first, the same dialog says back what it understood (ui/brief-list.mjs).
-  const read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),clashes:boxClashes(own,stated.requirements,typed.clashes),note});
-  const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
+  const kind=typePick.line(),read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),clashes:boxClashes(own,stated.requirements,typed.clashes),note,kind});
+  const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',read?{...holds,read}:holds,undefined,kind,true);
   const notStarted=()=>read?status(read.left()):status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){

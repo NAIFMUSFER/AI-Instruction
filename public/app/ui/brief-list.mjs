@@ -416,8 +416,9 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
 const el=(tag,text='',to=null,cls='')=>{const n=document.createElement(tag);if(text)n.textContent=text;if(cls)n.className=cls;to?.append(n);return n;};
 const press=(text,to,key,act,cls='')=>{const b=el('button',text,to,cls);b.type='button';b.dataset.key=key;b.addEventListener('click',act);return b;};
 // clashes: his boxes that say otherwise than his words (design-start.mjs boxClashes). note: what his other boxes
-// did (design-start.mjs typedNote). The rest is readingFlow's.
-export function openReading({clashes=[],note='',...asked}){
+// did (design-start.mjs typedNote). kind: the type the page goes by, said first in today's dialog
+// (building-type.mjs line). The rest is readingFlow's.
+export function openReading({clashes=[],note='',kind='',...asked}){
   const flow=readingFlow(asked,event=>draw(event));
   let dialog=null,foot=null,sizes=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
   // The line being changed, how it stood when he opened it and before he typed; whether the whole list is shown.
@@ -472,6 +473,9 @@ export function openReading({clashes=[],note='',...asked}){
     part('cwPaidConfirmTitle').textContent=wait?TEXT.waiting:fail?TEXT.failed:TEXT.title;
     const text=part('cwPaidConfirmText'),link=before.words.find(n=>n.nodeType===1);
     text.replaceChildren(...(wait?[TEXT.waitingSent,...(link?[' ',link]:[])]:before.words));
+    // The list says the type as it was read: a second word for it, the page's own, is not said under it.
+    const all=before.words[0]?.textContent||'';
+    if(!wait&&!fail&&kind&&all.startsWith(kind)&&flow.view().groups.some(g=>g.kind==='type'))text.firstChild.replaceWith(all.slice(kind.length));
     doubts[0].hidden=fail?doubts[1]:true;heldRows[0].hidden=fail?heldRows[1]:true;notDone[0].hidden=wait||notDone[1];
     go[0].hidden=wait;go[0].textContent=fail?TEXT.asWritten:TEXT.start;
     // The list does not hold all he may want to mend: the way back to his words is always beside it.

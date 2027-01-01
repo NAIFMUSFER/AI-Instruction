@@ -62,7 +62,7 @@ function listed(book,{answers={},changes={}}={}){
  if(!plain(answers)||!plain(changes)||Object.keys(answers).length>60||Object.keys(changes).length>60)bad('reading');
  const groups=Object.fromEntries(Object.keys(T).map(k=>[k,[]])),questions=[];
  for(const n of [...Object.keys(answers),...Object.keys(changes)])if(!book.lines.some(l=>String(l.n)===n))bad('no line '+n);
- groups.type.push({n:null,text:book.type,quote:book.type});
+ if(book.type)groups.type.push({n:null,text:book.type,quote:book.type});
  for(const l of book.lines){
   const code=answers[l.n],change=changes[l.n];
   const raised=l.against&&changes[l.against.n]?.value===l.against.value?{why:'G7',text:l.against.text,then:{},

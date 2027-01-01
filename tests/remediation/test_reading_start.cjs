@@ -98,6 +98,8 @@ async function phone(K){
  server.held=false;await list(page);
  assert.deepEqual(await lines(page),['نوع المبنى: فيلا','أرض 20 × 30 م','دوران','مجلس رجال في الدور الأرضي','صالة في الدور الأرضي','مطبخان في الدور الأرضي','4 غرف نوم في الدور الأول','مصعد','بلا قبو','«ولا تنسون ركن القهوة»']);
  assert.equal(await title(page),'فهمنا من وصفك');assert.equal(await page.evaluate(()=>document.activeElement.id),'cwPaidConfirmTitle');
+ const whole=await page.locator(dialog).innerText();assert.equal(whole.split('نوع المبنى').length-1,1,'the type is said once, by the list: '+whole);
+ assert.match(whole,/\nيحوّل المصمم وصفك إلى مخططات/);
  assert.equal(await page.evaluate(()=>document.querySelector('#cwPaidConfirm').scrollTop),0);
  assert.ok(await page.locator('#cwConfirmGenerate').isEnabled(),'a question does not lock the start');
  await fits(page);await K.shot(page,'393-2-list');
@@ -388,8 +390,9 @@ async function large(K){
 }
 // The list in the dark colours of a phone at night.
 async function dark(K){
- const {context,page}=await reads(K,{...PHONE,scheme:'dark'});
- await ask(page,HOME);await list(page);await press(page,'change 6');await press(page,'answer 7 room');await fits(page);await K.shot(page,'393-12-dark');assert.deepEqual(context.errors,[]);
+ const {context,page}=await reads(K,{...PHONE,scheme:'dark'},{books:{[HOME]:()=>({...home(),type:null})}});
+ await ask(page,HOME);await list(page);assert.match(await page.locator(dialog).innerText(),/نوع المبنى: فيلا، كما في وصفك\. يحوّل المصمم/,'the list names no type: the page says what it goes by');
+ await press(page,'change 6');await press(page,'answer 7 room');await fits(page);await K.shot(page,'393-12-dark');assert.deepEqual(context.errors,[]);
 }
 
 cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
