@@ -2134,10 +2134,13 @@ _EACH_ONE = re.compile(_EACH_OF + r"|(?:each|every)\s+\w+)")
 # The same before his words for the thing: «كل غرفتين [بينهم حمام]», and all that «كل واحد له» is followed by up to the next stop:
 # «كل محل له حمام و[مستودع]». «صالة تجمع كل العائلة [ومجلس]» says nothing of the majlis.
 _EACH_JUST_BEFORE = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها))?\s+$")
-_EACH_HAS = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها))?\s+(?:(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي)(?!\w)|(?=ب(?!ين)\w))"
-                       r"((?:(?!(?<!\w)\w{0,3}(?:كل|فوق|تحت|دور|ادوار|طابق|طوابق|ارضي|سطح|حوش|قبو|ملحق)(?:ه|ها|هم|هن)?(?!\w))(?!(?<!\w)و(?:ال|لل))[^،,.؛:؟?\n])*)$")
+_LIST_OF_EACH = (r"((?:(?!(?<!\w)\w{0,3}(?:كل|فوق|تحت|دور|ادوار|طابق|طوابق|ارضي|سطح|حوش|قبو|ملحق)(?:ه|ها|هم|هن)?(?!\w))(?!(?<!\w)و(?:ال|لل))[^،,.؛:؟?\n])*)$")
+_EACH_HAS = re.compile(_EACH_OF + r")(?:\s+(?:منهم|منهن|منها|من\s+ال\w+))?\s+(?:(?:(?:يكون|تكون)\s+)?(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي)(?!\w)|(?=ب(?!ين)\w))" + _LIST_OF_EACH)
+_FOR_EACH = re.compile(_EACH_OF.replace("(?:ل|ب|في", "(?:ل|في").replace("+)?كل", "+)كل") + r")\s+(?!و)" + _LIST_OF_EACH)      # «لكل محل حمام و[مستودع]»
 _A_STOREY = re.compile(r"(?:دور|ادوار|طابق|طوابق|طبقه|شقه|شقق)$")
 _ALL_OF = re.compile(r"كل\s+ال\w")                          # «كل العيال» is all of them together
+_ALL_OF_IT = re.compile(r"كل\s+ال(?!(?:اقسام|محلات|دكاكين|مكاتب|معارض|فصول|بيوت|فلل|اجنحه|غرف|عيادات|شاليهات|ا?ستوديوهات)(?!\w))")      # «كل البيت فيه 3 حمامات», not «كل الأقسام فيها حمامين»
+_A_ROOM = re.compile(r"(?:غرف|حجر|اوض)\w*$")               # «كل غرفة بحمامها ومجلس»: the majlis is the house's (SPEC["in_a_room"])
 _FOR_ALL = re.compile(r"(?<!\w)(?:مشترك\w*|للكل|للجميع|عام|عامه|رئيسيه?|واحده?\s+(?:للكل|للجميع|مشترك\w*))(?!\w)")
 
 
@@ -2145,7 +2148,7 @@ def _of_each_one(text, fact):
     """«لكل قسم», of a thing whose line says no «كل» of its own: «كل فصل بحمامه» is never told as one bathroom, nor «كل قسم
     فيه حمامين» as two in all, nor «كل دور مكتبين وكل مكتب له حمامه» as one in each storey."""
     counted = "value" in fact
-    if refused(fact) or fact["kind"] not in ("rooms", "element", "flats", "parking") or fact.get("scope") in ("flat", "room") \
+    if refused(fact) or fact.get("of_all") or fact["kind"] not in ("rooms", "element", "flats", "parking") or fact.get("scope") in ("flat", "room") \
             or counted and fact.get("scope") not in (None, "building"):
         return None
     him = said(fact["quote"])
@@ -2160,7 +2163,9 @@ def _of_each_one(text, fact):
                 continue                                   # «كل غرفة بحمامها والسواق غرفته»: of somebody else
             at = a + 1 if him.low.startswith("و", a) else a
             near = None if at > a else _EACH_JUST_BEFORE.search(him.low, max(0, a - 40), a)
-            found = near if near and not _ALL_OF.search(near.group(1)) else _EACH_HAS.search(him.low, max(0, a - 120), at)
+            found = near if near and not _ALL_OF.search(near.group(1)) else _EACH_HAS.search(him.low, max(0, a - 120), at) or _FOR_EACH.search(him.low, max(0, a - 120), at)
+            if found and found is not near and (_ALL_OF_IT.search(found.group(1)) or _A_ROOM.search(found.group(1)) and fact.get("role") not in SPEC["in_a_room"]):
+                found = None
             if found and re.search(r"\w$", him.low[:at]) and not re.search(r"(?<!\w)[وب]{1,2}$", him.low[:at]) or found and _FOR_ALL.search(him.low[a:b] + _NEXT.split(him.low[b:b + 40])[0]):
                 found = None                               # in the middle of a word, or one thing for all of them
     if not found or _A_STOREY.search(found.group(1)):
@@ -2587,7 +2592,7 @@ class _His:
         else:                                              # where it belongs
             self.facts[i] = {k: v for k, v in fact.items() if k != "scope" and (k != "scope_quote" or code != "building")}
             if code == "building":
-                self.more[i] = "، " + SPEC["answers"]["building"]
+                self.facts[i]["of_all"], self.more[i] = True, "، " + SPEC["answers"]["building"]
             else:
                 self.facts[i]["scope"] = code
             self.his[i] = "placed" if others else "meant"
