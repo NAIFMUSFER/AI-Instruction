@@ -1393,6 +1393,11 @@ class AtLeast(Differences):
             with self.subTest(told=told):
                 lines, notes = self.edit(rid, text, *told)
                 self.assertEqual(len(notes), 1, (lines, notes))
+        # Two of a thing is a number too: «ومخزنين» has no line, and the reply named the bathrooms alone.
+        for text, told in (("أبي حمامين ومخزنين", none(2, "حمامين")), ("أبي 3 حمامات ومخزنين", none(3, "3 حمامات"))):
+            with self.subTest(text):
+                lines, notes = self.edit(rid, text, told)
+                self.assertEqual((len(lines), len(notes)), (2, 1), (lines, notes))
 
     def test_no_stalls_in_a_place_and_a_newer_word(self):
         down, ground = {"scope": {"quote": "في القبو", "is": "basement"}}, storey(0, "في الدور الأرضي")
@@ -1401,6 +1406,7 @@ class AtLeast(Differences):
         for words, where, refused, after in (
                 ("8 مواقف في الدور الأرضي", ground, "بدون مواقف", [total]),      # he named no place: the six may stand there
                 ("8 مواقف في الدور الأرضي", ground, "بدون مواقف في الدور الأرضي", ["بلا مواقف سيارات في الدور الأرضي", total]),
+                ("8 مواقف في الدور الأرضي", ground, "بدون مواقف بالأرضي", ["بلا مواقف سيارات في الدور الأرضي", total]),
                 ("8 مواقف في القبو", down, "بدون مواقف", ["بلا مواقف سيارات في القبو", total])):
             with self.subTest(words, refused=refused):
                 rid = self.listed(words, stall(words, **where), building=self.parked(8, self.FLATS))
@@ -1423,6 +1429,17 @@ class AtLeast(Differences):
         self.assertEqual(self.edit(rid, text, (1, 0, text)), (["بلا مواقف سيارات في القبو"], []))
         lines, notes = self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"))      # every stall, and the plan still has twelve
         self.assertEqual((lines, len(notes)), (["12 موقف سيارة في القبو"], 1))
+
+        def below(plan):
+            self.parked(8)(plan)
+            for i, path in enumerate(p for p in plan["site"]["paths"] if p.get("kind") == "parking"):
+                path["name"] = "موقف القبو %d" % i
+        plan = copy.deepcopy(self.FLATS)
+        below(plan)
+        rid = self.listed("8 مواقف في الدور الأرضي", {"quote": "8 مواقف في الدور الأرضي", "kind": "parking", "value": 8, **storey(0, "في الدور الأرضي")}, building=plan)
+        for text in ("بدون مواقف في الدور الأرضي", "بدون مواقف بالأرضي", "لا مواقف للأرضي"):
+            with self.subTest(text):
+                self.assertEqual(self.edit(rid, text, (1, 0, text)), (["بلا مواقف سيارات في الدور الأرضي"], []))
 
     def test_stalls_that_change_places_turn_their_lines(self):
         """«انقل موقفين من الأرضي إلى القبو»: as many stalls in all, and fewer of one place and more of the other."""

@@ -7806,8 +7806,8 @@ def _names_place(row, text):
     from acs_storey_names import BASEMENT_ASKED, _plain
     if (row.get("about") or {}).get("scope") == "basement":
         return bool(BASEMENT_ASKED.search(_plain(text)))
-    place = _flat(row.get("label")).rpartition(" في ")[2].split()
-    return bool(place) and bool(re.search(r"(?<!\w)" + re.escape(place[-1]) + r"(?!\w)", _flat(text)))
+    place = _flat(str(row.get("label") or "").split(" (")[0]).rpartition(" في ")[2].split()      # «… في الدور الأرضي («للسكان»)»
+    return bool(place) and bool(re.search(r"(?<!\w)[وف]?" + re.sub(r"^ال", "(?:[بك]?ال|لل)", re.escape(place[-1])) + r"(?!\w)", _flat(text)))      # «بالأرضي» too
 
 
 def _none_there(row, places):
@@ -8411,8 +8411,10 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     # A number of none of his lines may have one of its own now: «أبي 4 حمامات و3 أرصفة»; «4 مخازن و4 مواقف» are two numbers, and one line.
     new = [(r["metric"] == "stated_parking_count", r.get("expected")) for r in rows[had:] if r.get("metric") in _CHAT_COUNTS]
     given = [one for one in told or () if one.get("to") not in ("same", "part")]
+    words, stands = _numbers_at(_flat(said))               # «ومخزنين», «وشجرتين» are numbers too
+    twos = [m for m in re.finditer(r"(?<!\w)\w{3,}(?:ين|ان)(?!\w)", words) if not any(a <= m.start() < b or m.start() <= a < m.end() for a, b, _ in stands)]
     takes_all = (bool(new) and not Counter(one.get("to") for one in given if not one.get("line")) - Counter(n for _, n in new)
-                 and len(_numbers_at(_flat(said))[1]) <= len(new) + sum(bool(one.get("line")) for one in given))
+                 and len(stands) + len(twos) <= len(new) + sum(bool(one.get("line")) for one in given))
     notes = [one for one in notes if one[0] != _EDIT_NUMBER_OF_NONE or not (takes_all if one[2] is None else any(stalls for stalls, _ in new))]
     # A line of his list that was only told gives way to his newer word of the same thing.
     newer, every = [r for r in rows if isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE and r.get("told") is not True], list(rows)
