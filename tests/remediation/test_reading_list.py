@@ -1199,9 +1199,53 @@ class AtLeast(Differences):
                 self.assertEqual((self.edit(rid, text, told, change=self.beds(drawn)), held(), review()), ((["غرفة نوم رئيسية في كل شقة", line], []), least, []))
         self.assertEqual(self.edit(rid, "خل غرف النوم 4", (2, 4, "غرف النوم 4")), (["غرفة نوم رئيسية في كل شقة", "4 غرف نوم في كل شقة"], []))
         self.assertIn("4 مع الرئيسية", review()[0])
+        # «مع الماستر»: five in all, and the plan has five.
+        self.assertEqual((self.edit(rid, "خلها 5 غرف نوم مع الماستر", (2, 5, "5 غرف نوم مع الماستر"), change=self.beds(5)), held(), review()), ((["غرفة نوم رئيسية في كل شقة", "4 غرف نوم في كل شقة"], []), [1, 5], []))
         # One more of the master ones, and his three stay three.
         self.assertEqual(self.edit(rid, "خل كل شقة غرفتين رئيسية", (1, 2, "غرفتين رئيسية"), change=self.beds(5))[0], ["غرفتا نوم رئيسيتان في كل شقة", "3 غرف نوم في كل شقة"])
         self.assertEqual(held(), [2, 5])
+
+    def test_a_line_of_a_part_outlives_the_new_number(self):
+        """«4 حمامات، منها حمام للضيوف» then «أضف حمام»: five, and one of them is still the guests'."""
+        room = lambda role, n, quote, **more: {"quote": quote, "kind": "rooms", "role": role, "value": n, **more}
+        cases = (("4 حمامات، منها حمام للضيوف", (room("bathroom", 4, "4 حمامات"), room("bathroom", 1, "حمام للضيوف", only="للضيوف")), "خل الحمامات 5", "5 حمامات", "حمام للضيوف"),
+                 ("5 غرف نوم، منها غرفتين للبنات", (room("bedroom", 5, "5 غرف نوم"), room("bedroom", 2, "غرفتين للبنات", only="للبنات")), "خل غرف النوم 6", "6 غرف نوم", "غرفتين للبنات"),
+                 ("3 مجالس، مجلس للنساء في الدور الأول", (room("majlis", 3, "3 مجالس"), room("majlis", 1, "مجلس للنساء", only="للنساء", **storey(1, "في الدور الأول"))), "خل المجالس 2", "2 مجالس", "مجلس للنساء"),
+                 ("غرفة رئيسية في الدور الأرضي و4 غرف نوم", (room("master_bedroom", 1, "غرفة رئيسية", **storey(0, "في الدور الأرضي")), room("bedroom", 4, "4 غرف نوم")), "خل غرف النوم 5", "5 غرف نوم", "غرفة رئيسية"))
+        for words, facts, text, whole, part in cases:
+            with self.subTest(text, words=words):
+                rid = self.listed(words, *facts)
+                line = next(n for n, fact in enumerate(facts, 1) if fact["quote"] not in part)
+                self.edit(rid, text, (line, int(whole[0]), text))
+                rows = json.loads(self.after.requirements_json)
+                self.assertEqual([r["evidence"] for r in rows if r.get("told") is True and not (r.get("about") or {}).get("open")], [part], [r.get("evidence") for r in rows])
+                self.assertEqual([r["expected"] for r in rows if r["metric"] == "stated_room_count"], [int(whole[0])])
+        # None of the whole thing takes its parts along; none of a part leaves the others.
+        rid = self.listed("3 مجالس، منها مجلس للنساء", room("majlis", 3, "3 مجالس"), room("majlis", 1, "مجلس للنساء", only="للنساء"))
+
+        def gone(model):
+            for one in (r for f in model["floors"].values() for r in f["rooms"] if BC.in_family(r, "majlis")):
+                one.update(role="store", name="مخزن")
+        for told in (((1, 0, "ما أبي مجالس"),), ((1, 0, "ما أبي مجالس"), (2, 0, "ما أبي مجالس"))):
+            with self.subTest(told=len(told)):
+                self.edit(rid, "ما أبي مجالس", *told, change=gone)
+                self.assertEqual([(r["metric"], r["expected"]) for r in json.loads(self.after.requirements_json) if "مجلس" in str(r.get("label")) or "مجالس" in str(r.get("label"))], [("stated_room_count", 0)])
+
+    def test_each_number_has_a_thing_of_its_own(self):
+        """One sentence, two things and one number: both lines follow, whether the reply cut his words or not."""
+        rid = self.listed(self.TWO, self.BEDS, self.BATHS)
+        was = self.lines(self.ws().get(rid))
+        for text, beds, baths in (("كل شقة غرفتين وحمامين", "غرفتا نوم في كل شقة", "حمامان في كل شقة"), ("خلها 3 غرف و3 حمامات", "3 غرف نوم في كل شقة", "3 حمامات في كل شقة")):
+            n = 3 if "3" in text else 2
+            with self.subTest(text):
+                self.assertEqual(self.edit(rid, text, (1, n, text), (2, n, text)), ([beds, baths], []))
+        # The rooms' number is no bathrooms', and a place in a row is no number of them.
+        for text, line, n in (("الغرف 5 والحمامات 3", 2, 5), ("خل الغرف 7", 2, 7), ("كبّر غرفة النوم الثالثة", 1, 3)):
+            with self.subTest(text):
+                lines, notes = self.edit(rid, text, (line, n, text))
+                self.assertEqual((lines[line - 1], len(notes)), (was[line - 1], 1))
+                self.assertIn("لم يتضح العدد", notes[0])
+        self.assertEqual(self.edit(rid, "أضف حمام ثالث", (2, 3, "حمام ثالث"))[0], [was[0], "3 حمامات في كل شقة"])
 
     def test_what_the_reply_could_not_do_is_told(self):
         """«خلاص 3 تكفي وكبّر المجلس», and the reply left the plan: the reason is his, not a version of the one half."""

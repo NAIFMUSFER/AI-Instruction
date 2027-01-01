@@ -7723,6 +7723,14 @@ def _of_masters(row):
     return about.get("master", row.get("master"))
 
 
+def _gives_way(about, newer):
+    """Whether his older line of a part («حمام للضيوف»، «غرفة رئيسية») is one his newer word speaks of: the same part, or
+    none left of the whole thing («بدون مكاتب» takes «مكتبان للموظفين» along)."""
+    part = (newer.get("about") or newer).get("part") is True
+    return (about.get("master") is True) == (_of_masters(newer) is True) \
+        and (part == (about.get("part") is True) or not part and (newer.get("metric") == ABSENT_METRIC or newer.get("expected") == 0))
+
+
 def _same_place(want):
     return want.get("scope"), want.get("level")
 
@@ -7882,7 +7890,16 @@ def _said_of_another(low, n, kind, name, others):
     («للشقة»، «كل الشقق فيها ٤ غرف»): they are spoken of only where the number is theirs."""
     low, stands = _numbers_at(low)
     stands, others, rooms = [(a, b) for a, b, values in stands if n in values], [(key, other) for key, other in others if key != kind], _rooms_kind(kind)
-    after = lambda what: any(found and not found.group().startswith(("لل", "و")) for a, b in stands for found in (what.match(low, a) or what.match(low, b),))
+    if len(stands) > 1:                                    # «غرفتين وحمامين»، «3 غرف و3 حمامات»: each has a thing of its own
+        return all(_owned(low, [one], kind, name, others, rooms) for one in stands)
+    return _owned(low, stands, kind, name, others, rooms)
+
+
+def _owned(low, stands, kind, name, others, rooms):
+    """``_said_of_another`` for the numbers that stand at ``stands``."""
+    def after(what):
+        return any(found and not found.group().startswith(barred) for a, b in stands
+                   for found, barred in ((what.match(low, a + (low[a] == "و")), "لل"), (what.match(low, b), ("لل", "و"))))
     before = lambda what: any(len(low[:a].rstrip()) == found.end() for a, _ in stands for found in what.finditer(low))
     if after(name):
         return False
@@ -7892,9 +7909,11 @@ def _said_of_another(low, n, kind, name, others):
         return not rooms
     if before(name) or rooms and before(_A_ROOM):
         return False
+    if before(_A_ROOM) and any(_rooms_kind(key) for key, _ in others):   # «الغرف 5 والحمامات 2»: the 5 is no bathrooms'
+        return True
     if any(before(other) and not _together(low, a, name if name.search(low) else _A_ROOM, other) for a, _ in stands for _, other in others):
         return True
-    return not (name.search(low) or rooms and _A_ROOM.search(low)) and any(key != "unit" and other.search(low) for key, other in others)
+    return not (name.search(low) or rooms and _A_ROOM.search(low)) and any(key != "unit" and (other.search(low) or _rooms_kind(key) and _A_ROOM.search(low)) for key, other in others)
 
 
 def _ordered(low):
@@ -8032,11 +8051,16 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
                 notes.append((_EDIT_NUMBER_NOT_DONE, mine, row))
                 continue
         else:
-            if n and _a_step(given, number, name, said, n, old, was if steps else [], have if steps else []):
+            quotes = " ".join(_flat(one.get("quote")) for one in given if one["line"] == number)
+            if his and beside and n > beside[1] and have and set(have) == {n - beside[1]} and re.search(_MASTER, quotes) and not _NOT_MASTER.search(quotes):
+                n -= beside[1]                             # «5 غرف نوم مع الماستر»، and the plan has five in all
+            if n and n not in _numbers_in(_flat(said)) and n in _ordered(_flat(said)) and n != old + 1:
+                n = -1                                     # «كبّر الحمام الثاني»: which one it is, not how many
+            if n > 0 and _a_step(given, number, name, said, n, old, was if steps else [], have if steps else []):
                 n = -1
             done = some or not n and not alone or bool(have) and (set(have) == {n} or bound and (n >= old and min(have) >= n or bool(steps) and set(steps) == {n - old}))
             if not his and done and (some or not alone):   # a part the plan does not mark: fewer of the kind, or his word of none
-                done = min(steps, default=0) < 0 or bool(_NONE_LEFT.search(_flat(said)))
+                done = min(steps, default=0) <= (n - old if not n else -1) or bool(_NONE_LEFT.search(_flat(said)))
         if n < 0:
             notes.append((_EDIT_NUMBER_UNCLEAR, mine, row))
             continue
@@ -8252,7 +8276,7 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     rows[:] = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("about"), dict) and any(
         (thing_of(r) == thing_of(a) is not None if r["about"]["metric"] not in _FOLLOWED else _subject(r["about"]) == _subject(a))
         and r["about"]["metric"] != ABSENT_METRIC and a.get("level") in (None, r["about"].get("level"))
-        and not (r["about"].get("scope") and "scope" not in a) for a in newer))]
+        and not (r["about"].get("scope") and "scope" not in a) and _gives_way(r["about"], a) for a in newer))]
     still = {id(r) for r in rows}                          # a line that an older reader took out needs no note
     notes = [(note, mine) for note, mine, row in notes if row is None or id(row) in still]
     notes = [note % (_cut_words(_OWN_LINE.sub("", said)), "»، «".join(dict.fromkeys(mine for which, mine in notes if which == note)))
