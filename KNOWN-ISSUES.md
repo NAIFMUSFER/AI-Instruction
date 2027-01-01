@@ -3142,7 +3142,8 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
   94.8 % right where 95 % is asked, wrong 0.6 % and 0.3 %, none in land, storeys or refusals.
 - A written edit turns the number of a line (rooms, flats, stalls) as the AI that makes the edit reads his sentence: its
   request shows it his lines and its reply says what he settled on. The number and the words it quotes must stand in his
-  sentence; otherwise the line stays and a note says so. How often that answer is right is not measured on real edits yet.
+  sentence, and a thing he wants none of must be gone from the plan; otherwise the line stays and a note says so. How
+  often that answer is right is not measured on real edits yet.
 - «بيت دور واحد، فوق غرفة غسيل» asks a question without the answer he would give, a room on the roof.
 - The same number said twice («4 مكاتب … مكاتب») is held as «4 at the least».
 
