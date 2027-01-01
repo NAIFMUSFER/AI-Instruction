@@ -3124,7 +3124,8 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
 - The paid measurement on 114 descriptions nobody tuned on has to pass: at most 1 % wrong and none in
   land, storeys or refusals, at most 2 % left out, at least 95 % right, nine of ten under 25 seconds. The
   owner starts it from his page (`acs_reading_exam.py`); its migration
-  `20261229150000_acs_reading_exam.sql` is applied by hand.
+  `20261229150000_acs_reading_exam.sql` is applied by hand, and so is
+  `20270101090000_acs_reading_exam_ceiling.sql`, which lets one more measurement run (11.5 US dollars in all).
 - `public/privacy.html` has to name the reading beside the service that does it.
   `test_privacy_statements.py` holds the switch to that.
 

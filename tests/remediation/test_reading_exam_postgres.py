@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The exam of the reading on real PostgreSQL (20261229150000_acs_reading_exam.sql).
+"""The exam of the reading on real PostgreSQL (20261229150000_acs_reading_exam.sql and the later
+20270101090000_acs_reading_exam_ceiling.sql).
 
 On every migration applied to an isolated, socket-less cluster (the harness of
 test_plan_rpc_membership_postgres, synthetic users): only a listed account with
@@ -59,7 +60,7 @@ def checks():
     sql += M.as_user(M.OWNER, refused("public.acs_reading_exam('another-key-0123456789abcdef-0123456789')", "his browser has no key", "ACS_SPEND_REFUSED"))
     sql += M.as_user(M.OWNER, refused(write(1, sent(), key="another-key-0123456789abcdef-0123456789"), "and writes nothing", "ACS_SPEND_REFUSED"))
     # one text after the other
-    sql += state("six texts wait, nothing is spent", texts=6, read=0, waiting=6, spent_cents=0, ceiling_cents=900)
+    sql += state("six texts wait, nothing is spent", texts=6, read=0, waiting=6, spent_cents=0, ceiling_cents=1150)
     sql += following(1, "the first is next") + ok(1, sent(), "its request may leave")
     sql += state("on its way it counts at the most it can cost", waiting=5, read=0, spent_cents=8)
     sql += no(1, sent(), "taken", "it may not leave twice") + ok(1, done(cents=3.5), "its answer is kept")
@@ -76,10 +77,10 @@ def checks():
     sql += ok(3, done(worst=0, error={"code": "FACTS_TOO_LONG", "sent": False}), "a text no request can hold is a failure")
     sql += state("it costs nothing and does not wait", waiting=3, read=1, spent_cents=11.5)
     # the ceiling, over every exam of the table
-    sql += "insert into acs_private.acs_reading_exam(exam, place, words, record) values ('before', 1, 'x', %s::jsonb);" % q(json.dumps(done(cents=880.5)))
-    sql += state("an earlier exam counts too", spent_cents=892) + no(4, sent(8.1), "ceiling", "a request that could pass the ceiling does not leave")
+    sql += "insert into acs_private.acs_reading_exam(exam, place, words, record) values ('before', 1, 'x', %s::jsonb);" % q(json.dumps(done(cents=1130.5)))
+    sql += state("an earlier exam counts too", spent_cents=1142) + no(4, sent(8.1), "ceiling", "a request that could pass the ceiling does not leave")
     sql += following(4, "and nothing is written of it") + ok(4, sent(8.0), "one that reaches it exactly may")
-    sql += no(5, sent(0.1), "ceiling", "after it nothing leaves") + state("the ceiling is reached", spent_cents=900)
+    sql += no(5, sent(0.1), "ceiling", "after it nothing leaves") + state("the ceiling is reached", spent_cents=1150)
     for record, label in (({"state": "sent"}, "a request without its price"), ({"state": "sent", "worst_cents": -1}, "a price under nothing"),
                           ({"state": "other", "worst_cents": 1}, "another state"), ({"worst_cents": 1}, "no state")):
         sql += M.as_user(M.OWNER, refused(write(5, record), label + " is refused", "ACS_SPEND_INVALID"))
