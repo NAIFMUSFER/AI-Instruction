@@ -596,7 +596,7 @@ class Later(Saved):
         ws = self.ws()
         model = copy.deepcopy(ws.get(rid).model)
         next(iter(model["floors"].values()))["rooms"][0]["name"] += " الجديد"
-        after = admit_bound_chat_edit_candidate(ws, [{"text": "اجعل عدد غرف النوم 4"}], expected_head=rid, candidate=model)
+        after = admit_bound_chat_edit_candidate(ws, [{"text": "اجعل عدد غرف النوم 4"}], expected_head=rid, candidate=says(model, (1, 4, "غرف النوم 4")))
         rows = json.loads(after.requirements_json)
         beds = [r for r in rows if r.get("family") == "bedroom"]
         self.assertEqual([(r["expected"], r["source_id"]) for r in beds], [(4, "chat:edit")])
