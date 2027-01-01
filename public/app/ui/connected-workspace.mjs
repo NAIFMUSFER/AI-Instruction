@@ -522,9 +522,9 @@ function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design,kind=J
   clearInterval(progressTimer);pendingJob=id;failedJob=null;if($('cwResumeJob'))$('cwResumeJob').hidden=true;if($('cwToDesigner'))$('cwToDesigner').hidden=true;
   renderLastFailure(null);   // a new attempt is the newest news; its own outcome follows
   const valid=typeof saved?.startedAt==='number'&&Number.isFinite(saved.startedAt)&&saved.startedAt>0&&saved.startedAt<=Date.now();
-  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design,kind};
+  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design,kind,unseen:saved===null||saved.seen===false};
   const words=saved?runWords?.begin(kind,saved.words):resumed?runWords?.resume(kind):runWords?.start(kind);   // what step 1 held at the start
-  try{localStorage.setItem(jobKey(),JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design,kind,words}));}catch(e){}
+  try{localStorage.setItem(jobKey(),JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design,kind,words,seen:!progressState.unseen}));}catch(e){}
   $('cwJobProgress').hidden=false;$('cwJobProgress').dataset.startedAt=String(progressState.startedAt);
   if($('cwJobStep')){$('cwJobStep').textContent='';$('cwJobStep').hidden=true;}
   revealProgress();
@@ -1701,7 +1701,7 @@ async function generation(option) {
     }
     if(!found)await handleJob(result.job);
   }
-  catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);}
+  catch(e){progressPhase('UNKNOWN');status('لم يصل تأكيد الطلب. استخدم متابعة المهمة للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);if(pendingJob&&transientPoll(e))schedulePoll(1500);}
   finally{setBusy(false);}
   }while(found);
 }
@@ -2269,6 +2269,7 @@ function openReport(source,opener,version=null){
 }
 async function handleJob(job) {
   if(!job||job.id!==pendingJob)throw new Error('لم تصل حالة المهمة المطلوبة.');
+  if(progressState?.unseen){progressState.unseen=false;try{const kept=JSON.parse(localStorage.getItem(jobKey()));if(kept?.jobId===job.id)localStorage.setItem(jobKey(),JSON.stringify({...kept,seen:true}));}catch(e){}}
   if(job.state==='SUCCEEDED'){
     tabNotice('✓ اكتملت المهمة');
     let used=Number.isInteger(job.provider_calls)&&job.provider_calls>0?(progressState?.read?' القراءات المستخدمة: ':' طلبات الذكاء الاصطناعي المستخدمة: ')+job.provider_calls+'.':'';
@@ -2474,7 +2475,20 @@ async function listGenerated(){
   for(const v of open){const b=el('button','استخدام النتيجة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
   memberStudio.sync();                 // the studio's panel says one waits
 }
-async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
+async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND'){if(progressState?.unseen)return notArrived();$('cwDismissJob').hidden=false;}throw e;}}
+// A start whose request was cut off: the server never had it. It is asked about for a while, since the request may
+// still be on its way; then he is told that nothing began, and the start is his again.
+async function notArrived(){
+  progressState.missing??=Date.now();
+  const again=()=>{status('نتأكد هل وصل طلبك إلى الخادم. لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.');schedulePoll(5000);};
+  if(Date.now()-progressState.missing<20000)return again();
+  const id=pendingJob;dropSharedState();
+  try{await refresh(null,true);}catch(e){if(pendingJob===id)again();return;}
+  if(pendingJob!==id)return;
+  stopProgress();clearTimeout(pollTimer);forgetOwnJob(id);pendingJob=null;$('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
+  if(followRunning()){schedulePoll(0);return;}
+  offerFailureActions();setBusy(busy);status('لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك، وما كتبته كما هو. أرسل طلبك مرة أخرى.',true);
+}
 // Live 2026-11-29: the owner left Safari for a moment, online, and came back to
 // «انقطع الاتصال»: iOS suspends a page in the background, cuts its request and
 // fires its timeout late, and one failed check stopped the follow-up until a press.
@@ -2854,7 +2868,7 @@ function mount(){
     catch(e){
       // The service answered with a refusal: no job started, so nothing stays open.
       if(e?.status>0){stopProgress();forgetOwnJob(nextId);pendingJob=null;$('cwRecoverJob').hidden=true;failedJob=oldId;resumeButton.hidden=false;throw e;}
-      progressPhase('UNKNOWN');status('لم يصل تأكيد طلب الاستئناف. اضغط «متابعة المهمة» للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);
+      progressPhase('UNKNOWN');status('لم يصل تأكيد طلب الاستئناف. اضغط «متابعة المهمة» للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);if(pendingJob&&transientPoll(e))schedulePoll(1500);
     }
   }));
   planUpload=createPlanUpload(root,{storageKey:()=> 'acs_plan_source:'+window.ACS_AUTH.storageScope(),onError:safeError,onOk:()=>{if($('cwStatus').classList.contains('bad'))status('');},ownerText});
@@ -2976,7 +2990,7 @@ function mount(){
     beginJob(body.job_id,null,false,false,'chat_edit');sentEdits.set(body.job_id,{text,asked:chatNamed?.text===text?chatNamed.asked:text});
     $('cwRecoverJob').hidden=false;setBusy(true);status('جارٍ إرسال طلب التعديل…');
     try{let result;try{result=await api(body);}catch(err){if(refusedByServer(err)){await refusedGeneration(err,'التعديل');return;}throw err;}await handleJob(result.job);}
-    catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);}
+    catch(err){progressPhase('UNKNOWN');status('لم يصل تأكيد طلب التعديل. تابع المهمة قبل إرسال طلب آخر. '+ownerMessage(err?.code,err?.message,''),true);if(pendingJob&&transientPoll(err))schedulePoll(1500);}
   });});
   $('cwSelection').addEventListener('submit',e=>{e.preventDefault();run(async()=>{confirmDraft();const before=state,data=await api({action:'edit_geometry',expected_head:state.head,room_ref:[selected.source.template,selected.source.room_id],rect:editedRect()});await renderState(data);
     // Nothing broken is saved silently (live QA E-9): a moved window and any new blocking note are said here.

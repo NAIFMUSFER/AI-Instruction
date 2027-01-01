@@ -642,6 +642,36 @@ async function theNextPersonFindsNothingOfHis(K){
  assert.deepEqual(context.errors,[]);
 }
 
+// The connection drops as he presses the start. The request never reached the server: the page asks for a while, says that
+// nothing began, and the same press works again with all he wrote. A request that did arrive is followed as its own run.
+async function aStartCutOffByTheConnection(K){
+ let cut=null;
+ const context=await K.device({width:393,height:852,phone:true,studio:false,before:async(action,sent)=>{
+  if(cut==='before'&&['design','job'].includes(action))throw new Error('cut off');
+  if(cut==='after'&&action==='design'){cut=null;await K.workspace(page,sent);throw new Error('the answer is lost');}
+ }});
+ const page=await context.newPage();
+ await K.signIn(page);cut='before';
+ await K.design(page,BRIEF);
+ await K.says(page,'لم يصل تأكيد الطلب بعد');
+ await delay(4000);cut=null;
+ await K.says(page,'نتأكد هل وصل طلبك إلى الخادم');
+ await K.shot(page,'cut-off-asking');
+ assert.equal(await page.locator('#cwDismissJob').isHidden(),true,'nothing for him to clear by hand');
+ await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك',90000);
+ await K.shot(page,'cut-off-told');
+ assert.deepEqual(await page.evaluate(()=>({brief:document.querySelector('#cwBrief').value,start:document.querySelector('#cwDesignFull').disabled,running:document.querySelector('#cwJobProgress').hidden,
+  follow:document.querySelector('#cwRecoverJob').hidden,kept:Object.keys(localStorage).filter(k=>(localStorage.getItem(k)||'').includes('"jobId"')).length})),{brief:BRIEF,start:false,running:true,follow:true,kept:0});
+ // Opened again while the server has not been asked yet: the same answer, not an unknown job.
+ cut='before';await K.design(page);await K.says(page,'لم يصل تأكيد الطلب بعد');
+ cut=null;await page.reload();await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع',90000);
+ assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF);
+ // The server had it and its answer was lost: the run is followed, and no second one is sent.
+ cut='after';await K.design(page);await K.running(page);
+ assert.equal(context.sent.filter(b=>b.action==='design').length,4,'three presses, and the one sent in the page\'s place by this test');
+ assert.deepEqual(context.errors,[]);
+}
+
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
@@ -665,5 +695,6 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['next-person','signing out leaves nothing of his project for the next person on the tab',theNextPersonFindsNothingOfHis],
  ['notes','a note stays with the version it was written on: the version that carries it out starts without it',notesStayWithTheirVersion],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
+ ['cut-off','a start that never reached the server is said so, and the same press works again',aStartCutOffByTheConnection],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);
