@@ -364,8 +364,22 @@ def check_app_tree(app_dir, modules, load_order):
             if spec == 'three' or spec.startswith('three/'):
                 fails.append('eager account module %s imports %s: a failed load of three would stop the '
                              'signed-in workspace' % (name, spec))
+    # «فهمنا من وصفك» (tools/frontend_reading.txt): fetched with import() by the design's start only
+    # where the server reads descriptions, never statically.
+    reading_declared = A.reading_order()
+    reading_entry = 'ui/design-start.mjs'
+    reading_loaded = [os.path.normpath(os.path.join('ui', spec)).replace(os.sep, '/')
+                      for spec in re.findall(DYNAMIC_IMPORT_RE, modules.get(reading_entry, '')) if spec.startswith('.')]
+    if reading_loaded != reading_declared:
+        fails.append('the reading list manifest (tools/frontend_reading.txt) and the import() calls of '
+                     'public/app/%s disagree: %s vs %s' % (reading_entry, reading_declared, reading_loaded))
+    for name in declared:
+        for spec in re.findall(r"(?:import|from)\s*['\"]([^'\"]+)['\"]", modules.get(name, '')):
+            target = os.path.normpath(os.path.join(os.path.dirname(name), spec)).replace(os.sep, '/')
+            if target in reading_declared:
+                fails.append('eager account module %s statically imports %s' % (name, target))
     exempt = declared | (lazy_declared & lazy_loaded) | (local_declared & local_loaded) \
-        | (set(viewer_declared) & set(viewer_loaded))
+        | (set(viewer_declared) & set(viewer_loaded)) | (set(reading_declared) & set(reading_loaded))
     for orphan in sorted(expected - exempt):
         fails.append('public/app/%s exists but public/app/main.js never '
                      'imports it — a module nothing loads is dead weight that '

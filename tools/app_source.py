@@ -59,12 +59,19 @@ def viewer_order():
     return [ln.strip() for ln in txt.split("\n") if ln.strip() and not ln.strip().startswith("#")]
 
 
+def reading_order():
+    """The list «فهمنا من وصفك»: fetched with import() by ui/design-start.mjs where the server
+    reads descriptions, as tools/frontend_reading.txt declares."""
+    txt = _read(os.path.join(HERE, "frontend_reading.txt"))
+    return [ln.strip() for ln in txt.split("\n") if ln.strip() and not ln.strip().startswith("#")]
+
+
 def full_order():
     """ترتيب التقييم الكامل: المشحون بترتيب main.js، ثم مسار العارض ثلاثي الأبعاد
     (يستورد منه المسار المحلي frame-bounds)، ثم المؤجَّل بترتيبه."""
     # A module declared by two routes (the staging: the 3D viewer route and the
     # local route, launch round 3 L3-8) is evaluated once, where it first loads.
-    return list(dict.fromkeys(order() + viewer_order() + local_order() + lazy_order()))
+    return list(dict.fromkeys(order() + reading_order() + viewer_order() + local_order() + lazy_order()))
 
 
 def modules():

@@ -15,11 +15,11 @@
     "target": "The deployed index.html is an index SHELL — markup, <link rel=stylesheet>, classic boot scripts and <script type=module src=/app/main.js> — and every line of application logic lives in cacheable files under public/app/."
   },
   "connected_workspace": {
-    "additional_css_bytes": 84948,
+    "additional_css_bytes": 88843,
     "assets": [
       {
-        "bytes": 301616,
-        "gzip_bytes": 98574,
+        "bytes": 303049,
+        "gzip_bytes": 99050,
         "loaded": "initial-module",
         "path": "public/app/ui/connected-workspace.mjs"
       },
@@ -96,8 +96,8 @@
         "path": "public/app/ui/link-account.mjs"
       },
       {
-        "bytes": 14233,
-        "gzip_bytes": 5850,
+        "bytes": 15729,
+        "gzip_bytes": 6380,
         "loaded": "initial-module",
         "path": "public/app/ui/design-start.mjs"
       },
@@ -192,13 +192,13 @@
         "path": "public/app/render/realism.mjs"
       },
       {
-        "bytes": 84948,
-        "gzip_bytes": 18687,
+        "bytes": 88843,
+        "gzip_bytes": 19361,
         "loaded": "initial-css",
         "path": "public/app/styles/connected-workspace.css"
       }
     ],
-    "initial_javascript_bytes": 579101,
+    "initial_javascript_bytes": 582030,
     "lazy_javascript_bytes": 359578,
     "note": "Additional to the historical javascript/css sections; dependencies already counted in vendor are not counted again."
   },
@@ -254,10 +254,10 @@
         "path": "public/app/boot/style-bridge.js"
       }
     ],
-    "core_initial_bytes": 1873977,
+    "core_initial_bytes": 1877687,
     "core_initial_module_count": 60,
     "core_initial_note": "core = public/app/main.js plus everything it reaches through static imports; all of it is parsed and evaluated on first load. The declared boot scripts are loaded on first paint too, but they are classic <script src> elements outside the module graph, so they are counted separately.",
-    "dynamic_import_count": 107,
+    "dynamic_import_count": 108,
     "dynamic_imports": [
       {
         "first_party": false,
@@ -418,6 +418,11 @@
         "first_party": true,
         "in_module": "public/app/ui/connected-workspace.mjs",
         "specifier": "./approved-viewer.mjs"
+      },
+      {
+        "first_party": true,
+        "in_module": "public/app/ui/design-start.mjs",
+        "specifier": "./brief-list.mjs"
       },
       {
         "first_party": true,
@@ -795,9 +800,9 @@
         "specifier": "/vendor/pdfjs@4.10.38/pdf.min.mjs"
       }
     ],
-    "first_party_dynamic_import_count": 92,
-    "first_party_module_count": 147,
-    "first_party_total_bytes": 6037410,
+    "first_party_dynamic_import_count": 93,
+    "first_party_module_count": 148,
+    "first_party_total_bytes": 6080228,
     "guest_route_additional_bytes": 3208174,
     "guest_route_modules": [
       "public/app/core/stairs.mjs",
@@ -868,17 +873,17 @@
       "public/app/render/room-volume.mjs",
       "public/app/render/studio-light.mjs"
     ],
-    "initial_javascript_bytes": 1995680,
+    "initial_javascript_bytes": 1999390,
     "largest_module": {
       "bytes": 306932,
       "group": "ui",
       "gzip_bytes": 99140,
       "loaded": "local-route",
       "path": "public/app/ui/workspace-ui-wiring.js",
-      "pct_of_first_party_js": 5.08
+      "pct_of_first_party_js": 5.05
     },
-    "largest_module_pct_of_first_party_js": 5.08,
-    "lazy_bytes": 4041730,
+    "largest_module_pct_of_first_party_js": 5.05,
+    "lazy_bytes": 4080838,
     "lazy_declaration_matches_graph": true,
     "lazy_declared": [
       "public/app/generated/workspace-ui.js",
@@ -960,9 +965,10 @@
       "public/app/ui/model-tools.mjs",
       "public/app/core/approved-gltf.mjs",
       "public/app/core/stair-parts.mjs",
-      "public/app/ui/approved-viewer.mjs"
+      "public/app/ui/approved-viewer.mjs",
+      "public/app/ui/brief-list.mjs"
     ],
-    "lazy_module_count": 80,
+    "lazy_module_count": 81,
     "lazy_modules": [
       "public/app/core/apartment-door-pairs.mjs",
       "public/app/core/approved-gltf.mjs",
@@ -1023,6 +1029,7 @@
       "public/app/ui/album-views.mjs",
       "public/app/ui/approved-viewer.mjs",
       "public/app/ui/back-step.mjs",
+      "public/app/ui/brief-list.mjs",
       "public/app/ui/building-text.mjs",
       "public/app/ui/finish-palette.mjs",
       "public/app/ui/generation-jobs.js",
@@ -1045,7 +1052,7 @@
       "public/app/ui/workspace-viewport-selection-runtime.js",
       "public/app/ui/workspace-viewport-selection.js"
     ],
-    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 80 module(s) totalling 4041730 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 107 dynamic import() call(s) exist in total, 92 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
+    "lazy_note": "Guest-route, 3D-viewer-route and panel-level lazy loading of first-party code is IMPLEMENTED. 81 module(s) totalling 4080838 B are reached by no static import from main.js; declared in tools/frontend_local.txt, frontend_viewer.txt, frontend_reading.txt or frontend_lazy.txt and fetched by one dynamic import() in the local route entry (guest/test only), the account workspace when 3D is opened (ui/connected-workspace.mjs), the design's start (ui/design-start.mjs) or the panel entry; the staging both the guest and the 3D viewer routes carry, by one in each. The measured set and the declared set agree. 108 dynamic import() call(s) exist in total, 93 of them first-party; the rest target vendored library specifiers (three/addons/*, /vendor/pdfjs@*).",
     "modules": [
       {
         "bytes": 306932,
@@ -1053,7 +1060,7 @@
         "gzip_bytes": 99140,
         "loaded": "local-route",
         "path": "public/app/ui/workspace-ui-wiring.js",
-        "pct_of_first_party_js": 5.08
+        "pct_of_first_party_js": 5.05
       },
       {
         "bytes": 304733,
@@ -1061,15 +1068,15 @@
         "gzip_bytes": 101384,
         "loaded": "local-route",
         "path": "public/app/core/viewer.js",
-        "pct_of_first_party_js": 5.05
+        "pct_of_first_party_js": 5.01
       },
       {
-        "bytes": 301616,
+        "bytes": 303049,
         "group": "ui",
-        "gzip_bytes": 98574,
+        "gzip_bytes": 99050,
         "loaded": "eager",
         "path": "public/app/ui/connected-workspace.mjs",
-        "pct_of_first_party_js": 5.0
+        "pct_of_first_party_js": 4.98
       },
       {
         "bytes": 274359,
@@ -1077,7 +1084,7 @@
         "gzip_bytes": 88840,
         "loaded": "local-route",
         "path": "public/app/core/local-apartment.mjs",
-        "pct_of_first_party_js": 4.54
+        "pct_of_first_party_js": 4.51
       },
       {
         "bytes": 272937,
@@ -1085,7 +1092,7 @@
         "gzip_bytes": 86188,
         "loaded": "eager",
         "path": "public/app/core/brief-program.mjs",
-        "pct_of_first_party_js": 4.52
+        "pct_of_first_party_js": 4.49
       },
       {
         "bytes": 263579,
@@ -1093,7 +1100,7 @@
         "gzip_bytes": 89419,
         "loaded": "viewer-route",
         "path": "public/app/ui/approved-viewer.mjs",
-        "pct_of_first_party_js": 4.37
+        "pct_of_first_party_js": 4.34
       },
       {
         "bytes": 260722,
@@ -1101,7 +1108,7 @@
         "gzip_bytes": 78830,
         "loaded": "eager",
         "path": "public/app/core/said-parts.mjs",
-        "pct_of_first_party_js": 4.32
+        "pct_of_first_party_js": 4.29
       },
       {
         "bytes": 230777,
@@ -1109,7 +1116,7 @@
         "gzip_bytes": 49603,
         "loaded": "local-route",
         "path": "public/app/core/standards.js",
-        "pct_of_first_party_js": 3.82
+        "pct_of_first_party_js": 3.8
       },
       {
         "bytes": 217848,
@@ -1117,7 +1124,7 @@
         "gzip_bytes": 60861,
         "loaded": "local-route",
         "path": "public/app/core/disciplines.js",
-        "pct_of_first_party_js": 3.61
+        "pct_of_first_party_js": 3.58
       },
       {
         "bytes": 178368,
@@ -1125,7 +1132,7 @@
         "gzip_bytes": 53262,
         "loaded": "local-route",
         "path": "public/app/render/scene.js",
-        "pct_of_first_party_js": 2.95
+        "pct_of_first_party_js": 2.93
       },
       {
         "bytes": 123618,
@@ -1133,7 +1140,7 @@
         "gzip_bytes": 30649,
         "loaded": "local-route",
         "path": "public/app/generated/authoring.js",
-        "pct_of_first_party_js": 2.05
+        "pct_of_first_party_js": 2.03
       },
       {
         "bytes": 118497,
@@ -1141,7 +1148,7 @@
         "gzip_bytes": 34594,
         "loaded": "lazy",
         "path": "public/app/generated/workspace-ui.js",
-        "pct_of_first_party_js": 1.96
+        "pct_of_first_party_js": 1.95
       },
       {
         "bytes": 117165,
@@ -1149,7 +1156,7 @@
         "gzip_bytes": 41283,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging-plan.mjs",
-        "pct_of_first_party_js": 1.94
+        "pct_of_first_party_js": 1.93
       },
       {
         "bytes": 117083,
@@ -1157,7 +1164,7 @@
         "gzip_bytes": 33622,
         "loaded": "lazy",
         "path": "public/app/generated/docs.js",
-        "pct_of_first_party_js": 1.94
+        "pct_of_first_party_js": 1.93
       },
       {
         "bytes": 101403,
@@ -1165,7 +1172,7 @@
         "gzip_bytes": 29697,
         "loaded": "lazy",
         "path": "public/app/generated/render-engine.js",
-        "pct_of_first_party_js": 1.68
+        "pct_of_first_party_js": 1.67
       },
       {
         "bytes": 89960,
@@ -1173,7 +1180,7 @@
         "gzip_bytes": 31703,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/realism.mjs",
-        "pct_of_first_party_js": 1.49
+        "pct_of_first_party_js": 1.48
       },
       {
         "bytes": 89846,
@@ -1181,7 +1188,7 @@
         "gzip_bytes": 28007,
         "loaded": "local-route",
         "path": "public/app/core/written-change.mjs",
-        "pct_of_first_party_js": 1.49
+        "pct_of_first_party_js": 1.48
       },
       {
         "bytes": 83305,
@@ -1189,7 +1196,7 @@
         "gzip_bytes": 25263,
         "loaded": "boot-classic",
         "path": "public/app/boot/engine-guard.js",
-        "pct_of_first_party_js": 1.38
+        "pct_of_first_party_js": 1.37
       },
       {
         "bytes": 81774,
@@ -1197,7 +1204,7 @@
         "gzip_bytes": 27950,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/staging.mjs",
-        "pct_of_first_party_js": 1.35
+        "pct_of_first_party_js": 1.34
       },
       {
         "bytes": 81053,
@@ -1205,7 +1212,7 @@
         "gzip_bytes": 25345,
         "loaded": "local-route",
         "path": "public/app/generated/pbr.js",
-        "pct_of_first_party_js": 1.34
+        "pct_of_first_party_js": 1.33
       },
       {
         "bytes": 77394,
@@ -1213,7 +1220,7 @@
         "gzip_bytes": 21528,
         "loaded": "local-route",
         "path": "public/app/generated/runtime.js",
-        "pct_of_first_party_js": 1.28
+        "pct_of_first_party_js": 1.27
       },
       {
         "bytes": 72579,
@@ -1221,7 +1228,7 @@
         "gzip_bytes": 23065,
         "loaded": "local-route",
         "path": "public/app/ui/guest-workspace.js",
-        "pct_of_first_party_js": 1.2
+        "pct_of_first_party_js": 1.19
       },
       {
         "bytes": 70950,
@@ -1229,7 +1236,7 @@
         "gzip_bytes": 20057,
         "loaded": "lazy",
         "path": "public/app/generated/arch-detail.js",
-        "pct_of_first_party_js": 1.18
+        "pct_of_first_party_js": 1.17
       },
       {
         "bytes": 67564,
@@ -1237,7 +1244,7 @@
         "gzip_bytes": 21580,
         "loaded": "lazy",
         "path": "public/app/generated/bim.js",
-        "pct_of_first_party_js": 1.12
+        "pct_of_first_party_js": 1.11
       },
       {
         "bytes": 65024,
@@ -1245,7 +1252,7 @@
         "gzip_bytes": 22219,
         "loaded": "local-route",
         "path": "public/app/core/plan-import.mjs",
-        "pct_of_first_party_js": 1.08
+        "pct_of_first_party_js": 1.07
       },
       {
         "bytes": 62961,
@@ -1261,7 +1268,7 @@
         "gzip_bytes": 21117,
         "loaded": "local-route",
         "path": "public/app/ui/guest-floor-plan.mjs",
-        "pct_of_first_party_js": 0.99
+        "pct_of_first_party_js": 0.98
       },
       {
         "bytes": 56818,
@@ -1269,7 +1276,15 @@
         "gzip_bytes": 19377,
         "loaded": "eager",
         "path": "public/app/ui/plan-upload.mjs",
-        "pct_of_first_party_js": 0.94
+        "pct_of_first_party_js": 0.93
+      },
+      {
+        "bytes": 52638,
+        "group": "ui",
+        "gzip_bytes": 17198,
+        "loaded": "eager",
+        "path": "public/app/ui/brief-review.mjs",
+        "pct_of_first_party_js": 0.87
       },
       {
         "bytes": 51912,
@@ -1277,15 +1292,7 @@
         "gzip_bytes": 16874,
         "loaded": "local-route",
         "path": "public/app/trust/core.js",
-        "pct_of_first_party_js": 0.86
-      },
-      {
-        "bytes": 51857,
-        "group": "ui",
-        "gzip_bytes": 16820,
-        "loaded": "eager",
-        "path": "public/app/ui/brief-review.mjs",
-        "pct_of_first_party_js": 0.86
+        "pct_of_first_party_js": 0.85
       },
       {
         "bytes": 50096,
@@ -1293,7 +1300,7 @@
         "gzip_bytes": 15467,
         "loaded": "local-route",
         "path": "public/app/generated/pbr-bridge.js",
-        "pct_of_first_party_js": 0.83
+        "pct_of_first_party_js": 0.82
       },
       {
         "bytes": 50017,
@@ -1301,7 +1308,7 @@
         "gzip_bytes": 16138,
         "loaded": "eager",
         "path": "public/app/ui/photoreal.mjs",
-        "pct_of_first_party_js": 0.83
+        "pct_of_first_party_js": 0.82
       },
       {
         "bytes": 47557,
@@ -1309,7 +1316,7 @@
         "gzip_bytes": 16323,
         "loaded": "eager",
         "path": "public/app/core/plot-rules.mjs",
-        "pct_of_first_party_js": 0.79
+        "pct_of_first_party_js": 0.78
       },
       {
         "bytes": 46648,
@@ -1325,7 +1332,7 @@
         "gzip_bytes": 13674,
         "loaded": "eager",
         "path": "public/app/ui/brief-reader.mjs",
-        "pct_of_first_party_js": 0.72
+        "pct_of_first_party_js": 0.71
       },
       {
         "bytes": 42853,
@@ -1333,7 +1340,7 @@
         "gzip_bytes": 15897,
         "loaded": "local-route",
         "path": "public/app/ui/presentation-board.mjs",
-        "pct_of_first_party_js": 0.71
+        "pct_of_first_party_js": 0.7
       },
       {
         "bytes": 41854,
@@ -1349,7 +1356,7 @@
         "gzip_bytes": 14794,
         "loaded": "local-route",
         "path": "public/app/render/guest-presentation.mjs",
-        "pct_of_first_party_js": 0.67
+        "pct_of_first_party_js": 0.66
       },
       {
         "bytes": 39422,
@@ -1360,12 +1367,20 @@
         "pct_of_first_party_js": 0.65
       },
       {
+        "bytes": 39108,
+        "group": "ui",
+        "gzip_bytes": 13615,
+        "loaded": "reading-route",
+        "path": "public/app/ui/brief-list.mjs",
+        "pct_of_first_party_js": 0.64
+      },
+      {
         "bytes": 36707,
         "group": "core",
         "gzip_bytes": 13673,
         "loaded": "eager",
         "path": "public/app/core/plan-labels.mjs",
-        "pct_of_first_party_js": 0.61
+        "pct_of_first_party_js": 0.6
       },
       {
         "bytes": 36400,
@@ -1413,7 +1428,7 @@
         "gzip_bytes": 10812,
         "loaded": "eager",
         "path": "public/app/ui/member-studio.mjs",
-        "pct_of_first_party_js": 0.51
+        "pct_of_first_party_js": 0.5
       },
       {
         "bytes": 30493,
@@ -1421,7 +1436,7 @@
         "gzip_bytes": 10371,
         "loaded": "local-route",
         "path": "public/app/core/stairs.mjs",
-        "pct_of_first_party_js": 0.51
+        "pct_of_first_party_js": 0.5
       },
       {
         "bytes": 30126,
@@ -1437,7 +1452,7 @@
         "gzip_bytes": 9301,
         "loaded": "local-route",
         "path": "public/app/render/warehouse-kit.mjs",
-        "pct_of_first_party_js": 0.45
+        "pct_of_first_party_js": 0.44
       },
       {
         "bytes": 27038,
@@ -1445,7 +1460,7 @@
         "gzip_bytes": 9241,
         "loaded": "local-route",
         "path": "public/app/ui/guest-software-studio.mjs",
-        "pct_of_first_party_js": 0.45
+        "pct_of_first_party_js": 0.44
       },
       {
         "bytes": 26317,
@@ -1453,7 +1468,7 @@
         "gzip_bytes": 6523,
         "loaded": "eager",
         "path": "public/app/generated/requirement-metrics.mjs",
-        "pct_of_first_party_js": 0.44
+        "pct_of_first_party_js": 0.43
       },
       {
         "bytes": 26300,
@@ -1461,7 +1476,7 @@
         "gzip_bytes": 6075,
         "loaded": "eager",
         "path": "public/app/generated/building-words.mjs",
-        "pct_of_first_party_js": 0.44
+        "pct_of_first_party_js": 0.43
       },
       {
         "bytes": 25354,
@@ -1485,7 +1500,7 @@
         "gzip_bytes": 8408,
         "loaded": "eager",
         "path": "public/app/ui/building-type.mjs",
-        "pct_of_first_party_js": 0.39
+        "pct_of_first_party_js": 0.38
       },
       {
         "bytes": 22173,
@@ -1493,7 +1508,7 @@
         "gzip_bytes": 8469,
         "loaded": "local-route",
         "path": "public/app/render/site-band.mjs",
-        "pct_of_first_party_js": 0.37
+        "pct_of_first_party_js": 0.36
       },
       {
         "bytes": 21293,
@@ -1525,7 +1540,7 @@
         "gzip_bytes": 6025,
         "loaded": "eager",
         "path": "public/app/ui/review-words.mjs",
-        "pct_of_first_party_js": 0.31
+        "pct_of_first_party_js": 0.3
       },
       {
         "bytes": 18303,
@@ -1565,7 +1580,7 @@
         "gzip_bytes": 6838,
         "loaded": "local-and-viewer-route",
         "path": "public/app/render/street-band.mjs",
-        "pct_of_first_party_js": 0.3
+        "pct_of_first_party_js": 0.29
       },
       {
         "bytes": 17861,
@@ -1573,7 +1588,7 @@
         "gzip_bytes": 6150,
         "loaded": "local-route",
         "path": "public/app/ui/panels-entry.js",
-        "pct_of_first_party_js": 0.3
+        "pct_of_first_party_js": 0.29
       },
       {
         "bytes": 17644,
@@ -1616,6 +1631,14 @@
         "pct_of_first_party_js": 0.26
       },
       {
+        "bytes": 15729,
+        "group": "ui",
+        "gzip_bytes": 6380,
+        "loaded": "eager",
+        "path": "public/app/ui/design-start.mjs",
+        "pct_of_first_party_js": 0.26
+      },
+      {
         "bytes": 15238,
         "group": "render",
         "gzip_bytes": 5994,
@@ -1645,7 +1668,7 @@
         "gzip_bytes": 5776,
         "loaded": "local-route",
         "path": "public/app/render/roof-kit.mjs",
-        "pct_of_first_party_js": 0.25
+        "pct_of_first_party_js": 0.24
       },
       {
         "bytes": 14462,
@@ -1685,14 +1708,6 @@
         "gzip_bytes": 4916,
         "loaded": "local-route",
         "path": "public/app/ui/generation-jobs.js",
-        "pct_of_first_party_js": 0.24
-      },
-      {
-        "bytes": 14233,
-        "group": "ui",
-        "gzip_bytes": 5850,
-        "loaded": "eager",
-        "path": "public/app/ui/design-start.mjs",
         "pct_of_first_party_js": 0.24
       },
       {
@@ -1789,7 +1804,7 @@
         "gzip_bytes": 4694,
         "loaded": "local-route",
         "path": "public/app/render/studio-light.mjs",
-        "pct_of_first_party_js": 0.2
+        "pct_of_first_party_js": 0.19
       },
       {
         "bytes": 11386,
@@ -1805,7 +1820,7 @@
         "gzip_bytes": 4395,
         "loaded": "local-route",
         "path": "public/app/ui/guest-tour.mjs",
-        "pct_of_first_party_js": 0.19
+        "pct_of_first_party_js": 0.18
       },
       {
         "bytes": 11207,
@@ -1813,7 +1828,7 @@
         "gzip_bytes": 4434,
         "loaded": "eager",
         "path": "public/app/core/household.mjs",
-        "pct_of_first_party_js": 0.19
+        "pct_of_first_party_js": 0.18
       },
       {
         "bytes": 10634,
@@ -1821,7 +1836,7 @@
         "gzip_bytes": 4193,
         "loaded": "eager",
         "path": "public/app/ui/guest-brief-transfer.mjs",
-        "pct_of_first_party_js": 0.18
+        "pct_of_first_party_js": 0.17
       },
       {
         "bytes": 10217,
@@ -1837,7 +1852,7 @@
         "gzip_bytes": 4088,
         "loaded": "local-route",
         "path": "public/app/render/guest-software-view.mjs",
-        "pct_of_first_party_js": 0.17
+        "pct_of_first_party_js": 0.16
       },
       {
         "bytes": 9777,
@@ -1869,7 +1884,7 @@
         "gzip_bytes": 3982,
         "loaded": "eager",
         "path": "public/app/core/said-counts.mjs",
-        "pct_of_first_party_js": 0.16
+        "pct_of_first_party_js": 0.15
       },
       {
         "bytes": 9360,
@@ -1877,7 +1892,7 @@
         "gzip_bytes": 3820,
         "loaded": "boot-classic",
         "path": "public/app/boot/style-bridge.js",
-        "pct_of_first_party_js": 0.16
+        "pct_of_first_party_js": 0.15
       },
       {
         "bytes": 9160,
@@ -2141,7 +2156,7 @@
         "gzip_bytes": 1343,
         "loaded": "eager",
         "path": "public/app/core/approved-files.mjs",
-        "pct_of_first_party_js": 0.05
+        "pct_of_first_party_js": 0.04
       },
       {
         "bytes": 2618,
@@ -2223,6 +2238,10 @@
         "path": "public/app/ui/workspace-viewport-selection-runtime.js",
         "pct_of_first_party_js": 0.01
       }
+    ],
+    "reading_route_bytes": 39108,
+    "reading_route_modules": [
+      "public/app/ui/brief-list.mjs"
     ],
     "viewer_route_bytes": 712930,
     "viewer_route_modules": [
@@ -2348,7 +2367,7 @@
     "sha256": "dcdf8c5e0e28d0f7cfea7080ecb63b0b87efe7919c2a853b045d983edc1765a5",
     "style_element_count": 0
   },
-  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 66859 byte shell and the application JavaScript (6037410 bytes) lives in 147 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
+  "status": "F-09 IMPLEMENTED — MEASUREMENT ONLY. public/index.html is a 66859 byte shell and the application JavaScript (6080228 bytes) lives in 148 files under public/app/. This file records where the bytes are; it does NOT prove the application still runs. Runtime behaviour is the browser tests' job, not this tool's.",
   "vendor": {
     "empty": false,
     "file_count": 559,

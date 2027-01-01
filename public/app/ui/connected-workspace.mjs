@@ -12,7 +12,7 @@ import {attachPhotoreal,createRenderGallery} from './photoreal.mjs';
 import {designerFileName,exportFileName,fileWord,projectName,savedFileName} from './file-names.mjs';
 import {EXIT_WORDS,PLAN_MIN_VIEW_M,STAIR_ROW,STAIR_WALK_DRAWN,arabicDigits,clearLabelSpot,designImageName,exitLabelAt,faultTitle,findingPlace,imageRank,isEngineerFile,levelName,paintOrder,panView,planFitView,placedTitles,planRoomName,roleName,roofName,roomLabelLayout,stairLinks,stairText,requirementPlace,stairWalkReason,stairsDrawn,storeyFacts,wholePlotView,zoomView} from '../core/plan-labels.mjs';
 import {requirementLabel} from '../core/brief-program.mjs';
-import {withUnheld,designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,typedNote} from './design-start.mjs';
+import {withUnheld,boxClashes,designDoubt,designHeld,fillDoubts,landClashes,quickDoubts,sentBrief,startReading,typedNote} from './design-start.mjs';
 import {typedLines} from '../core/typed-lines.mjs';
 import {sizeLabel} from '../core/room-dimensions.mjs';
 import {siteFeatures,siteParking} from '../core/site-reading.mjs';
@@ -665,7 +665,7 @@ async function fetchApi(body, commands=false, renewed=false) {
   try{response=await window.ACS_AUTH.acsFetchJSON(path,body,session.access_token,callTimeout(body.action));}
   catch(e){
     if(starts&&!renewed&&e?.code==='SESSION_REFRESH_REQUIRED')return fetchApi(body,commands,true);
-    if(starts&&e?.code==='SPEND_DAILY_CAP_REACHED'&&await inLine(e,status))return fetchApi(body,commands);
+    if(starts&&!body.facts&&e?.code==='SPEND_DAILY_CAP_REACHED'&&await inLine(e,status))return fetchApi(body,commands);
     throw e;
   }
   if(commands){
@@ -1595,7 +1595,7 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,explain),doubts=held?.doubts||[];
   fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
   if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+explain(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
-  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;});
+  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;held?.read?.open(dialog);});
 }
 // «تعديل الطلب»: back to his description, nothing started.
 function editRequest(){step(1,{record:true});$('cwBrief')?.focus();}
@@ -1636,6 +1636,7 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
           +' بدأت من صفحة أو جهاز آخر، فلم يُرسل طلبك ولم يُحتسب عليك شيء. نتابعها هنا الآن، وتظهر نتيجتها في هذه الصفحة.');
         schedulePoll(0);return;
       }
+      if(state?.reading_facts===true&&state.running_job?.kind==='read_brief'){status('ما زلنا نقرأ وصفك من ضغطة سابقة، فلم يبدأ هذا الطلب ولم يُحتسب عليك. أعد المحاولة بعد قليل.');return;}
     }catch(err){}
   }
   if(e.code.startsWith('PLOT_'))backToPlot();
@@ -1769,29 +1770,34 @@ async function designFull(){
   // Review 2026-11-30 (#1): the plot and floors the client stated travel with the design,
   // and the review holds the design to them. The step ١ fields count only when shown.
   const shown=!root.classList.contains('cw-designer-first')||root.classList.contains('cw-quick-open');
-  const words=brief||(uploaded?PLAN_BRIEF:''),stated=briefEditor.stated(words,shown,doubts),typed=await typedBoxes(words,!shown);
+  const words=brief||(uploaded?PLAN_BRIEF:''),own=[],stated=briefEditor.stated(words,shown,own),typed=await typedBoxes(words,!shown);
   // Every box he filled goes with the brief, or is asked about, or is named as left out (field_links#1).
-  doubts.push(...typed.clashes);typed.left.unshift(...stated.left);
+  doubts.push(...own.filter(d=>!doubts.includes(d)),...typed.clashes);typed.left.unshift(...stated.left);
   const sent=sentBrief(stated,words,brief,typed.lines);
   if(briefLength(sent)>designerBriefMax())throw new Error('مع ما كتبته في الخانات يصير '+overLimitText(briefLength(sent),designerBriefMax()));
   // A drawing sent without a description: the drawing is the request, and only his boxes are told.
   const note=typedNote(typed,false,!!brief);
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
+  // Where ACS reads his words first, the same dialog says back what it understood (ui/brief-list.mjs).
+  const read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),clashes:boxClashes(own,stated.requirements,typed.clashes),note});
   const kind=typePick.line(),go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
-    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',holds,undefined,kind,true);
-  const notStarted=()=>status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
+    :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',read?{...holds,read}:holds,undefined,kind,true);
+  const notStarted=()=>read?status(read.left()):status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
   if(!await go){
+    if(read?.refused){await refusedGeneration(read.refused,'التصميم',' لم يبدأ التصميم.');return;}
     // «أعدّل وصفي»: the open question comes up beside the description, or the doubt is said there.
     // A box that says otherwise than the words is shown with them.
-    if(typed.clashes.length&&$('cwPaidConfirm').returnValue==='edit'&&root.classList.contains('cw-designer-first'))quickOpen(true);
-    if(holds?.doubts.length&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}
+    if((read?.command()?read.clashes():typed.clashes).length&&$('cwPaidConfirm').returnValue==='edit'&&root.classList.contains('cw-designer-first'))quickOpen(true);
+    if(holds?.doubts.length&&!read?.command()&&$('cwPaidConfirm').returnValue==='edit'){briefEditor.checkDesign();throw new Error(holds.doubts[0]);}
     notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
   // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
-  const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,
-    ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(holds?.said.length?{as_written:holds.said}:{}),
-    ...(stated.requirements.length?{requirements:stated.requirements}:{}),...(holds?.typed?.length?{typed_lines:holds.typed}:{})};
+  // With the reading, its lines stand for what the page's own rules read in his words: only his boxes go beside it.
+  const reading=read?.command(),said=reading?read.clashes():holds?.said||[],rows=reading?stated.requirements.filter(r=>r.source_id==='brief:form'):stated.requirements;
+  const body={action:'design',job_id:crypto.randomUUID(),brief:sent,expected_head:state?.head||null,confirmed:true,...source,...(reading?{reading}:{}),
+    ...(typePick.chosen()?{building_type:typePick.chosen()}:{}),...(said.length?{as_written:said}:{}),
+    ...(rows.length?{requirements:rows}:{}),...(holds?.typed?.length?{typed_lines:holds.typed}:{})};
   let found=null;
   do{
   if(found){
@@ -1804,7 +1810,8 @@ async function designFull(){
     let result;
     try{result=await api(body);}catch(e){
       if(!refusedByServer(e))throw e;
-      await refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));
+      await refusedGeneration(e,'التصميم',read?' لم يبدأ التصميم ولم يُحتسب عليك.':' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief));
+      if(read?.stale(e)){status(e.message);return designFull();}   // read again, and shown again
       if(asksFirst(e,body.as_written||[]))found=e.message;
       else return;
     }
@@ -2492,6 +2499,7 @@ function pollNow(){if(pendingJob&&progressState&&!busy){pollFailures=0;scheduleP
 function followRunning(){
   const running=state?.running_job;
   if(pendingJob||typeof running?.id!=='string'||!running.id)return false;
+  if(running.kind==='read_brief'&&state.reading_facts===true)return false;   // «فهمنا من وصفك» follows its own reading
   const at=Date.parse(running.created_at),known=Number.isFinite(at)&&at<=Date.now();
   // The description it was given comes back to an empty box (launch test 2026-12-02).
   const box=$('cwBrief');

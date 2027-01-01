@@ -54,6 +54,9 @@ const JOB='3cd9ccbe-2bd5-4d8c-9749-042099a2eeb1';
   const quick=open({running:{id:JOB,design:false,created_at:'2026-11-28T19:59:16Z',kind:'generate',
     brief:brief+'\n\nنوع المشروع: سكني / عمارة / فيلا\nإجمالي الشقق: 6\nعدد الشقق في كل دور: 2'}});
   assert.equal(quick.box.value,brief,'the owner\'s words, not the lines the page added');
+  // «فهمنا من وصفك»: what he changed on the list stands after his words in the design's brief, never in his box.
+  const settled=open({running:{id:JOB,design:true,created_at:'2026-11-28T19:59:16Z',kind:'design',brief:brief+'\nتصحيح مني: دور واحد\nلا أقصد: بلا قبو'}});
+  assert.equal(settled.box.value,brief);
   console.log('PASS: the running design\'s description fills an empty box, never a written one');
 }
 {

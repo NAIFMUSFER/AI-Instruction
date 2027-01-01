@@ -148,6 +148,44 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace .cw-dialog .cw-held li { margin:2px 0; }
 /* What ACS doubts in the description comes first, before what the run does (design-start.mjs). */
 #designWorkspace .cw-dialog .cw-doubts { margin:12px 0; padding:2px 14px; border-radius:12px; background:var(--cw-accent-soft); }
+/* «فهمنا من وصفك» (ui/brief-list.mjs): what was read, a line each with his own words under it. */
+#designWorkspace .cw-reading-dialog h2:focus { outline:none; }
+#designWorkspace .cw-reading h3 { margin:16px 0 2px; font-size:15px; }
+#designWorkspace .cw-reading p { margin:8px 0; }
+#designWorkspace .cw-reading .cw-reading-note { margin:2px 0; font-size:14px; }
+#designWorkspace .cw-reading .cw-reading-more { padding:8px 12px; border-radius:10px; background:var(--cw-info-bg); color:var(--cw-info-text); }
+#designWorkspace .cw-reading-lines { margin:0; padding:0; list-style:none; }
+#designWorkspace .cw-reading-lines li { padding:6px 0; border-bottom:1px solid var(--cw-line); overflow-wrap:anywhere; }
+#designWorkspace .cw-reading-lines li:last-child { border-bottom:0; }
+#designWorkspace .cw-reading-line { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+#designWorkspace .cw-reading-line > div { min-width:0; }
+#designWorkspace .cw-reading-line small { display:block; font-size:13px; line-height:1.5; }
+#designWorkspace .cw-reading-line button { flex:none; padding-inline:14px; }
+#designWorkspace .cw-reading-line .cw-reading-done { border-color:var(--cw-accent); color:var(--cw-link); }
+#designWorkspace .cw-reading-text { font-weight:600; }
+#designWorkspace .cw-reading-mark { display:block; font-size:13px; font-weight:600; color:var(--cw-link); }
+#designWorkspace .cw-reading-dropped .cw-reading-text { font-weight:400; text-decoration:line-through; color:var(--cw-muted); }
+#designWorkspace .cw-reading .cw-reading-raised { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; margin:6px 0 4px; font-weight:600; }
+#designWorkspace .cw-reading-box { margin:8px 0 4px; padding:10px; border-radius:12px; background:var(--cw-surface-2); }
+#designWorkspace .cw-reading-number { display:flex; gap:8px; margin-bottom:8px; }
+#designWorkspace .cw-reading-number button { width:52px; padding:0; font-size:22px; }
+#designWorkspace .cw-reading-number input { width:72px; min-height:48px; padding:0; text-align:center; font-size:18px; }
+#designWorkspace .cw-reading [aria-disabled=true] { opacity:.45; }
+#designWorkspace .cw-reading .cw-reading-wrong { margin:0 0 8px; color:var(--cw-bad); }
+#designWorkspace .cw-reading-choices { display:flex; flex-wrap:wrap; gap:8px; }
+#designWorkspace .cw-reading [aria-pressed=true] { background:var(--cw-accent); border-color:var(--cw-accent); color:var(--cw-accent-ink); }
+#designWorkspace .cw-reading-ask { margin:12px 0; padding:2px 14px 12px; border-radius:12px; background:var(--cw-accent-soft); }
+#designWorkspace .cw-reading-ask h3 { margin-top:10px; }
+#designWorkspace .cw-reading-ask ul { margin:6px 0; padding:0; padding-inline-start:20px; }
+#designWorkspace .cw-reading-question + .cw-reading-question { margin-top:12px; padding-top:4px; border-top:1px solid var(--cw-info-border); }
+#designWorkspace .cw-reading-question small { display:block; margin-top:4px; }
+#designWorkspace .cw-reading-fold { width:100%; margin-top:10px; border-style:dashed; color:var(--cw-link); }
+#designWorkspace .cw-reading-bar { height:4px; margin:14px 0 8px; border-radius:4px; background:linear-gradient(90deg,var(--cw-accent-soft) 30%,var(--cw-accent) 50%,var(--cw-accent-soft) 70%) 0 0/300% 100%; animation:cw-reading 2.4s linear infinite; }
+@keyframes cw-reading { from { background-position:150% 0; } to { background-position:0 0; } }
+@media(prefers-reduced-motion:reduce) { #designWorkspace .cw-reading-bar { animation:none; } }
+/* The start and the way back stay in reach under a long list, and never over what has the focus. */
+#designWorkspace .cw-reading-dialog { scroll-padding:16px 0 104px; }
+#designWorkspace .cw-reading-dialog .cw-actions { position:sticky; bottom:-22px; z-index:1; margin:12px -22px -22px; padding:12px 22px 22px; border-top:1px solid var(--cw-line); background:var(--cw-surface); }
 #designWorkspace .cw-advanced { margin:18px 0 0; }
 #designWorkspace .cw-advanced summary { font-weight:600; }
 /* Requirements: a card per row on a phone, so selects keep readable widths. */

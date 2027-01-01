@@ -292,7 +292,7 @@ chk('lazy first-party JS is reported as the real number (%d bytes, %d modules)'
 # A module two routes declare (the staging: the local route and the 3D viewer route,
 # launch round 3 L3-8) is one module, deferred once: counted once.
 IND_DECLARED_LAZY = sorted(set(
-    ln.strip() for manifest in ('frontend_lazy.txt','frontend_local.txt','frontend_viewer.txt') for ln in io.open(
+    ln.strip() for manifest in ('frontend_lazy.txt','frontend_local.txt','frontend_viewer.txt','frontend_reading.txt') for ln in io.open(
         os.path.join(ROOT, 'tools', manifest), encoding='utf-8')
     if ln.strip() and not ln.strip().startswith('#')))
 chk('the declared lazy set and the set measured from the import graph are the '
@@ -323,7 +323,7 @@ chk('every dynamic import() found is accounted for, and the first-party ones '
     == len([d for d in J['dynamic_imports'] if d['first_party']])
     and J['first_party_dynamic_import_count'] >= len(IND_DECLARED_LAZY)
     and all(d['in_module'] in ('public/app/ui/panels-entry.js','public/app/ui/local-studio-entry.mjs',
-                               'public/app/ui/connected-workspace.mjs')
+                               'public/app/ui/connected-workspace.mjs','public/app/ui/design-start.mjs')
             for d in J['dynamic_imports'] if d['first_party']),
     str(J['first_party_dynamic_import_count']))
 

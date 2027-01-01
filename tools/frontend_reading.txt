@@ -1,0 +1,7 @@
+# «فهمنا من وصفك» before a full design (ui/brief-list.mjs): the list of what ACS read in a
+# customer's words, his corrections and his answers. Fetched with one import() by
+# ui/design-start.mjs, and only where the server says it reads descriptions (``reading_facts``
+# of the workspace state); never by a static import, so with that switch closed the signed-in
+# page is the page it was. Graph guards (tools/check_index_guard.py,
+# tests/remediation/test_module_graph.js) verify it.
+ui/brief-list.mjs

@@ -126,6 +126,23 @@ export async function designHeld(api,brief,requirements,source,doubts=null,note=
   return {...(items.length?{lead:HELD_LEAD,items,more:[HELD_REST+(plan?NOT_READ:READ_AGAIN),note].filter(Boolean).join(' ')}:{lead:'',items:[],more:[said.length?'':HELD_NONE+(plan?'.':READ_AGAIN),note].filter(Boolean).join(' ')}),notDone,said,boxes,typed,counts,doubts:shownOnce(said)};
 }
 
+// «فهمنا من وصفك» (ui/brief-list.mjs): his words read by the AI and said back before the start. Fetched only
+// where the server reads them (``reading_facts``); null, and the start is today's, where it does not, for
+// words it can not take, or when the file does not arrive. clashes: boxClashes().
+export async function startReading(state,{clashes=[],...asked}){
+  if(state?.reading_facts!==true)return null;
+  try{const list=await import('./brief-list.mjs');return list.readable(asked.text)?list.openReading({...asked,clashes}):null;}catch(e){return null;}
+}
+// His boxes that say otherwise than his words: [{said, shown, lines, held}]. own: what buildStatedProgram
+// found; what his words say against themselves is left to the reading, which asks it. lines: the sentences of
+// his boxes it is about, as they stand in the text that is read: a question that quotes one takes its place.
+// held: what the design is held to of them. more: the other boxes' (typed-lines.mjs clashes).
+export function boxClashes(own,rows,more=[]){
+  const typed=rows.filter(r=>r.source_id==='brief:form'),clash=(said,its=[])=>({said,shown:shownOnce([said])[0],lines:its.map(r=>r.evidence),held:statedText(its)});
+  const about=said=>typed.filter(r=>(r.metric==='level_count'?/عدد الأدوار/:/أبعاد الأرض/).test(said));
+  return [...own.filter(said=>typed.length&&!said.startsWith('تعارض في الوصف')).map(said=>clash(said,about(said))),...more.map(said=>clash(said))];
+}
+
 // The land's boxes of step 1 that say otherwise than his description, [{box, label, said, typed}]:
 // compared by the server alone (acs_plot_rules.field_conflicts), free and with no job. Nothing to
 // ask without a description; without the server's answer the start itself still refuses.

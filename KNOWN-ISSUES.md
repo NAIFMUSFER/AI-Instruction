@@ -530,7 +530,7 @@ rediscover it.
 
 **Proof, in three independent places.**
 
-* `tests/remediation/test_module_graph.js` — 58 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
+* `tests/remediation/test_module_graph.js` — 59 assertions, up from 38 (50 before the 3D viewer became its own lazily loaded route, review 2026-11-30 #22; 53 before the guest route's modulepreload list was held to its import chain, review 2026-11-30 #30; 54 before the 3D viewer route carried the visitor's staging too, the one part the two routes share, launch round 3 L3-8). §1 now
   requires every module to be *either* imported once by `main.js` *or* declared
   lazy, and the two sets to be disjoint. §3 adds the property that makes the
   deferral real: **no eager module may statically import a declared lazy
@@ -3154,13 +3154,14 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **66,859 B** |
-| first-party JavaScript, all modules | **6,037,410 B in 147 modules** |
-| account/sign-in entry (static modules + boot) | **1,995,680 B** |
-|   of which core modules | **1,873,977 B in 60 modules** |
+| first-party JavaScript, all modules | **6,080,228 B in 148 modules** |
+| account/sign-in entry (static modules + boot) | **1,999,390 B** |
+|   of which core modules | **1,877,687 B in 60 modules** |
 | additional when the local guest studio is entered | **3,208,174 B in 67 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **712,930 B in 19 modules** |
+| what ACS understood from a description, where the server reads it | **39,108 B in 1 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
-| share of first-party JS deferred from account entry | **66.9 %** |
+| share of first-party JS deferred from account entry | **67.1 %** |
 | largest single module | **306,932 B of a 307,200 B cap** |
 
 Local guest studio modules, in load order:
@@ -3254,6 +3255,10 @@ Local guest studio modules, in load order:
 * `public/app/core/approved-gltf.mjs`
 * `public/app/core/stair-parts.mjs`
 * `public/app/ui/approved-viewer.mjs`
+
+The list of what was understood (tools/frontend_reading.txt):
+
+* `public/app/ui/brief-list.mjs`
 
 Optional panel modules, in load order:
 

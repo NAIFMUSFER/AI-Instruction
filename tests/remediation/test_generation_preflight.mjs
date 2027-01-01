@@ -17,7 +17,7 @@ import path from 'node:path';
 import vm from 'node:vm';
 import {plotPreflight, preview, summaryText} from '../../public/app/core/plot-rules.mjs';
 import {typedLines} from '../../public/app/core/typed-lines.mjs';
-import {designDoubt, designHeld, quickDoubts, typedNote} from '../../public/app/ui/design-start.mjs';
+import {boxClashes, designDoubt, designHeld, quickDoubts, startReading, typedNote} from '../../public/app/ui/design-start.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 let passed = 0;
@@ -152,8 +152,8 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
     handleJob: async job => { t.handled.push(job); },
     // Audit UXD-02: a start refused for a running job reads the project again and
     // follows that job when the state names one (``running``), as «تحديث» does.
-    dropSharedState() {}, refresh: async () => { t.refreshed++; if (running) context.state = {head: 'R1', running_job: running}; },
-    followRunning: () => { if (!context.state?.running_job) return false; context.pendingJob = context.state.running_job.id; storage.set('job', context.pendingJob); return true; },
+    dropSharedState() {}, refresh: async () => { t.refreshed++; if (running) context.state = {head: 'R1', running_job: running, ...(running.kind === 'read_brief' ? {reading_facts: true} : {})}; },
+    followRunning: () => { if (!context.state?.running_job || context.state.reading_facts) return false; context.pendingJob = context.state.running_job.id; storage.set('job', context.pendingJob); return true; },
     schedulePoll: delay => t.polls.push(delay),
   });
   vm.runInContext(reference[0], context);
@@ -224,7 +224,7 @@ await check('a full design is asked once more too, and his yes starts it', async
     let ids = 0;
     s.$('cwBrief').value = 'فيلا دورين على أرض 20 × 30';
     Object.assign(s.context, {projectId: 'P1', revisionEpoch: 1, designBoxes: () => ({}), typedBoxes: async () => ({clashes: [], left: [], lines: [], same: []}),
-      sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt,
+      sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt, boxClashes, startReading,
       designConfirmation: () => 'تصميم كامل', BRIEF_TO_PROVIDER: '', PLAN_TO_PROVIDER: '', PLAN_BRIEF: '', revealProgress() {}, transientPoll: () => false,
       BRIEF_KEPT_HERE: 'وصفك محفوظ في هذا المتصفح فقط.', keptHere: () => '.', crypto: {randomUUID: () => 'J' + ++ids},
       state: {head: null, designer_remaining: 1}, root: {classList: {contains: () => true}, querySelector: () => null}});
@@ -336,7 +336,7 @@ await check('a refused designer start says nothing ran and nothing was counted',
   // showed an empty description. Before a design starts it is kept in this browser only.
   // #468: a design may start from an uploaded plan with no description. The line about
   // where the description is kept is said only when there is one.
-  assert.ok(source.includes("refusedGeneration(e,'التصميم',' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief))"), 'the designer start has its own outcome');
+  assert.ok(source.includes("refusedGeneration(e,'التصميم',read?' لم يبدأ التصميم ولم يُحتسب عليك.':' لم يبدأ التصميم ولم يُحتسب عليك شيء'+keptHere(brief))"), 'the designer start has its own outcome');
   assert.ok(source.includes("const keptHere=brief=>brief?'، و'+BRIEF_KEPT_HERE:'.';"), 'the description line is said only when there is a description');
   assert.ok(source.includes("const BRIEF_KEPT_HERE='وصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.';"));
   assert.ok(source.includes("status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE))"), '«ليس الآن» says where the description is kept');
@@ -346,6 +346,15 @@ await check('a refused designer start says nothing ran and nothing was counted',
   await context.refusedGeneration(failure(400, 'DESIGNER_PROVIDER_CREDIT', message), 'التصميم', ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
   assert.equal(t.statuses.at(-1)[1], message + ' لم يبدأ التصميم ولم يُحتسب عليك شيء، ووصفك محفوظ في هذا المتصفح فقط، ولا يُحفظ في حسابك قبل أن يبدأ التصميم.');
   assert.equal(t.refreshed, 0, 'a refusal for another reason reads nothing again');
+});
+
+// «فهمنا من وصفك»: he stopped waiting for the reading and pressed another start before it ended. There is
+// nothing on the page to follow, so he is told what runs and what to do.
+await check('a start refused because his description is still being read says so', async () => {
+  const {t, context} = setup({request: FITS, answer: failure(409, 'GENERATION_IN_PROGRESS', 'توجد مهمة جارية لهذا المشروع. تابعها حتى تنتهي.'), running: {id: 'R9', kind: 'read_brief', design: false}});
+  await context.generation('A');
+  assert.equal(t.requests.length, 1); assert.equal(context.pendingJob, null, 'nothing is left pending');
+  assert.equal(t.statuses.at(-1)[1], 'ما زلنا نقرأ وصفك من ضغطة سابقة، فلم يبدأ هذا الطلب ولم يُحتسب عليك. أعد المحاولة بعد قليل.');
 });
 
 await check('a start refused because the project already runs a job follows that job here (audit UXD-02)', async () => {

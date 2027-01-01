@@ -190,6 +190,13 @@ chk('3D viewer route declaration matches the workspace import() calls in order',
     viewer.length===19&&viewer.indexOf('generated/object-library.mjs')>=0&&viewer.indexOf('generated/object-library.mjs')<viewer.indexOf('core/object-kinds.mjs')&&viewer.indexOf('core/object-kinds.mjs')<viewer.indexOf('render/staging-plan.mjs')&&viewer.indexOf('ui/finish-palette.mjs')<viewer.indexOf('ui/model-tools.mjs')&&viewer.indexOf('core/approved-gltf.mjs')>=0&&viewer.indexOf('core/approved-gltf.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('ui/model-tools.mjs')>=0&&viewer.indexOf('ui/model-tools.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&viewer.indexOf('render/furniture-models.mjs')>=0&&viewer.indexOf('render/furniture-models.mjs')<viewer.indexOf('render/staging.mjs')&&viewer.indexOf('render/north-marker.mjs')>=0&&viewer.indexOf('render/north-marker.mjs')<viewer.indexOf('ui/approved-viewer.mjs')&&['render/staging.mjs','render/street-band.mjs','ui/tap-gesture.mjs','ui/walk-rules.mjs','ui/finish-palette.mjs'].every(f=>viewer.indexOf(f)>=0&&viewer.indexOf(f)<viewer.indexOf('ui/approved-viewer.mjs'))&&JSON.stringify(viewerImports)===JSON.stringify(viewer),JSON.stringify(viewerImports));
 const viewerLeaks=edges.filter(([a,b])=>VIEWER.has(b)&&(EAGER.has(a)||a===ENTRY));
 chk('no account module, main.js included, statically imports the 3D viewer route',viewerLeaks.length===0,JSON.stringify(viewerLeaks));
+// «فهمنا من وصفك» before a full design (tools/frontend_reading.txt): the design's start fetches it with
+// one import(), only where the server reads descriptions; with the switch closed no page loads it.
+const reading=APP.readingOrder(),readingImports=[...mods['ui/design-start.mjs'].matchAll(/import\('(\.\.?\/.+?)'\)/g)]
+  .map(match=>path.posix.normalize(path.posix.join('ui',match[1])));
+chk('the list of what was understood is fetched by the design\'s start alone, never statically',
+    reading.length===1&&JSON.stringify(reading)===JSON.stringify(readingImports)&&reading.every(f=>!EAGER.has(f))&&!edges.some(([,to])=>reading.includes(to)),
+    JSON.stringify([reading,readingImports,edges.filter(([,to])=>reading.includes(to))]));
 const threeImporters=Object.keys(astOf).filter(f=>astOf[f].program.body.some(st=>
   (st.type==='ImportDeclaration'||st.type==='ExportNamedDeclaration'||st.type==='ExportAllDeclaration')
   &&st.source&&/^three(\/|$)/.test(st.source.value)));
