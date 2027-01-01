@@ -1333,6 +1333,8 @@ def generation_command(command, *, kept=False):
         out["brief"] = brief = typed_beside(brief, typed)
     if not isinstance(requirements, list) or not requirements or len(requirements) > 100:
         raise PlanError("INVALID_PROGRAM", "أضف متطلبات مؤكدة للمشروع.")
+    from acs_brief_check import from_a_request
+    out["requirements"] = requirements = from_a_request(requirements)
     _building_type(out, ask=not kept)
     if not kept and "source_id" not in out and "resume_job_id" not in out:
         _quick_draws(out)  # a job already started is resumed as it was accepted

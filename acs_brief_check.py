@@ -6403,6 +6403,18 @@ def read_by_ai(rows):
     return any(isinstance(r, dict) and READ_MARK in (r.get("source_id"), r.get("read_by")) for r in rows or ())
 
 
+_SERVERS = ("read_by", "told", "unmeasured", "about", "street")     # what only acs_facts.start_rows and read_start write
+
+
+def from_a_request(rows):
+    """``rows`` as a client may send them. Only the server says that an AI read the words: a request that said it of its
+    own rows would silence every rule about them, and the plan would be approved without its differences."""
+    if not isinstance(rows, list):
+        return rows
+    return [{**{k: v for k, v in r.items() if k not in _SERVERS}, **({"source_id": SOURCE_ID} if r.get("source_id") == READ_MARK else {})}
+            if isinstance(r, dict) else r for r in rows]
+
+
 def held_to_its_words(row):
     """``row``, or for a row read from the brief whose number is not one its own
     words state, that row read again from them (None when they state several)."""

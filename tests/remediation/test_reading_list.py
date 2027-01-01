@@ -396,6 +396,39 @@ class Off(Site):
         self.assertEqual(stored[0], stored[1])
         self.assertEqual(set(stored[0]["resume_command"]) & {"reading", "typed_lines"}, set())
 
+    def test_no_request_says_that_an_ai_read_the_words(self):
+        """The mark is the server's: a hand-made request that wore it would silence every rule about his words, and the
+        plan would be approved without its differences. With the switch at 1 as well, for a start without «reading»."""
+        plain = {"id": "his-levels", "metric": "level_count", "operator": "eq", "expected": 2, "unit": "count", "scope": "building",
+                 "level": None, "source": "requested", "confirmed": True, "source_id": "owner:form", "evidence": "دورين"}
+        forged = [{"source_id": BC.READ_MARK}, {"read_by": BC.READ_MARK}, {"told": True}, {"unmeasured": "عدده"}, {"street": "N"},
+                  {"about": {"metric": "stated_room_count", "family": "bedroom"}, "told": True}]
+        start = {"action": "design", "job_id": JOB, "brief": TEXT, "expected_head": None, "confirmed": True}
+        quick = {"action": "generate", "job_id": JOB, "brief": TEXT, "expected_head": None, "confirmed": True, "option": "A",
+                 "max_provider_calls": 6, "building_type": "villa"}
+
+        def held(command, check, rows):
+            """The rows a plan of this request is held to."""
+            for _ in range(8):                       # each doubt is said once, as on the page
+                try:
+                    out = check(command)
+                    break
+                except PlanError as doubt:
+                    command = dict(command, as_written=[*command.get("as_written", ()), str(doubt)])
+            said = [(r["metric"], r.get("family") or r.get("key"), r["expected"]) for r in rows(out)]
+            self.assertFalse(BC.read_by_ai(rows(out)))
+            return said
+        for env in (OFF, ON):
+            with patch.dict(os.environ, env):
+                for command, check, rows in (
+                        (start, DW.design_command, lambda out: D.requirements_for(None, out["requirements"], out["brief"], out.get("typed_lines") or ())),
+                        (quick, S.generation_command, S.stated_rows)):
+                    honest = held(dict(command, requirements=[plain]), check, rows)
+                    self.assertGreater(len(honest), 4)
+                    for mark in forged:
+                        with self.subTest(command["action"], mark=mark):
+                            self.assertEqual(held(dict(command, requirements=[{**plain, **mark}]), check, rows), honest)
+
     def test_the_rows_of_a_start_are_read_as_they_were(self):
         rows = D.requirements_for(None, [], TEXT)
         self.assertEqual([(r["metric"], r["expected"], r["source_id"]) for r in rows], [

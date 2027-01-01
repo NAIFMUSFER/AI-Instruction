@@ -1087,7 +1087,7 @@ def stated_requirements(rows, brief, doubts=None, read=False):
     they state several numbers, and the brief is then read for it
     (acs_brief_check.held_to_its_words; D.requirements_for reads the brief).
     ``read``: an AI read the brief, so no pattern looks for a difference in it (read_start)."""
-    from acs_brief_check import held_to_its_words, plot_conflict
+    from acs_brief_check import from_a_request, held_to_its_words, plot_conflict
     from acs_plan_projection import _requirements
     from acs_plan_review import canonical
     from types import SimpleNamespace
@@ -1095,7 +1095,7 @@ def stated_requirements(rows, brief, doubts=None, read=False):
     if not isinstance(rows, list) or len(rows) > len(STATED_METRICS):
         raise bad
     seen, kept = set(), []
-    for row in rows:
+    for row in from_a_request(rows):
         if not isinstance(row, dict) or row.get("metric") not in STATED_METRICS or row["metric"] in seen \
                 or row.get("source") != "requested" or row.get("confirmed") is not True:
             raise bad
