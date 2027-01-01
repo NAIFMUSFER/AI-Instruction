@@ -3140,8 +3140,9 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
 - Two sealed measurements on new descriptions (31 December 2026) missed the mark by little: 93.4 % and
   94.8 % right where 95 % is asked, wrong 0.6 % and 0.3 %, none in land, storeys or refusals.
 - A written edit turns a line of the list only when its clause says the number, the thing and the line's
-  own place, and nothing else. «خل كل شقة 3 غرف نوم أكبر» or «حوّل المكتب إلى غرفة نوم في كل شقة» leaves the
-  line as it was, and he takes the design's value with one press.
+  own place, and nothing beside it leaves the number in doubt. «خل كل شقة 3 غرف نوم والدور الأخير 4» leaves the
+  line as it was and a note says so; «خل كل شقة 3 غرف نوم أكبر» or «حوّل المكتب إلى غرفة نوم في كل شقة» leaves it
+  without a note, and he takes the design's value with one press.
 - «بيت دور واحد، فوق غرفة غسيل» asks a question without the answer he would give, a room on the roof.
 - The same number said twice («4 مكاتب … مكاتب») is held as «4 at the least».
 
