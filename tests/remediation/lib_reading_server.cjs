@@ -75,7 +75,7 @@ function listed(book,{answers={},changes={}}={}){
  for(const l of book.lines){
   const code=answers[l.n],change=changes[l.n];
   const raised=l.against&&changes[l.against.n]?.value===l.against.value?{why:'G7',text:l.against.text,then:{},
-   choices:[{code:'n'+l.n,text:l.against.mine},{code:'n'+l.against.n,text:l.against.his}]}:null;
+   choices:[{code:'n'+l.n,text:l.against.mine,drops:l.against.his},{code:'n'+l.against.n,text:l.against.his,drops:l.against.mine}]}:null;
   const question=l.ask||raised;
   if(code!==undefined&&!question?.choices.some(c=>c.code===code))bad('answer '+code);
   const can=['drop',...(l.count?['value']:[]),...(l.not?['state']:[])];

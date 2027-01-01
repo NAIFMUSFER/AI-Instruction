@@ -549,7 +549,7 @@ export function openReading({clashes=[],note='',kind='',...asked}){
     if(!last)return '';
     if(last.question!==undefined){
       const q=view.questions.find(x=>x.n===last.question),c=q?.choices.find(x=>x.code===q.answer);
-      return c?'سجّلنا جوابك: '+c.text+'.':'أزلنا جوابك. '+noteOf(view);
+      return c?'سجّلنا جوابك: '+c.text+'.'+(isText(c.drops)?' وأزلنا من القائمة: '+c.drops+'.':''):'أزلنا جوابك. '+noteOf(view);
     }
     const l=view.groups.flatMap(g=>g.lines).find(x=>x.key===last.line);
     return !l?'':(l.dropped?'أزلناه من القائمة: ':'صار في القائمة: ')+l.text+'.'+(l.asks!==null?' '+TEXT.raised:'');

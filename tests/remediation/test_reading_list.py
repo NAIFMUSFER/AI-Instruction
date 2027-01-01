@@ -8,6 +8,7 @@ import functools
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 import unittest
@@ -706,6 +707,34 @@ class AtLeast(Differences):
         # A plan that marks no flat holds that many in the whole building at the least, or it is asked.
         self.assertEqual(self.drawn(self.STORE, *beds(3)), [("لا يوجد", "asked")])
 
+    def test_a_number_that_each_one_has_is_no_total(self):
+        baths = {"quote": "حمامين", "kind": "rooms", "role": "bathroom", "value": 2}
+        self.assertEqual(self.drawn(self.FLATS, "كل قسم فيه حمامين", baths), [], "more of them in all is what he asked for")
+        self.assertEqual(len(self.drawn(self.FLATS, "فيها حمامين", baths)), 1, "two in all is two")
+        none = copy.deepcopy(self.FLATS)
+        for floor in none["floors"].values():
+            floor["rooms"] = [r for r in floor["rooms"] if not BC.in_family(r, "bathroom")]
+        self.assertEqual(self.drawn(none, "كل قسم فيه حمامين", baths), [("لا يوجد", "asked")])
+
+    def test_the_rooms_above_are_counted_together(self):
+        """«وفوق 5 غرف نوم» in three storeys: in all of them together where he said so; where he did not answer, that many at the least."""
+        text, facts = "3 أدوار، وفوق 5 غرف نوم", ({"quote": "3 أدوار", "kind": "storeys", "total": 3},
+                                                {"quote": "5 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 5, "scope": {"quote": "وفوق", "is": "upper"}})
+        def told(answers, *beds):
+            self.setUp()
+            plan = copy.deepcopy(self.FLATS)
+            for floor, n in zip(plan["floors"].values(), beds):
+                mine = [r for r in floor["rooms"] if r.get("unit_id") and r["role"] not in ("kitchen", "corridor", "bathroom")]
+                for i, room in enumerate(mine):
+                    room.update(role="bedroom" if i < n else "store", name="غرفة نوم" if i < n else "مخزن")
+            rows = start(stored=kept(text, dict(REPLY, building_type=None, type_quote="", facts=list(facts))), answers=answers)
+            rid, _ = self.saved(rows, plan)
+            return [(re.search("وفي التصميم (.*?)\\.", i["message"]).group(1), bool(i.get("ask"))) for i in self.ws().review(rid)["issues"] if i.get("requirement_id") == "read-2"]
+        for answers, beds, said in (({"2": "above"}, (1, 3, 2), []), ({"2": "above"}, (1, 2, 2), [("4 في الأدوار فوق الأرضي", False)]), ({"2": "above"}, (1, 3, 3), [("6 في الأدوار فوق الأرضي", False)]),
+                                    ({"2": "upper"}, (1, 3, 2), [("3 في الدور الأول، 2 في الدور الثاني", False)]), ({}, (1, 3, 2), []), ({}, (0, 1, 2), [("3", True)])):
+            with self.subTest(answers=answers, bedrooms=beds):
+                self.assertEqual(told(answers, *beds), said)
+
     def ways(self, words, fact, changed, edit=None, edited=None):
         """(what stands in the way of a line he changed on the list, what does after he takes the design's value, and after
         his written edit, whose new plan is ``edited``)."""
@@ -1120,7 +1149,7 @@ class Said(unittest.TestCase):
                 ("حمام في الدور الأول", {"kind": "rooms", "role": "bathroom", **storey(1, "في الدور الأول")}, "بلا حمام في الدور الأول"),
                 ("مجلس في الدور الأرضي", {"kind": "rooms", "role": "majlis", **storey(0, "في الدور الأرضي")}, "بلا مجلس في الدور الأرضي"),
                 ("3 غرف نوم في كل شقة", {"kind": "rooms", "role": "bedroom", "value": 3, **flat}, "بلا غرفة نوم في كل شقة"),
-                ("مجلس في مبنى أ", {"kind": "rooms", "role": "majlis", "only": "مبنى أ"}, "بلا مجلس («مبنى أ»)"),
+                ("مجلس في مبنى أ", {"kind": "rooms", "role": "majlis", "only": "مبنى أ"}, "بلا مجلس في مبنى أ"),
                 ("غرفة غسيل", {"kind": "rooms", "role": "laundry"}, "بلا غرفة غسيل")):
             with self.subTest(words=words):
                 found = settle(read(words, {"quote": words, **fact}), changes={4: {"state": "ruled_out"}})
@@ -1281,8 +1310,8 @@ class Words(Differences):
         text, facts = "4 أدوار، 4 غرف نوم فوق", (ground(4), beds("فوق"))
         found, _, _ = list_of(text, *facts)
         asked, = found["questions"]
-        self.assertEqual(([c["code"] for c in asked["choices"]], found["lines"][1]["state"]), (["upper", "building"], "ask"))
-        for code, said in (("upper", "4 غرف نوم في كل دور فوق الأرضي"), ("building", "4 غرف نوم")):
+        self.assertEqual(([c["code"] for c in asked["choices"]], found["lines"][1]["state"]), (["upper", "above"], "ask"))
+        for code, said in (("upper", "4 غرف نوم في كل دور فوق الأرضي"), ("above", "4 غرف نوم فوق الأرضي بالمجموع")):
             self.assertEqual([(x["text"], x["state"]) for x in list_of(text, *facts, answers={2: code})[0]["lines"][1:]], [(said, "read")])
         # A refusal is of every storey there; of one storey nothing stands above, and he is asked which he means.
         no = {"quote": "بدون صالة", "state": "ruled_out"}
@@ -1305,6 +1334,70 @@ class Words(Differences):
                                  ("وفي كل دور حمام", bath("حمام", **floor), "حمام في كل دور"), ("كل شي على ذوقكم، وحمام للضيوف", bath("وحمام للضيوف"), "حمام")):
             with self.subTest(text):
                 self.assertEqual(list_of(text, fact)[1][1]["text"], said)
+
+    def test_all_that_each_one_has_is_of_each_one(self):
+        """«كل محل له حمام ومستودع صغير»: the store is of each shop as well, and so are a number, a flat and a stall; what is of them all is not."""
+        room = lambda quote, role, **more: dict({"quote": quote, "kind": "rooms", "role": role}, **more)
+        for text, fact, said, number in (
+                ("كل محل له حمام ومستودع صغير", room("ومستودع صغير", "store"), "مخزن («كل محل»)", None),
+                ("كل قسم فيه مجلس وصالة وغرفتين نوم ومطبخ", room("ومطبخ", "kitchen"), "مطبخ («كل قسم»)", None),
+                ("كل قسم فيه حمامين", room("حمامين", "bathroom", value=2), "حمامان («كل قسم»)", 2),
+                ("حمامين لكل قسم", room("حمامين لكل قسم", "bathroom", value=2), "حمامان («لكل قسم»)", 2),
+                ("كل واحد له شقة وموقف", {"quote": "شقة", "kind": "flats"}, "شقة («كل واحد»)", None),
+                ("كل واحد له شقة وموقف", {"quote": "وموقف", "kind": "parking"}, "موقف سيارات («كل واحد»)", None),
+                # Not of each one: a thing for all of them, one in another sentence or above, one of somebody else, a number that is the total.
+                ("كل محل له حمام ومصلى مشترك", room("ومصلى مشترك", "prayer"), "مصلى", None),
+                ("كل محل له حمام، ومواقف قدام", {"quote": "ومواقف قدام", "kind": "parking"}, "مواقف سيارات", None),
+                ("كل محل له حمام وفوقه 3 مكاتب", room("3 مكاتب", "office", value=3), "3 مكاتب", 3),
+                ("كل غرفة بحمامها والسواق غرفته عند الباب", room("والسواق غرفته", "driver_room"), "غرفة سائق", 1),
+                ("عيالي الأربعة، كل واحد له حجرة", room("عيالي الأربعة، كل واحد له حجرة", "bedroom", value=4), "4 غرف نوم", 4),
+                ("صالة كبيرة تجمع كل العائلة ومجلس رجال", room("ومجلس رجال", "majlis_men"), "مجلس رجال", 1),
+                ("5 غرف نوم لكل العيال", room("5 غرف نوم لكل العيال", "bedroom", value=5), "5 غرف نوم", 5)):
+            with self.subTest(text, thing=said):
+                line = list_of(text, fact)[1][1]
+                self.assertEqual(line["text"], said)
+                if number is not None:
+                    self.assertEqual(line["value"], number)
+
+    def test_the_storeys_above_together_or_each(self):
+        """«والادوار العلوية ست شقق»: six in all or in each? He is asked where there are several, and both answers are true to «فوق»."""
+        storeys = lambda n: {"quote": "%d أدوار" % n, "kind": "storeys", "total": n}
+        flats = lambda quote: {"quote": "6 شقق", "kind": "flats", "value": 6, "scope": {"quote": quote, "is": "upper"}}
+        for where in ("والأدوار العلوية", "والأدوار اللي فوق", "وباقي الأدوار", "واللي فوقه", "وفوق"):
+            with self.subTest(where):
+                text = "4 أدوار، الأرضي مواقف %s 6 شقق" % where
+                found, _, _ = list_of(text, storeys(4), flats(where))
+                asked, = found["questions"]
+                self.assertEqual((asked["text"], [c["code"] for c in asked["choices"]]),
+                                 ("كتبتَ «%s 6 شقق». هل هذا العدد لكل دور فوق الأرضي، أم هو المجموع فوق الأرضي؟" % where, ["upper", "above"]))
+                self.assertEqual(list_of(text, storeys(4), flats(where), answers={2: "above"})[1][2]["text"], "6 شقق فوق الأرضي بالمجموع")
+        for where in ("وكل دور فوق الأرضي", "والأدوار المتكررة"):
+            with self.subTest(where):
+                self.assertEqual(list_of("4 أدوار، %s 6 شقق" % where, storeys(4), flats(where))[1][2]["text"], "6 شقق في كل دور فوق الأرضي")
+
+    def test_a_question_between_two_lines_says_where_and_what_goes(self):
+        text = "1 أدوار، تحت مجلس، وفوق 4 غرف نوم وصالة"
+        above = {"scope": {"quote": "وفوق", "is": "upper"}}
+        storeys, beds = {"quote": "1 أدوار", "kind": "storeys", "total": 1}, {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4, **above}
+        asked, = list_of(text, storeys, beds)[0]["questions"]
+        self.assertEqual([c["text"] for c in asked["choices"]], ["1 أدوار", "وفوق 4 غرف نوم"])
+        self.assertEqual([c["drops"] for c in asked["choices"]], ["4 غرف نوم في الدور الأول", "دور واحد"])
+        asked, = list_of(text, storeys, {"quote": "وصالة", "kind": "rooms", "role": "living", **above})[0]["questions"]
+        self.assertEqual(asked["choices"][1]["text"], "وفوق … وصالة")
+
+    def test_above_after_a_number_is_a_place(self):
+        """«وصالتين وفوق خمس غرف» is not «two halls or more»."""
+        halls = {"quote": "وصالتين", "kind": "rooms", "role": "living", "value": 2}
+        self.assertEqual(list_of("تحت مجلس وصالتين وفوق خمس غرف نوم", halls)[0]["lines"][0]["state"], "read")
+        self.assertEqual(list_of("مواقف 10 وفوق", {"quote": "مواقف 10", "kind": "parking", "value": 10})[0]["lines"][0]["why"], ["G8"])
+
+    def test_a_refused_kind_is_told_in_his_words(self):
+        for text, role, only, said in (("ما نبي غرف نوم صغيرة", "bedroom", "صغيرة", "بلا غرف نوم صغيرة"), ("بدون غرفة خادمة على السطح", "maid_room", "على السطح", "بلا غرفة خادمة على السطح"),
+                                       ("بدون صالة طعام مفتوحة", "dining", "مفتوحة", "بلا صالة طعام مفتوحة"), ("بدون دورات مياه مشتركة", "bathroom", "مشتركة", "بلا دورات مياه مشتركة"),
+                                       ("بدون درج مكشوف", "stair", "مكشوف", "بلا درج مكشوف"), ("لا نريد درجًا داخليًا", "stair", "داخليًا", "بلا درج داخلي"),
+                                       ("بدون مسبح وصالة كبيرة", "living", "كبيرة", "بلا صالة كبيرة"), ("مابي أي مكاتب مقفلة", "office", "مقفلة", "بلا مكاتب مقفلة")):
+            with self.subTest(text):
+                self.assertEqual(list_of(text, {"quote": text, "kind": "element", "role": role, "state": "ruled_out", "only": only})[1][1]["text"], said)
 
     def test_a_thing_keeps_the_name_he_gave_it(self):
         for text, role, more, said in (("وبوفيه صغير", "pantry", {}, "بوفيه"), ("وغرفة مؤن", "pantry", {}, "غرفة مؤن"), ("ومطبخ تحضيري", "pantry", {}, "مطبخ تحضيري"),

@@ -186,7 +186,7 @@ async function keyboard(K){
  // A change that raises a question says so on its line, and the way to it is one press.
  await page.keyboard.press('Shift+Tab');await to('change 1');await page.keyboard.press('Enter');await page.keyboard.press('Enter');await says(page,'تغييرك هذا يحتاج جوابًا منك.');
  await to('to 6');await K.shot(page,'1280-3-raised');await page.keyboard.press('Enter');assert.equal(await at(),'answer 6 n6');
- await page.keyboard.press('Tab');await page.keyboard.press('Enter');await says(page,'سجّلنا جوابك: دور واحد.');
+ await page.keyboard.press('Tab');await page.keyboard.press('Enter');await says(page,'سجّلنا جوابك: دور واحد. وأزلنا من القائمة: غرف النوم في الدور الأول.');
  await fits(page);await K.shot(page,'1280-4-answered');
  const from=context.sent.length;await to('cwConfirmGenerate');await page.keyboard.press('Enter');await K.running(page);
  assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading,{job_id:context.sent.find(x=>x.action==='read_brief').job_id,answers:{6:'n1',7:'building'},changes:{1:{value:1},5:{value:4}}});
@@ -304,7 +304,8 @@ async function wrongLine(K){
  await ask(page);await list(page);const type='change نوع المبنى:0';
  assert.equal(await button(type).getAttribute('aria-label'),'ليس صحيحًا: فيلا');await press(page,type);assert.deepEqual(await opens(),['اختر النوع الصحيح فوق وصفك']);
  await fits(page);await K.shot(page,'360-6-wrong-type');
- await press(page,'write نوع المبنى:0');await back();assert.ok(await page.locator('#cwTypeChips [data-type]').first().isVisible());
+ await press(page,'write نوع المبنى:0');await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.closest('#cwTypeChips'));
+ await K.says(page,'لم يبدأ التصميم. اختر نوع المبنى');assert.ok(await page.locator('#cwTypeChips [data-type]').first().isVisible());
  await ask(page);await list(page);await page.locator('#cwEditRequest').click();await back();
  assert.equal(actions(context).filter(a=>a==='design').length,0);assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }

@@ -6055,6 +6055,9 @@ def _places(model, want):
         return at([x for x in levels if (x[0] < 0 if level is None else x[0] == level)])
     if scope == "annex":
         return at([x for x in levels if x[1] in annex])
+    if scope == "above":                                   # all that stands over the ground storey, counted together
+        up = [(i, rooms) for i, t, rooms in levels if i > 0 and t not in annex | half]
+        return [("الأدوار فوق الأرضي", [r for _, rooms in up for r in rooms], len(_homes(model, up)))] if up else None
     if scope in ("floor", "upper"):
         found = [x for x in levels if x[1] not in annex | half and x[0] >= (scope == "upper") and x[0] not in want.get("except", ())]
         flats = [x for x in found if any(r.get("unit_id") for r in x[2])]      # a storey of shops or of parking holds no flats
@@ -7644,7 +7647,7 @@ def _new_chat_rows(rows, asked, read, said, brief):
 _ONE_OF = re.compile(r"و?(?:ال|لل|ل)?(?:غرفه|صاله|قاعه|دوره|حمام|مجلس|مكتب|مطبخ|مخزن|مستودع|شقه|موقف|محل)(?!\w)")      # «غرفة النوم 3» is the third
 NOW_ASKED = "كما طلبتَ في تعديلك"
 _A_SIZE = re.compile(r"\s*(?:[x×*%]|في\s+\d|على\s+\d|م(?:تر|²|2)?(?!\w)|امتار)")
-_PLACE_SAID = {"floor": "في كل دور", "upper": "في كل دور فوق الأرضي", "flat": "في كل شقة", "basement": "في القبو", "annex": "في الملحق"}
+_PLACE_SAID = {"floor": "في كل دور", "upper": "في كل دور فوق الأرضي", "above": "فوق الأرضي بالمجموع", "flat": "في كل شقة", "basement": "في القبو", "annex": "في الملحق"}
 
 
 # What he tells of the plan or refuses is no number he asks for: «رسمتوا 3 غرف نوم», «ليش 3؟», «لا تخليها 3».
