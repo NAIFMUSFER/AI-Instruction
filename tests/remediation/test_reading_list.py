@@ -1236,7 +1236,7 @@ class AtLeast(Differences):
         def change(plan):
             site = plan.setdefault("site", {})
             site["paths"] = [p for p in site.get("paths") or [] if p.get("kind") != "parking"] + [
-                {"id": "pk_%d" % i, "kind": "parking", "name": "موقف %d" % i, "x0": i * 2.5, "y0": -6, "x1": i * 2.5 + 2.5, "y1": -1} for i in range(n)]
+                {"id": "pk_%d" % i, "kind": "parking", "name": "موقف %d" % i, "rect": [0.3 + 2.6 * i, 0.2, 2.5, 5.5], "count": 1} for i in range(n)]
         if model is None:
             return change
         plan = copy.deepcopy(model)
@@ -1285,6 +1285,171 @@ class AtLeast(Differences):
                 self.edit(self.listed(words, fact), text)
                 found = [str(r.get("label")) + str(r.get("shown")) for r in json.loads(self.after.requirements_json) if "×" in str(r.get("label")) + str(r.get("shown")) and "أرض" not in str(r.get("label"))]
                 self.assertEqual(len(found), n, found)
+
+    def sizes(self):
+        """{the room: its size} of the sizes his lines ask for now."""
+        said = (str(r.get("label")) + " " + str(r.get("shown")) for r in json.loads(self.after.requirements_json) if "site_" not in str(r.get("metric")) and "plot" not in str(r.get("metric")))
+        return [re.sub(r"\s+", " ", x) for x in said if "×" in x]
+
+    def test_the_size_of_one_room_leaves_the_others_of_its_kind_theirs(self):
+        """«خل غرفة نوم البنات 3 في 4»: the girls' room turns; the other bedrooms and the boys' room keep their sizes, whichever he edits first."""
+        size = lambda w, d, quote, **more: {"quote": quote, "kind": "room_size", "role": "bedroom", "w": w, "d": d, **more}
+        every, girls = size(3.5, 3.5, "غرف النوم 3.5 في 3.5"), size(3.5, 4, "غرفة نوم البنات 3.5 في 4", only="البنات")
+        boys = size(4, 4, "غرفة نوم الأولاد 4 في 4", only="الأولاد")
+        rid = self.listed("غرف النوم 3.5 في 3.5 وغرفة نوم البنات 3.5 في 4", every, girls)
+        self.assertEqual(self.edit(rid, "خل غرفة نوم البنات 3 في 4")[1], [])
+        self.assertTrue([x for x in self.sizes() if "3.5 × 3.5" in x] and [x for x in self.sizes() if "3 × 4" in x and "البنات" in x], self.sizes())
+        rid = self.listed("غرفة نوم البنات 3.5 في 4 وغرفة نوم الأولاد 4 في 4", girls, boys)
+        for text, his, hers in (("خل غرفة نوم البنات 3 في 4", "4 × 4", "3 × 4"), ("خل غرفة نوم الأولاد 3 في 3", "3 × 3", "3 × 4")):
+            self.edit(rid, text, change=self.parked(len(text) % 7 + 1))
+            self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+            rid = self.after.id
+            self.assertTrue([x for x in self.sizes() if hers in x and "البنات" in x] and [x for x in self.sizes() if his in x and "الأولاد" in x], (text, self.sizes()))
+            self.assertEqual(len(self.sizes()), 2, self.sizes())
+
+    def test_the_stalls_of_each_flat_stand_beside_every_total(self):
+        """«20 موقف، موقفين لكل شقة»: a new total, or one more in all, is no word about each flat's."""
+        stall = lambda n, quote, **more: {"quote": quote, "kind": "parking", "value": n, **more}
+        each = {"scope": {"quote": "لكل شقة", "is": "flat"}}
+        two, all_of_it = stall(2, "موقفين لكل شقة", **each), stall(20, "20 موقف")
+        per, guests = "موقفان للسيارات لكل شقة", stall(2, "موقفين للضيوف", only="للضيوف")
+        for words, facts, had, text, told, drawn, after in (
+                ("20 موقف، موقفين لكل شقة", [all_of_it, two], 20, "خلها 25 موقف", [(1, 25)], 25, ["25 موقف سيارة", per]),
+                ("20 موقف، موقفين لكل شقة", [all_of_it, two], 20, "أضف موقف", [(1, ("by", 1))], 21, ["21 موقف سيارة", per]),
+                ("20 موقف، موقفين لكل شقة", [all_of_it, two], 20, "أضف موقف لكل شقة", [(2, ("by", 1))], 23, ["23 موقف سيارة", "3 مواقف سيارات لكل شقة"]),
+                ("20 موقف، موقفين لكل شقة", [all_of_it, two], 20, "بدون مواقف", [(1, 0), (2, 0)], 0, ["بلا مواقف سيارات"]),
+                # No line counts every stall: his total is a line of its own, and the reply was right to pass over this one.
+                ("موقفين لكل شقة", [two], 6, "أبي 12 موقف سيارات", [(1, "same")], 12, [per, "12 موقف سيارة"]),
+                ("موقفين لكل شقة", [two], 6, "أبي 12 موقف سيارات", [(0, 12)], 12, [per, "12 موقف سيارة"]),
+                ("موقفين للضيوف", [guests], 2, "أبي 6 مواقف سيارات", [(1, "same")], 6, ["موقفان للسيارات («للضيوف»)", "أبي 6 مواقف سيارات"])):
+            with self.subTest(text, words=words, told=told):
+                rid = self.listed(words, *facts, building=self.parked(had, self.FLATS))
+                lines, notes = self.edit(rid, text, *[(line, ask, text) for line, ask in told], change=self.parked(drawn))
+                self.assertEqual((sorted(lines), notes), (sorted(after), []))
+        ground = stall(8, "8 مواقف في الدور الأرضي", **storey(0, "في الدور الأرضي"))
+        for words, fact, line, text, told in (("موقفين لكل شقة", two, per, "خل لكل شقة 3 مواقف", (0, 3, "3 مواقف")),
+                                              ("8 مواقف في الدور الأرضي", ground, "8 مواقف سيارات في الدور الأرضي", "أبي 4 مواقف في القبو", (1, "same", "أبي 4 مواقف في القبو"))):
+            with self.subTest(text):
+                rid = self.listed(words, fact, building=self.parked(6, self.FLATS))
+                lines, notes = self.edit(rid, text, told, change=self.parked(9))
+                self.assertEqual((lines, len(notes)), ([line], 1), "a number of his that no line took: he is told")
+
+    def test_a_step_in_a_place_is_held_to_the_plan(self):
+        """«أضف موقفين في القبو»، «بدون مواقف»: no stall of a plan names its place, and one that has no more, or as many, did not do it."""
+        down = {"quote": "20 موقف", "kind": "parking", "value": 20, "scope": {"quote": "في القبو", "is": "basement"}}
+        words, line = "20 موقف في القبو", "20 موقف سيارة في القبو"
+        for text, ask, drawn, after in (("أضف موقفين", ("by", 2), 22, "22 موقف سيارة في القبو"), ("أضف موقفين", ("by", 2), 20, None), ("شيل موقف", ("by", -1), 20, None),
+                                        ("شيل موقف", ("by", -1), 19, "19 موقف سيارة في القبو"), ("بدون مواقف", 0, 20, None), ("بدون مواقف", 0, 0, "بلا مواقف سيارات في القبو")):
+            with self.subTest(text, drawn=drawn):
+                rid = self.listed(words, down, building=self.parked(20, self.FLATS))
+                lines, notes = self.edit(rid, text, (1, ask, text), change=self.parked(drawn))
+                self.assertEqual((lines, len(notes)), ([after or line], int(after is None)), notes)
+        # None left, and some again: the line he refused turns, and no total stands beside «بلا مواقف».
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+        self.assertEqual(self.edit(self.after.id, "خلها 5 مواقف", (1, 5, "5 مواقف"), change=self.parked(5)), (["5 مواقف سيارات في القبو"], []))
+
+    def test_a_number_of_stalls_that_no_line_takes_is_told(self):
+        """Beside «موقفين لكل شقة» or «موقفين للضيوف» only an edit that is the number of all stalls and nothing else gets a line of its own."""
+        stall = lambda quote, **more: {"quote": quote, "kind": "parking", "value": 2, **more}
+        for words, fact, line in (("موقفين لكل شقة", stall("موقفين لكل شقة", scope={"quote": "لكل شقة", "is": "flat"}), "موقفان للسيارات لكل شقة"),
+                                  ("موقفين للضيوف", stall("موقفين للضيوف", only="للضيوف"), "موقفان للسيارات («للضيوف»)")):
+            rid = self.listed(words, fact, building=self.parked(6, self.FLATS))
+            for text in ("أضف 3 مواقف", "أضف 4 مواقف للزوار", "خصص 3 مواقف للموظفين", "خل 3 مواقف مظللة", "أبي 4 مواقف في القبو", "خل 12 موقف، 8 في الأرضي و4 في القبو",
+                         "أبي 12 موقف سيارات و4 للزوار", "نبي 3 مواقف أو 4"):
+                for told in ([], [(1, "same", text)]):
+                    with self.subTest(text, words=words, told=told):
+                        lines, notes = self.edit(rid, text, *told, change=self.parked(12))
+                        self.assertEqual((lines, len(notes)), ([line], 1), notes)
+
+    def test_a_total_after_no_stalls_in_a_place_is_a_line(self):
+        down = {"quote": "8 مواقف في القبو", "kind": "parking", "value": 8, "scope": {"quote": "في القبو", "is": "basement"}}
+        rid = self.listed("8 مواقف في القبو", down, building=self.parked(8, self.FLATS))
+        none = ["بلا مواقف سيارات في القبو"]
+        self.assertEqual(self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"), change=self.parked(0)), (none, []))
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+        rid = self.after.id
+        for told in ([], [(1, "same", "أبي 6 مواقف سيارات")]):
+            with self.subTest(told=told):
+                lines, notes = self.edit(rid, "أبي 6 مواقف سيارات", *told, change=self.parked(6))
+                self.assertEqual((lines, notes), (none + ["أبي 6 مواقف سيارات"], []))
+
+    def test_no_wrong_total_of_stalls_is_written(self):
+        """Beside «موقفين لكل شقة» a total he did not give, or one under what his flats need, is no line: he is asked."""
+        rid = self.listed("موقفين لكل شقة", {"quote": "موقفين لكل شقة", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}}, building=self.parked(6, self.FLATS))
+        for text, drawn in (("أبي خمسة عشر موقف سيارات", 10), ("أبي ثلاثة عشر موقف", 10), ("أبي 3 مواقف", 3)):
+            for told in ([], [(1, "same", text)]):
+                with self.subTest(text, told=told):
+                    lines, notes = self.edit(rid, text, *told, change=self.parked(drawn))
+                    self.assertEqual((lines, len(notes)), (["موقفان للسيارات لكل شقة"], 1), notes)
+
+    def test_one_line_does_not_answer_for_two_numbers(self):
+        """«أبي 4 مخازن و4 مواقف سيارات»: the stalls get their line, and the note says a number of his has none."""
+        rid = self.listed("موقفين لكل شقة", {"quote": "موقفين لكل شقة", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}}, building=self.parked(6, self.FLATS))
+        text, none = "أبي 4 حمامات و3 أرصفة", lambda n, quote: (0, n, quote)
+        self.assertEqual(self.edit(rid, text, none(4, "4 حمامات"), none(3, "3 أرصفة"))[1], [])
+        text = "أبي 3 حمامات و3 مخازن"
+        for told in ([none(3, "3 حمامات"), none(3, "3 مخازن")], [none(3, "3 مخازن")]):
+            with self.subTest(told=told):
+                lines, notes = self.edit(rid, text, *told)
+                self.assertEqual(len(notes), 1, (lines, notes))
+
+    def test_no_stalls_in_a_place_and_a_newer_word(self):
+        down, ground = {"scope": {"quote": "في القبو", "is": "basement"}}, storey(0, "في الدور الأرضي")
+        stall = lambda quote, **more: {"quote": quote, "kind": "parking", "value": 8, **more}
+        total = "أبي 6 مواقف سيارات"
+        for words, where, refused, after in (
+                ("8 مواقف في الدور الأرضي", ground, "بدون مواقف", [total]),      # he named no place: the six may stand there
+                ("8 مواقف في الدور الأرضي", ground, "بدون مواقف في الدور الأرضي", ["بلا مواقف سيارات في الدور الأرضي", total]),
+                ("8 مواقف في القبو", down, "بدون مواقف", ["بلا مواقف سيارات في القبو", total])):
+            with self.subTest(words, refused=refused):
+                rid = self.listed(words, stall(words, **where), building=self.parked(8, self.FLATS))
+                self.edit(rid, refused, (1, 0, refused), change=self.parked(0))
+                self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+                self.assertEqual(self.edit(self.after.id, total, change=self.parked(6)), (after, []))
+        # A line that stands at none has no part: a wrong «part» is asked about.
+        rid = self.listed(words, stall(words, **where), building=self.parked(8, self.FLATS))
+        self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"), change=self.parked(0))
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+        rid = self.after.id
+        lines, notes = self.edit(rid, "خلها 14 موقف", (1, "part", "خلها 14 موقف"), change=self.parked(14))
+        self.assertEqual(len(notes), 1, lines)
+
+    def test_none_in_the_basement_where_the_plan_has_none(self):
+        """The plan drew all his basement's stalls on the land: «بدون مواقف في القبو» is his word, and nothing is missing in the plan."""
+        down = {"quote": "12 موقف في القبو", "kind": "parking", "value": 12, "scope": {"quote": "في القبو", "is": "basement"}}
+        rid = self.listed("12 موقف في القبو", down, building=self.parked(12, self.FLATS))
+        text = "بدون مواقف في القبو"
+        self.assertEqual(self.edit(rid, text, (1, 0, text)), (["بلا مواقف سيارات في القبو"], []))
+        lines, notes = self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"))      # every stall, and the plan still has twelve
+        self.assertEqual((lines, len(notes)), (["12 موقف سيارة في القبو"], 1))
+
+    def test_stalls_that_change_places_turn_their_lines(self):
+        """«انقل موقفين من الأرضي إلى القبو»: as many stalls in all, and fewer of one place and more of the other."""
+        stall = lambda n, quote, **more: {"quote": quote, "kind": "parking", "value": n, **more}
+        down, ground = {"scope": {"quote": "في القبو", "is": "basement"}}, storey(0, "في الدور الأرضي")
+
+        def split(below, above):
+            def change(plan):
+                self.parked(below + above)(plan)
+                for i, path in enumerate(p for p in plan["site"]["paths"] if p.get("kind") == "parking"):
+                    path["name"] = "%s %d" % ("موقف القبو" if i < below else "موقف الأرضي", i)
+            return change
+        plan = copy.deepcopy(self.FLATS)
+        split(12, 8)(plan)
+        rid = self.listed("12 موقف في القبو و8 مواقف في الدور الأرضي", stall(12, "12 موقف في القبو", **down), stall(8, "8 مواقف في الدور الأرضي", **ground), building=plan)
+        text, both = "انقل موقفين من الدور الأرضي إلى القبو", ["12 موقف سيارة في القبو", "8 مواقف سيارات في الدور الأرضي"]
+        told = [(1, ("by", 2), text), (2, ("by", -2), text)]
+        self.assertEqual(self.edit(rid, text, *told, change=split(14, 6)), (["14 موقف سيارة في القبو", "6 مواقف سيارات في الدور الأرضي"], []))
+        lines, notes = self.edit(rid, text, *told, change=split(12, 8))
+        self.assertEqual((lines, len(notes)), (both, 1), "the plan moved none")
+        # «part» is the answer for some of a line: the line stays, and nothing was unclear.
+        self.assertEqual(self.edit(rid, "خل 3 مواقف من القبو للضيوف", (1, "part", "3 مواقف من القبو"), change=split(12, 8)), (both, []))
+
+    def test_one_stall_of_each_flat_is_counted_on(self):
+        """«موقف لكل شقة» then «خل لكل شقة موقفين»: «موقفان للسيارات لكل شقة», not «…، والعدد الآن 2»."""
+        rid = self.listed("موقف لكل شقة", {"quote": "موقف", "kind": "parking", "value": 1, "scope": {"quote": "لكل شقة", "is": "flat"}}, building=self.parked(3, self.FLATS))
+        self.assertEqual(self.lines(self.ws().get(rid)), ["موقف سيارات لكل شقة"])
+        self.assertEqual(self.edit(rid, "خل لكل شقة موقفين", (1, 2, "موقفين"), change=self.parked(6)), (["موقفان للسيارات لكل شقة"], []))
 
     def test_a_toilet_of_a_storey_outlives_the_number_of_bathrooms(self):
         """«4 حمامات، ودورة مياه للضيوف في الدور الأرضي» then «خل الحمامات 5»: the toilet of the ground storey is still asked for."""
