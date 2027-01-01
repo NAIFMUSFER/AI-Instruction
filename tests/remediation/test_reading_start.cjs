@@ -203,9 +203,12 @@ async function failed(K){
  assert.ok(await page.locator('#cwPaidConfirmHeld').isVisible(),'what the page read by itself stands, as today');
  await fits(page);await K.shot(page,'393-7-failed');
  server.fails=null;await press(page,'retry');await list(page);assert.equal(await page.locator('[data-key="retry"]').count(),0);
- // and once more, to start without it: nothing of the reading goes along
+ // and once more, to start without it: nothing of the reading goes along, and what he corrected is named before he starts
+ await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');
  await leave(K,page);server.fails=['PROVIDER_FAILED','تعذّرت قراءة وصفك آليًا الآن: تعذّر الوصول إلى الخدمة. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
- await ask(page,TODAY);await off();const from=context.sent.length;
+ await ask(page,TODAY);await off();
+ assert.match(await page.locator('.cw-reading').innerText(),/تغييرات لا تُرسل إن بدأت الآن\s+«4 غرف نوم في الدور الأول»: صحّحته إلى 5\s+أعد المحاولة، أو اكتبها في وصفك\./);
+ await fits(page);await page.locator('.cw-reading-ask').scrollIntoViewIfNeeded();await K.shot(page,'393-16-unsent');const from=context.sent.length;
  await page.locator('#cwConfirmGenerate').click();await K.running(page);
  const design=context.sent.slice(from).find(x=>x.action==='design');
  assert.deepEqual(Object.keys(design).sort(),['action','brief','confirmed','expected_head','job_id','requirements']);assert.equal(design.brief,TODAY);
