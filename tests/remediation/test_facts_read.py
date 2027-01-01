@@ -375,12 +375,11 @@ class Asked(unittest.TestCase):
         with patch.dict(os.environ, BOTH):
             plan = self.FR.plan(TEXT)
             self.assertEqual(one["body"], plan["body"], "what was priced is what is sent")
-            self.assertEqual(U.text_service("text")[1], "claude-sonnet-5")
-            effort = {"effort": "low"} if U._supports_effort("claude-sonnet-5") else {}
+            self.assertEqual((U.text_service(self.FR.SERVICE)[1], U._supports_effort(AT.READER)), (AT.READER, True))
         held = {"format": {"type": "json_schema", "schema": self.FR.FACTS.shape()}}
         self.assertEqual(one["body"], dict({
-            "model": "claude-sonnet-5", "system": self.FR.system(), "max_tokens": plan["limit"], "stream": True,
-            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + TEXT}]}, output_config=dict(effort, **held)))
+            "model": AT.READER, "system": self.FR.system(), "max_tokens": plan["limit"], "stream": True,
+            "messages": [{"role": "user", "content": "Reply with the JSON object alone: no Markdown, no other words.\n" + TEXT}]}, output_config=dict(effort="medium", **held)))
         self.assertEqual([(t["kind"], t["let_go"], t["paid_requests"]) for t in told], [("reading", 1, 1)])
         self.assertAlmostEqual(told[0]["cost_usd"], 0.007, places=6, msg="the price of the model asked, not the designer's")
 
@@ -390,7 +389,7 @@ class Asked(unittest.TestCase):
             with patch.object(U, "_supports_effort", return_value=takes):
                 body = self.ask(GOOD)[1][0]["body"]
             self.assertEqual((body["output_config"].pop("format")["type"], body["output_config"]),
-                             ("json_schema", {"effort": "low"} if takes else {}))
+                             ("json_schema", {"effort": self.FR.EFFORT} if takes else {}))
 
     def test_the_example_is_read_whole_and_is_nobodys_text(self):
         reading = self.FR.checked(self.FR.EXAMPLE, json.dumps(self.FR.EXAMPLE_REPLY, ensure_ascii=False))[1]
@@ -431,8 +430,9 @@ class Asked(unittest.TestCase):
                                 (dict(elsewhere, **spare), "claude-haiku-4-5", third), (elsewhere, None, ""), (proxied, None, "")):
             with self.subTest(env), patch.dict(os.environ, env):
                 self.assertEqual(U.text_service("text"), (AT, model, key))
-                out, requests, _ = self.ask(GOOD, env={})
-                self.assertEqual([(r["body"]["model"], r["headers"]["x-api-key"]) for r in requests], [(model, key)] if model else [])
+                for service, asked in (("text", model), (self.FR.SERVICE, model and AT.READER)):
+                    out, requests, _ = self.ask(GOOD, env={}, service=service)
+                    self.assertEqual([(r["body"]["model"], r["headers"]["x-api-key"]) for r in requests], [(asked, key)] if asked else [])
         with patch.dict(os.environ, dict(BOTH, ACS_TEXT_PROVIDER="openai")):
             self.assertEqual(U.text_service(), (OA, OA.MODEL, None), "every other text request is routed as it was")
         with patch.dict(os.environ, dict(BOTH, ACS_TEXT_PROVIDER="anthropic")):
@@ -519,7 +519,7 @@ class Asked(unittest.TestCase):
         import acs_api_errors as E
         for env in ({}, dict(FIRST, ANTHROPIC_API_KEY=""), dict(FIRST, ACS_LLM_MODEL="claude-of-nobody", ACS_ALLOWED_MODELS="claude-of-nobody")):
             with self.subTest(env):
-                out, requests, told = self.ask(GOOD, env=env)
+                out, requests, told = self.ask(GOOD, env=env, service="text")
                 self.assertEqual((out.code, requests, told), (E.ACS_UPSTREAM_NOT_CONFIGURED, [], []))
 
     def test_words_around_one_object_are_read_and_two_objects_are_not(self):
