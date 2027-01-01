@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync} from 'node:fs';
 // Audit TC-06: the refusal test is imported from its module, as the page imports it.
-import {forgetJob, refusedByServer} from '../../public/app/ui/design-status.mjs';
+import {forgetJob, refusedByServer, transientPoll} from '../../public/app/ui/design-status.mjs';
 import {notDoneRows} from '../../public/app/ui/not-done.mjs';
 import {trialClosed} from '../../public/app/generated/building-words.mjs';
 import {fileURLToPath} from 'node:url';
@@ -127,7 +127,7 @@ function setup({request = LIVE, clashes = [], answer, budget = '12', reading = {
   const nodes = new Map(), storage = new Map(), t = {confirms: [], requests: [], statuses: [], steps: [], shown: 0, handled: [], refreshed: 0, polls: []};
   const $ = id => { if (!nodes.has(id)) nodes.set(id, {id, hidden: true, checked: true, value: id === 'cwBudget' ? budget : id === 'cwType' ? type : ''}); return nodes.get(id); };
   const context = vm.createContext({
-    $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer,
+    $, root: {querySelector: () => null}, state: {head: 'R1'}, pendingJob: null, pollTimer: null, refusedByServer, transientPoll, schedulePoll: delay => t.polls.push(delay),
     crypto: {randomUUID: () => 'J1'}, jobKey: () => 'job', forgetJob,
     // Audit FA-10: the page removes the stored job only when it is this tab's own, so the
     // fake reads it back as the page writes it ({jobId,…}); the map keeps the bare id.

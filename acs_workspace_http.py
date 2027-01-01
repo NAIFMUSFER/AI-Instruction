@@ -42,6 +42,12 @@ WORKER_ID = str(uuid.uuid4())
 ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
+# Starts this process has received and not yet written as a job, and the last words of those it refused:
+# (project_id, actor_id, job_id) -> [requests under way, refusal, when, its code]. A page that lost the answer asks by the job's
+# id, and must not hear "no such job" of one that is on its way, or lose the reason of one that was refused.
+STARTS = {}
+STARTS_KEPT, STARTS_KEPT_S = 500, 900
+SENT_AGAIN_S = 65           # the page sends a start refused with one of SENT_AGAIN again by itself (spend-wait.mjs: 30 s)
 PAID_TASKS = set()
 # Hold strong references from the project lock through the job insert and
 # provider handoff, independently of the lifetime of the HTTP request.
@@ -837,6 +843,7 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # independently and each poll advances them with the current token.
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
+SENT_AGAIN = {"SPEND_DAILY_CAP_REACHED", SESSION_REFRESH_CODE}
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
                            "أعد تحميل الصفحة ثم أرسل الطلب مرة أخرى.")
 
@@ -1706,6 +1713,49 @@ def _worst_cents(command):
     return FR.plan(command["brief"])["worst_cents"]
 
 
+async def _told(project_id, actor_id, command, start):
+    """Run a paid start (``start``, its coroutine), known by its job's id from the first moment."""
+    now = time.monotonic()
+    over = [key for key, (under_way, *_) in STARTS.items() if not under_way]
+    for key in over:
+        if now - STARTS[key][2] > STARTS_KEPT_S or len(STARTS) >= STARTS_KEPT:
+            del STARTS[key]
+    key = project_id, actor_id, str(command.get("job_id"))[:64]
+    entry = STARTS.setdefault(key, [0, None, now, None])
+    entry[0] += 1
+    entry[1] = entry[3] = None
+    try:
+        return await start
+    except PlanError as exc:
+        entry[1], entry[3] = HTTP.plan_error_message(str(exc.code), exc), str(exc.code)
+        raise
+    except E.AcsApiError as exc:
+        entry[1], entry[3] = exc.message, str(exc.code)
+        raise
+    except Exception:
+        entry[1] = "تعذّر بدء طلبك بسبب عطل عندنا، فلم يبدأ شيء. أرسله مرة أخرى بعد قليل."
+        raise
+    finally:
+        entry[0] -= 1
+        entry[2] = time.monotonic()
+        if not entry[0] and entry[1] is None:
+            STARTS.pop(key, None)
+
+
+def _no_such_job(project_id, actor_id, job_id):
+    """Why a job asked about has no row: still being admitted here, refused here, or never received."""
+    under_way, refusal, when, code = STARTS.get((project_id, actor_id, job_id)) or (0, None, 0, None)
+    again = code in SENT_AGAIN and time.monotonic() - when < SENT_AGAIN_S
+    if again and not under_way:                            # true whether the page that sent it still tries or was closed
+        return PlanError("START_BEING_ADMITTED", "%s ولم يبدأ بعد. إن توقفت إعادة المحاولة (أُغلقت الصفحة التي أرسلته مثلًا) فسيُتاح لك الإرسال هنا خلال نحو دقيقة. لا ترسل طلبًا جديدًا الآن." % (
+            "طلبك ينتظر دوره" if code == "SPEND_DAILY_CAP_REACHED" else "وصل طلبك إلى الخادم"))
+    if under_way or (project_id, job_id) in ADMITTING:
+        return PlanError("START_BEING_ADMITTED", "وصل طلبك إلى الخادم، ونجهّزه الآن. لا ترسل طلبًا جديدًا.")
+    if refusal:
+        return PlanError("START_REFUSED", refusal)
+    return PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
+
+
 def _action_of(names):
     action = names.get("action")
     return action[:40] if isinstance(action, str) else None
@@ -1726,6 +1776,8 @@ def _log_refusal(scope, names, code, status):
     own mistake is info; anything the operator must look at is warn or error."""
     if code in {"GENERATION_BUSY", "UPLOAD_BUSY", "STATE_BUSY"}:
         level = "warn"
+    elif code in {"START_BEING_ADMITTED", "START_REFUSED"}:      # an answer about a start, asked again every few seconds
+        level = "info"
     else:
         level = "error" if status >= 500 else "warn" if status in (401, 403, 409, 429) else "info"
     getattr(LOG, level)("workspace_refused", request_id=HTTP._request_id(scope), action=_action_of(names),
@@ -2419,9 +2471,11 @@ class WorkspaceMiddleware:
                 else:
                     raise PlanError("PLAN_COMMAND_NOT_SUPPORTED", "الأمر غير مدعوم لملفات المخطط.")
             elif action in {"generate", "chat_edit", "read_brief"}:
-                result = await self._start(scope, store, project_id, actor_id, command)
+                start = self._start(scope, store, project_id, actor_id, command)
+                result = await (start if action == "read_brief" else _told(project_id, actor_id, command, start))
             elif action == "design":
-                result = await self._start_design(store, project_id, actor_id, command, scope=scope)
+                result = await _told(project_id, actor_id, command,
+                                     self._start_design(store, project_id, actor_id, command, scope=scope))
             elif action == "answer_reading":
                 result = await _answer_reading(store, project_id, actor_id, command)
             elif action == "design_rows":
@@ -2529,7 +2583,7 @@ class WorkspaceMiddleware:
                 used = old.get("provider_calls") if type(old.get("provider_calls")) is int else 0
                 resumed = dict(old["resume_command"], job_id=_id(command.get("job_id")), resume_job_id=old["id"],
                                max_provider_calls=min(MAX_PROVIDER_CALLS, used + extra))
-                result = await self._start(scope, store, project_id, actor_id, resumed)
+                result = await _told(project_id, actor_id, resumed, self._start(scope, store, project_id, actor_id, resumed))
             elif action == "state":
                 SERVICE.checked_command(command, {"revision_id"})
                 async with _limited_transfer(_state_read_gates, STATE_READ_SLOTS, STATE_READ_WAIT_S,
@@ -2568,7 +2622,7 @@ class WorkspaceMiddleware:
                 SERVICE.checked_command(command, {"job_id"})
                 row = await asyncio.to_thread(_read_job, store, project_id, _id(command.get("job_id")))
                 if not row:
-                    raise PlanError("REVISION_NOT_FOUND", "المهمة غير متاحة لهذا الحساب والمشروع.")
+                    raise _no_such_job(project_id, actor_id, command["job_id"])
                 designer = DESIGNER.is_designer(row)
                 if row["state"] == "RUNNING" and designer:
                     row = await asyncio.to_thread(DESIGNER.reconcile, store, project_id, row)

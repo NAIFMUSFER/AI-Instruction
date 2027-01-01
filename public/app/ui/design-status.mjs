@@ -86,6 +86,54 @@ export function pollDelay(job,hidden=false,now=Date.now()){
   return Number.isFinite(age)&&age<60000?4000:15000;
 }
 
+/**
+ * What became of a paid start whose answer was lost. The server knows of a start from the moment it arrives
+ * (acs_workspace_http._told): on its way, refused with a reason, or never received. The last is believed only after four
+ * answers over 14 seconds, since the request may still be travelling.
+ * p: the page's progress state; returns the sentence to show while asking again, 'refused' or 'lost'.
+ */
+export const START_TOLD=new Set(['START_BEING_ADMITTED','START_REFUSED','REVISION_NOT_FOUND']);
+export function startFate(p,e,now=Date.now()){
+  if(e.code==='START_REFUSED')return 'refused';
+  if(e.code==='START_BEING_ADMITTED'){p.missing=0;return e.message;}
+  p.missing=(p.missing||0)+1;if(p.missing===1)p.missingAt=now;
+  return p.missing<4||now-p.missingAt<14000?'نتأكد هل وصل طلبك إلى الخادم. لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.':'lost';
+}
+export const lostWords=(kept,resumed)=>'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك'+(resumed?'، ومراحلك المحفوظة كما هي. اضغط «استئناف المراحل المحفوظة» مرة أخرى.'
+  :(kept?'، وما كتبته كما هو':'')+'. أرسل طلبك مرة أخرى.');
+export const ARRIVED='وصل طلبك السابق إلى الخادم بعد انقطاع الاتصال، ولم يُرسل غيره. نتابعه هنا الآن.';
+// Beside the result of the earlier start, when a press after it was held back: that one was not sent.
+export const UNSENT=' هذه نتيجة طلبك السابق الذي تأخر وصوله. أما آخر طلب ضغطت إرساله فلم يُرسل ولم يُحتسب عليك؛ أرسله إن كان مختلفًا.';
+
+/**
+ * The starts told as lost stay on this device, by the page's job key (account and project): a request may still arrive
+ * after a reload, or after another one was lost too. Each is asked about before the next paid start, so one wish is never
+ * paid for twice.
+ */
+const LOST_KEPT_MS=3600000,unkept=new Map();   // unkept: for a browser that stores nothing
+export function lostStarts(key,now=Date.now()){
+  let kept=unkept.get(key)||[];
+  try{kept=[...JSON.parse(globalThis.localStorage.getItem(key+':lost')||'[]'),...kept];}catch(e){}
+  return kept.filter(l=>typeof l?.jobId==='string'&&Math.abs(now-l.lostAt)<LOST_KEPT_MS);
+}
+function keepThese(key,kept){
+  unkept.delete(key);
+  try{globalThis.localStorage.removeItem(key+':lost');if(kept.length)globalThis.localStorage.setItem(key+':lost',JSON.stringify(kept));}catch(e){unkept.set(key,kept);}
+}
+export function dropLost(key,id){const kept=lostStarts(key),rest=kept.filter(l=>l.jobId!==id);if(rest.length<kept.length)keepThese(key,rest);}
+export const keepLost=(key,lost,now=Date.now())=>keepThese(key,[...lostStarts(key,now).filter(l=>l.jobId!==lost.jobId),{...lost,lostAt:now}].slice(-5));
+// The one that arrived after all, else null; no answer is thrown. ask: a job by its id; known: has the page shown its end.
+export async function arrivedStart(key,ask,known){
+  for(const lost of lostStarts(key)){
+    let over;
+    try{over=known((await ask(lost.jobId)).job);}
+    catch(e){if(transientPoll(e))throw e;if(e.code!=='START_BEING_ADMITTED'&&e.code!=='START_REFUSED')continue;over=e.code==='START_REFUSED';}
+    if(!over)return lost;
+    dropLost(key,lost.jobId);
+  }
+  return null;
+}
+
 // How long one workspace call may take. A file is read whole; a design's start opens
 // the designer's session before the server answers (audit UXD-13: 20 s was too short).
 export const callTimeout=action=>action==='artifact'||action==='designer_file'||action==='designer_booklet'?90000:action==='design'?60000:20000;

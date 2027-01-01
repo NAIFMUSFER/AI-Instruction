@@ -642,6 +642,92 @@ async function theNextPersonFindsNothingOfHis(K){
  assert.deepEqual(context.errors,[]);
 }
 
+// The connection drops as he presses the start. The request never reached the server: the page asks for a while, says that
+// nothing began, and the same press works again with all he wrote. A request that did arrive is followed as its own run.
+async function aStartCutOffByTheConnection(K){
+ let cut=null;
+ const context=await K.device({width:393,height:852,phone:true,studio:false,before:async(action,sent)=>{
+  if(cut==='before'&&['design','job'].includes(action))throw new Error('cut off');
+  if(cut==='after'&&action==='design'){cut=null;await K.workspace(page,sent);throw new Error('the answer is lost');}
+ }});
+ const page=await context.newPage();
+ await K.signIn(page);cut='before';
+ await K.design(page,BRIEF);
+ await K.says(page,'لم يصل تأكيد الطلب بعد');
+ await delay(4000);cut=null;
+ await K.says(page,'نتأكد هل وصل طلبك إلى الخادم');
+ await K.shot(page,'cut-off-asking');
+ assert.equal(await page.locator('#cwDismissJob').isHidden(),true,'nothing for him to clear by hand');
+ await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك',90000);
+ await K.shot(page,'cut-off-told');
+ assert.deepEqual(await page.evaluate(()=>({brief:document.querySelector('#cwBrief').value,start:document.querySelector('#cwDesignFull').disabled,running:document.querySelector('#cwJobProgress').hidden,
+  follow:document.querySelector('#cwRecoverJob').hidden,kept:Object.keys(localStorage).filter(k=>(localStorage.getItem(k)||'').includes('"jobId"')).map(k=>k.split(':').pop())})),{brief:BRIEF,start:false,running:true,follow:true,kept:['lost']},'kept only to be asked about before the next start');
+ // Opened again while the server has not been asked yet: the same answer, not an unknown job.
+ cut='before';await K.design(page);await K.says(page,'لم يصل تأكيد الطلب بعد');
+ cut=null;await page.reload();await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع',90000);
+ assert.equal(await page.locator('#cwBrief').inputValue(),BRIEF);
+ // The server had it and its answer was lost: the run is followed, and no second one is sent.
+ cut='after';await K.design(page);await K.running(page);
+ assert.equal(context.sent.filter(b=>b.action==='design').length,3,'two presses, and the one sent in the page\'s place by this test: the press between them had no answer about the start before it, so it sent nothing');
+ assert.deepEqual(context.errors,[]);
+}
+
+// The job is written last: a start the server is still admitting, or has refused, was told as «لم يبدأ شيء» and sent again.
+const everySaid=()=>{window.__said=[];const watch=()=>{const line=document.querySelector('#cwStatus');if(!line)return setTimeout(watch,50);
+ new MutationObserver(()=>window.__said.push(line.textContent)).observe(line,{childList:true,characterData:true,subtree:true});};watch();};
+const jobsOf=async K=>(await (await fetch(K.backend+'/test-diagnostics')).json()).jobs;
+async function aStartWhoseAnswerIsLost(K){
+ const next=body=>fetch(K.backend+'/test-admission',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)});
+ let lose=false;
+ const context=await K.device({width:393,height:852,phone:true,studio:false,before:async(action,sent)=>{
+  if(action==='design'&&lose){lose=false;void K.workspace(page,sent).catch(()=>{});await delay(500);throw new Error('the answer is lost');}
+ }});
+ const page=await context.newPage();await page.addInitScript(everySaid);await K.signIn(page);
+ const never=async()=>{const said=(await page.evaluate(()=>window.__said)).join('\n');assert.match(said,/لم يصل تأكيد الطلب بعد/);assert.doesNotMatch(said,/لم يبدأ شيء|لم يصل طلبك/,'never told that it did not arrive');};
+ // Refused after the connection dropped: the server's own reason, and the start is his again.
+ await next({seconds:4,refuse:'تعذّر التحقق من حصة التوليد. حاول لاحقًا.'});lose=true;
+ await K.design(page,BRIEF);
+ await K.says(page,'تعذّر التحقق من حصة التوليد. حاول لاحقًا.',90000);await never();
+ await K.idle(page);assert.equal(await page.locator('#cwDesignFull').isEnabled(),true);assert.equal((await jobsOf(K)).length,0);
+ // Half a minute to admit it: he is told that it arrived, then the run is followed.
+ await next({seconds:32});lose=true;await K.design(page);
+ await K.says(page,'وصل طلبك إلى الخادم، ونجهّزه الآن',90000);assert.equal(await page.locator('#cwJobPhase').textContent(),'وصل طلبك إلى الخادم…');await K.shot(page,'late-start-admitted');
+ await K.running(page);await never();assert.equal((await jobsOf(K)).length,1);
+ assert.deepEqual(context.errors,[]);
+}
+// The request itself travelled longer than the page waits: the sentence is put right by itself, and one edit is made, not two.
+async function anEditThatArrivesAfterAll(K){
+ let travel=0,travelOf=null;
+ const context=await K.device({studio:false,before:async action=>{if(action!=='chat_edit')return;if(travel){const ms=travel;travel=0;await delay(ms);}
+  if(travelOf){const wait=travelOf();travelOf=null;await wait;throw new Error('cut off');}}});
+ const page=await context.newPage();await page.addInitScript(everySaid);await K.signIn(page);
+ const project=await page.evaluate(()=>window.ACS.projectId);
+ await fetch(K.backend+'/test-seed-plain',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project})});
+ await page.reload();await K.idle(page);await page.locator('[data-step="3"]').click();
+ const send=async()=>{await page.locator('#cwChatSubmit').click();await page.locator('#cwPaidConfirm').waitFor({state:'visible'});await page.locator('#cwConfirmGenerate').click();};
+ // He presses again as he was told, while the first one is still to arrive or just has: followed, never doubled.
+ travel=50000;await page.locator('#cwChat').fill('وسّع الصالة مترًا واحدًا نحو الحوش.');await send();
+ await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك، وما كتبته كما هو',90000);
+ await K.shot(page,'late-edit-told');
+ await page.waitForFunction(()=>window.__said.some(t=>t.includes('وصل طلبك السابق إلى الخادم بعد انقطاع الاتصال، ولم يُرسل غيره')),null,{timeout:90000,polling:200});
+ await K.idle(page);await K.shot(page,'late-edit-followed');
+ assert.equal((await jobsOf(K)).length,1,'one edit');assert.equal(context.sent.filter(b=>b.action==='chat_edit').length,1);
+ // Told as lost, the page opened again, and another edit written: the first has arrived meanwhile. It is followed, and he
+ // is told beside its result that the other one was not sent.
+ await page.locator('[data-step="3"]').click();await page.evaluate(()=>{window.__said=[];});
+ let hold=null;travelOf=()=>new Promise(go=>{hold=go;});
+ await page.locator('#cwChat').fill('اجعل باب المطبخ على الممر.');await send();
+ await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء',90000);
+ const late=context.sent.filter(b=>b.action==='chat_edit').at(-1);hold();
+ await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);await page.locator('[data-step="3"]').click();
+ await K.workspace(page,late);
+ await page.locator('#cwChat').fill('أضف نافذة للصالة.');await send();
+ await K.says(page,'أما آخر طلب ضغطت إرساله فلم يُرسل ولم يُحتسب عليك',90000);await K.shot(page,'late-edit-other-words');
+ assert.equal(await page.locator('#cwChat').inputValue(),'أضف نافذة للصالة.');
+ assert.equal((await jobsOf(K)).length,2,'the two that arrived, and never a third');
+ assert.deepEqual(context.errors,[]);
+}
+
 cases('MEMBER PAGE STATE BROWSER',9160,[
  ['question-studio','a design that ends while a question is open leaves the page usable, and the answer unsent is kept',K=>questionOpenWhenTheDesignEnds(K,true)],
  ['question-steps','the same where the 3D studio cannot run and the page stays on its steps',K=>questionOpenWhenTheDesignEnds(K,false)],
@@ -665,5 +751,8 @@ cases('MEMBER PAGE STATE BROWSER',9160,[
  ['next-person','signing out leaves nothing of his project for the next person on the tab',theNextPersonFindsNothingOfHis],
  ['notes','a note stays with the version it was written on: the version that carries it out starts without it',notesStayWithTheirVersion],
  ['ready-running','a ready design pressed during a run asks first, and the running design is linked back to',readyDesignDuringARun],
+ ['cut-off','a start that never reached the server is said so, and the same press works again',aStartCutOffByTheConnection],
+ ['late-start','a start the server is still admitting, or has refused, is told as that, never as nothing',aStartWhoseAnswerIsLost],
+ ['late-edit','an edit that arrived after all is followed, and one request never becomes two',anEditThatArrivesAfterAll],
  ['question-session','a session that ends while a question is open leaves the sign-in usable',questionOpenWhenTheSessionEnds],
 ]);
