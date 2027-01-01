@@ -562,8 +562,8 @@ def read_start(out, stored, typed):
     if stored["brief"] not in FR.words_of(brief, [*typed, *(r["evidence"] for r in boxes)]):
         raise FR.stale()
     found = FR.settle(stored, sent, chosen_type(out))
-    if found["type"] and found["type"].get("his"):
-        out["building_type"] = found["type"]["id"]                  # his answer is his later word
+    if found["type"] and (found["type"].get("his") or found["type"]["state"] == "read"):
+        out["building_type"] = _type_listed(brief, found["type"]["id"])
     closed_types_refused(brief, chosen_type(out))
     expected = out.get("expected_head")
     if expected is not None and (not isinstance(expected, str) or len(expected) > 160):
@@ -595,6 +595,16 @@ def read_start(out, stored, typed):
                      "said": [text for n, text in [*asked.items(), *open_] if n not in boxed]
                      + [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)]}
     return out
+
+
+def _type_listed(brief, kind):
+    """The type of the list he started from, or his answer on it. «سكني» is every home, and shops under flats are
+    «متعدد الاستخدامات»: where his words name the home itself, its own rules hold."""
+    import acs_programs as P
+    import acs_type_scopes as TS
+    named = TS.building_type(None, brief)
+    home = named and P.family(named) == "residential"
+    return named if kind == "residential" and home or kind == "mixed_use" and named == "apartment" else kind
 
 
 def _values(rows):

@@ -249,6 +249,31 @@ class Start(unittest.TestCase):
         self.assertEqual(start(answers={"0": "villa"}, building_type="warehouse")["building_type"], "villa")
         self.assertEqual(start(building_type="warehouse")["building_type"], "warehouse")
 
+    def test_the_type_on_the_list_is_the_type_of_the_design(self):
+        # A word rule takes the first for a factory, and does not know the second: what he read on the list is what is designed.
+        typed = lambda text, kind, quote: start(stored=kept(text, dict(REPLY, building_type=kind, type_quote=quote, facts=[])))["building_type"]
+        self.assertEqual(typed("نبغى مصلى لعمال المصنع، يكفي 200 مصلٍّ، وله ميضأة ودورات مياه.", "mosque", "مصلى"), "mosque")
+        self.assertEqual(typed("نفكر في مقر لجمعية الحي من دورين، استقبال تحت ومكاتب الموظفين فوق.", "office", "مقر لجمعية الحي"), "office")
+        # «بيت» and «محلات وشقق» are wide words: the home he names beside them keeps its own rules.
+        self.assertEqual(typed("أبغى بيت العمر، فيلا من دورين على أرض 20 في 30.", "residential", "بيت العمر"), "villa")
+        self.assertEqual(typed("عمارة سكنية من ثلاثة أدوار فوق المحلات، وكل دور شقتين.", "mixed_use", "عمارة سكنية من ثلاثة أدوار فوق المحلات"), "apartment")
+
+    def test_a_building_the_ai_has_no_name_for_is_asked_about_once_on_the_list(self):
+        gym = kept("أبغى نادي رياضي لأهل الحي: صالة أجهزة تحت، وصالة كاراتيه فوقها.", dict(REPLY, building_type=None, type_quote="", facts=[]))
+        asked = FACTS.check(gym["brief"], gym["reply"])["questions"]
+        self.assertEqual([(q["n"], q["why"], [c["code"] for c in q["choices"]]) for q in asked], [(0, "type_unknown", ["residential", "office", "commercial"])])
+        answered = start(answers={"0": "commercial"}, stored=gym)
+        self.assertEqual((answered["building_type"], answered["doubts"]["said"]), ("commercial", []))
+        self.assertEqual(settle(gym, {0: "commercial"})["questions"], [])
+        left = start(stored=gym)                     # left to the designer: nothing is decided for him, and it is told as open
+        self.assertEqual((left.get("building_type"), left["doubts"]["said"]), (None, [asked[0]["text"]]))
+        self.assertEqual(refusal(start, answers={"0": "villa"}, stored=gym)[0], "INVALID_PLAN_COMMAND")
+        # «لا» to a type he never named: no second question in its place.
+        guessed = kept(gym["brief"], dict(REPLY, building_type="school", type_quote="", facts=[]))
+        self.assertEqual([c["code"] for c in FACTS.check(guessed["brief"], guessed["reply"])["questions"][0]["choices"]], ["yes", "no"])
+        self.assertEqual(settle(guessed, {0: "no"})["questions"], [])
+        self.assertNotIn("building_type", start(answers={"0": "no"}, stored=guessed))
+
     def test_a_description_with_no_line_is_still_marked(self):
         empty = {"schema": "acs.facts/1", "building_type": None, "type_quote": "", "facts": [], "not_asked": []}
         command = start(stored=kept("بيت جميل لعائلتي في أطراف المدينة", empty))
@@ -990,6 +1015,7 @@ def list_of(text, *facts, answers=None, changes=None, kind=None, quote=""):
     """(the reading, its lines by number, its groups by title) of an invented text."""
     stored = kept(text, dict(REPLY, building_type=kind, type_quote=quote, facts=list(facts)))
     found = settle(stored, answers, changes)
+    found["questions"] = [q for q in found["questions"] if q["why"] != "type_unknown"]      # a few words of a description name no building
     return found, listed(found), {g["title"]: [x["text"] for x in g["lines"]] for g in FACTS.lines(found)}
 
 

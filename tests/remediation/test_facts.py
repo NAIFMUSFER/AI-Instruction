@@ -34,7 +34,9 @@ def raw(facts, kind=None, quote="", left=()):
 
 
 def read(text, *facts, kind=None, quote="", left=(), chosen=None):
-    return F.check(text, F.parse(raw(facts, kind, quote, left)), chosen)
+    """The reading of a few words. That they name no building is asked first, and is the subject of test_reading_list alone."""
+    found = F.check(text, F.parse(raw(facts, kind, quote, left)), chosen)
+    return dict(found, questions=[q for q in found["questions"] if q["why"] != "type_unknown"])
 
 
 def one(text, **fields):
@@ -373,7 +375,7 @@ class Guards(unittest.TestCase):
 
     def test_g5_the_scope_left_out(self):
         text = "كل دور فيه شقتين\nكل شقة ٣ غرف نوم ومجلس"
-        reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"))
+        reading = read(text, fact("flats", "شقتين", value=2), fact("rooms", "٣ غرف نوم", role="bedroom", value=3), fact("rooms", "ومجلس", role="majlis"), chosen="apartment")
         self.assertEqual([x["why"] for x in reading["lines"]], [["G5"]] * 3)
         self.assertEqual([[c["text"] for c in q["choices"]] for q in reading["questions"]],
                          [["لكل دور", "للمبنى كله"], ["لكل شقة", "للمبنى كله"], ["لكل شقة", "للمبنى كله"]])
@@ -554,10 +556,10 @@ class Questions(unittest.TestCase):
     def test_at_most_three_and_the_heaviest_first(self):
         text = "- 3 غرف نوم\n- بدون قبو\n- أرض 20 في 30\n- دورين\n- موقفين"
         reading = read(text, fact("parking", "موقفين", value=9), fact("rooms", "3 غرف نوم", role="bedroom", value=9), fact("basement", "بدون قبو"),
-                       fact("storeys", "دورين", total=9), fact("plot", "أرض 20 في 30", w=20, d=99))
+                       fact("storeys", "دورين", total=9), fact("plot", "أرض 20 في 30", w=20, d=99), chosen="villa")
         self.assertEqual([x["state"] for x in reading["lines"]], ["ask"] * 5)
         self.assertEqual([q["n"] for q in reading["questions"]], [5, 4, 3])
-        self.assertEqual(len(F.lines(reading)[0]["lines"]), 5, "the others stay in the list")
+        self.assertEqual(len(F.lines(reading)[1]["lines"]), 5, "the others stay in the list, after the type he chose")
 
     def test_one_side_of_the_land(self):
         text = "أرضي واجهتها 20 متر"

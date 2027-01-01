@@ -6,7 +6,7 @@
 
 // ── what the server answers ─────────────────────────────────────────────────
 const T={type:'نوع المبنى',site:'الأرض والموقع',building:'المبنى والأدوار',rooms:'الغرف والعناصر',refused:'ما لا تريده',
- wishes:'يصل إلى المصمم كما كتبتَه، ولا يقيسه ACS',ask:'نحتاج تأكيدك',mentioned:'ذكرتَه ولم نضعه في بند',aside:'قرأناه ولم نعدّه طلبًا'};
+ wishes:'يصل إلى المصمم كما كتبتَه، ولا نفحصه آليًا',ask:'نحتاج تأكيدك',mentioned:'ذكرتَه ولم نضعه في بند',aside:'قرأناه ولم نعدّه طلبًا'};
 const many=(one,two,few,more)=>n=>n===1?one:n===2?two:n<=10?n+' '+few:n+' '+more;
 const beds=many('غرفة نوم واحدة','غرفتا نوم','غرف نوم','غرفة نوم');
 const HOME='أبغى فيلا من دورين على أرض 20 × 30 م. في الأرضي مجلس رجال وصالة ومطبخين، وفوق 4 غرف نوم ولكل غرفة حمام، وفيها مصعد. بدون قبو. ولا تنسون ركن القهوة.';
@@ -36,6 +36,10 @@ const again=(by=3,edit=()=>{})=>{
  const b=home();b.lines.forEach(l=>{l.n+=by;if(l.against)l.against={...l.against,n:l.against.n+by};});
  edit(n=>b.lines.find(l=>l.n===n+by));return b;
 };
+// A building ACS has no name for: the page's own word rule asks «سكني أم منتجع؟», and does not read the area.
+const GYM='أبغى نادي رياضي لأهل الحي على أرض 20 × 30 م: صالة أجهزة في الدور الأرضي، وصالة كاراتيه فوقها، وركن عصير. والصالة 7 في 8 على الأقل. مساحة البناء بحدود 300 متر مربع.';
+const gym=()=>({type:null,lines:[{n:1,group:'site',say:()=>'أرض 20 × 30 م',quote:'أرض 20 × 30 م'},{n:2,group:'building',say:()=>'مسطح البناء 300 م² تقريبًا',quote:'مساحة البناء بحدود 300 متر مربع'}],
+ mentioned:[],aside:[],kinds:[{code:'residential',text:'سكني'},{code:'office',text:'مبنى مكاتب'},{code:'commercial',text:'مبنى تجاري'}]});
 // The same with «محلات», and no word of how many.
 const shops=()=>{const b=home();b.lines.push({n:10,group:'rooms',say:n=>n===null?'محلات في الدور الأرضي':many('محل','محلان','محلات','محلًا')(n)+' في الدور الأرضي',quote:'محلات',count:[null,1,10000],not:'بلا محلات'});return b;};
 // A long description: 41 lines, two questions (one that only his own words answer).
@@ -63,8 +67,11 @@ const plain=v=>v&&typeof v==='object'&&!Array.isArray(v);
 function listed(book,{answers={},changes={}}={}){
  if(!plain(answers)||!plain(changes)||Object.keys(answers).length>60||Object.keys(changes).length>60)bad('reading');
  const groups=Object.fromEntries(Object.keys(T).map(k=>[k,[]])),questions=[];
- for(const n of [...Object.keys(answers),...Object.keys(changes)])if(!book.lines.some(l=>String(l.n)===n))bad('no line '+n);
- if(book.type)groups.type.push({n:null,text:book.type,quote:book.type});
+ const kind=book.kinds?.find(c=>c.code===answers[0]);      // question 0 is of the building itself
+ if(answers[0]!==undefined&&!kind)bad('answer '+answers[0]);
+ for(const n of [...Object.keys(answers).filter(n=>n!=='0'),...Object.keys(changes)])if(!book.lines.some(l=>String(l.n)===n))bad('no line '+n);
+ if(book.kinds&&!kind)questions.push({n:0,why:'type_unknown',quote:'',text:'لم نعرف نوع المبنى من وصفك. ما أقرب نوع له؟',choices:book.kinds});
+ if(book.type||kind)groups.type.push({n:null,text:book.type||kind.text,quote:book.type||''});
  for(const l of book.lines){
   const code=answers[l.n],change=changes[l.n];
   const raised=l.against&&changes[l.against.n]?.value===l.against.value?{why:'G7',text:l.against.text,then:{},
@@ -158,4 +165,4 @@ class Reader{
   return {...answer,reading_facts:true,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
  }
 }
-module.exports={HOME,LONG,BOXED,MORE,boxed,again,shops,Reader,Refused,listed,home,long};
+module.exports={HOME,LONG,BOXED,MORE,GYM,gym,boxed,again,shops,Reader,Refused,listed,home,long};

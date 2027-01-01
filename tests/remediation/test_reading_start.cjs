@@ -7,7 +7,7 @@
 // ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
 const assert=require('node:assert/strict');
 const {cases,delay}=require('./lib_member_browser.cjs');
-const {HOME,LONG,BOXED,MORE,boxed,home,again,shops,Reader}=require('./lib_reading_server.cjs');
+const {HOME,LONG,BOXED,MORE,GYM,gym,boxed,home,again,shops,Reader}=require('./lib_reading_server.cjs');
 
 // The page of a signed-in customer whose server reads descriptions.
 async function reads(K,size,options){
@@ -410,6 +410,31 @@ async function large(K){
   assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
  }
 }
+// A building the page's word rule is not sure of («سكني أم منتجع؟»): his words are read first, and the list asks
+// about it once. Only a start without the reading is asked by the rule, as today.
+async function building(K){
+ const {server,context,page}=await reads(K,PHONE,{books:{[GYM]:gym}}),rule=()=>page.locator('#cwTypeAsk').isVisible();
+ await ask(page,GYM);await list(page);assert.equal(await rule(),false);
+ const box=await page.locator(dialog).innerText();
+ assert.match(box,/لم نعرف نوع المبنى من وصفك\. ما أقرب نوع له؟\s+سكني\s+مبنى مكاتب\s+مبنى تجاري\s+نوع آخر، أختاره فوق وصفي\s+اتركه للمصمم/);
+ assert.doesNotMatch(box,/نوع المبنى:/,'no second word for what is asked');
+ assert.match(box,/مسطح البناء 300 م² تقريبًا/);assert.doesNotMatch(box,/لم نقرأ/,'the list read it: the rule that did not is silent');
+ await fits(page);await K.shot(page,'393-13-type');
+ // Another type: back to the types above his words, and nothing started.
+ await press(page,'other 0');
+ await page.waitForFunction(()=>!document.querySelector('#cwPaidConfirm').open&&document.activeElement.id==='cwBrief'&&document.querySelector('#cwStatus').textContent.startsWith('لم يبدأ التصميم'),null,{timeout:10000});
+ await ask(page);await list(page);await press(page,'answer 0 commercial');await says(page,'سجّلنا جوابك: مبنى تجاري.');
+ assert.match(await page.locator('.cw-reading-lines').first().innerText(),/^نوع المبنى: مبنى تجاري/);await fits(page);
+ // The reading fails for his words as he changed them: what the rule could not read is said, and it asks before the start.
+ await leave(K,page);server.fails=['ACS_TIMEOUT','تعذّرت قراءة وصفك آليًا الآن: لم يصل الرد في وقته. ابدأ بوصفك كما كتبته، أو أعد المحاولة.'];
+ await ask(page,GYM.replace('عصير.','عصير وقهوة.'));
+ await page.waitForFunction(()=>document.querySelector('#cwPaidConfirmTitle').textContent==='تعذّرت قراءة وصفك آليًا الآن',null,{timeout:20000});
+ assert.match(await page.locator('#cwPaidConfirmNotDone').innerText(),/لم نقرأ/);
+ await page.locator('#cwConfirmGenerate').click();await page.locator('#cwTypeAsk').waitFor({state:'visible',timeout:10000});
+ assert.match(await page.locator('#cwTypeAskText').innerText(),/^هل تقصد «سكني»/);assert.deepEqual(server.designs,[],'nothing is sent before he answers');
+ // Answered there, the choice is his: the next start goes.
+ await page.locator('#cwTypeAsk [data-answer="residential"]').click();assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);assert.deepEqual(context.outside,[]);
+}
 // The list in the dark colours of a phone at night.
 async function dark(K){
  const {context,page}=await reads(K,{...PHONE,scheme:'dark'},{books:{[HOME]:()=>({...home(),type:null})}});
@@ -433,5 +458,6 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['boxes','a box that says otherwise than his words is shown with the list',boxes],
  ['box-asked','the same box as a question: said once, with what becomes of it if he leaves it',boxAsked],
  ['large','at twice the size, and with letters twice as large, nothing is cut and the foot leaves the list its room',large],
+ ['building','a building the word rule is not sure of: read first, asked once on the list',building],
  ['dark','the list in dark colours',dark],
 ]);

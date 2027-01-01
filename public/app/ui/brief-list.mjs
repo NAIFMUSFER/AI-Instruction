@@ -38,6 +38,7 @@ export const TEXT={
   wrong:'ليس صحيحًا',
   write:'اكتب الصحيح في وصفك',
   writeType:'اختر النوع الصحيح فوق وصفك',
+  otherType:'نوع آخر، أختاره فوق وصفي',
   shut:'أغلق',
   less:'أنقص واحدًا',
   more:'زد واحدًا',
@@ -431,13 +432,14 @@ export function openReading({clashes=[],note='',kind='',...asked}){
   const flow=readingFlow(asked,event=>draw(event));
   let dialog=null,foot=null,sizes=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
   // The line being changed, how it stood when he opened it and before he typed; whether the whole list is shown.
-  let open=null,was=null,sure=null,all=false,focused=null;
+  let open=null,was=null,sure=null,all=false,focused=null,notes=null;
   const part=id=>dialog.querySelector('#'+id);
   const say=text=>{if(text&&text!==said){said=text;live.textContent=text;}};
 
   // The dialog of today is filled by its caller; what this list changes in it is put back when it closes.
-  function attach(on){
-    dialog=on;
+  // notes(listed): today's «ما لا نرسمه بعد», without what the page's own rules could not read where the list stands.
+  function attach(on,fill=()=>{}){
+    dialog=on;notes=fill;
     const text=part('cwPaidConfirmText'),nodes=['cwPaidConfirmTitle','cwConfirmGenerate','cwEditRequest','cwCancelGenerate'].map(part);
     before={words:[...text.childNodes],texts:nodes.map(n=>[n,n.textContent]),
       hidden:['cwPaidConfirmDoubts','cwPaidConfirmHeld','cwPaidConfirmNotDone','cwConfirmGenerate','cwEditRequest'].map(id=>[part(id),part(id).hidden])};
@@ -484,8 +486,9 @@ export function openReading({clashes=[],note='',kind='',...asked}){
     text.replaceChildren(...(wait?[TEXT.waitingSent,...(link?[' ',link]:[])]:before.words));
     // The list says the type as it was read: a second word for it, the page's own, is not said under it.
     const today=before.words[0]?.textContent||'';
-    if(!wait&&!fail&&kind&&today.startsWith(kind)&&flow.view().groups.some(g=>g.kind==='type'))text.firstChild.replaceWith(today.slice(kind.length));
-    doubts[0].hidden=fail?doubts[1]:true;heldRows[0].hidden=fail?heldRows[1]:true;notDone[0].hidden=wait||notDone[1];
+    if(!wait&&!fail&&kind&&today.startsWith(kind))text.firstChild.replaceWith(today.slice(kind.length));
+    doubts[0].hidden=fail?doubts[1]:true;heldRows[0].hidden=fail?heldRows[1]:true;
+    notes(!fail);if(wait)notDone[0].hidden=true;
     go[0].hidden=wait;go[0].textContent=fail?TEXT.asWritten:TEXT.start;
     // The list does not hold all he may want to mend: the way back to his words is always beside it.
     edit[0].hidden=wait||fail&&edit[1];if(!fail)edit[0].textContent=TEXT.edit;
@@ -582,6 +585,8 @@ export function openReading({clashes=[],note='',kind='',...asked}){
         const b=press(c.text,row,'answer '+q.n+' '+c.code,()=>{last={question:q.n};flow.answer(q.n,now(flow.view()).answer===c.code?null:c.code);});
         refresh.push(view=>{const x=now(view);b.textContent=x.choices.find(k=>k.code===c.code)?.text||c.text;b.setAttribute('aria-pressed',String(x.answer===c.code));});
       }
+      // A type that is none of these is among the chips above his words.
+      if(q.why==='type_unknown')press(TEXT.otherType,row,'other '+q.n,()=>dialog.close('edit'));
       // Nothing to press answers it: his own words do.
       if(!q.choices.length)press(TEXT.complete,row,'complete '+q.n,()=>dialog.close('edit'));
       const leave=press(TEXT.leave,row,'leave '+q.n,()=>{last={question:q.n};flow.leave(q.n);},'cw-reading-leave');

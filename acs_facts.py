@@ -1509,12 +1509,16 @@ def check(text, reply, building_type=None):
             "questions": _questions(text, lines, pairs, asked_type), "mentioned": _mentioned(text, reply, lines), "aside": aside}
 
 
+_KINDS_OF_BUILDING = ("residential", "office", "commercial")      # offered where the AI names none of ACS's types: a gym, a charity's seat, a room for his mother
+
+
 def _type(text, reply, chosen):
     """(the type of the building, its question or None)."""
     chosen = chosen.lower() if isinstance(chosen, str) and P.program(chosen) else None
     said_type, quote = reply["building_type"], reply["type_quote"]
     if not (chosen or said_type):
-        return None, None
+        return None, {"n": 0, "why": "type_unknown", "quote": "", "text": SPEC["questions"]["type_unknown"],
+                      "choices": [{"code": t, "text": P.program(t)["name_ar"]} for t in _KINDS_OF_BUILDING]}
     his = bool(quote) and bool(places(text, quote))
     name, rooms_of = lambda pid: P.program(pid)["name_ar"], lambda pid: P.program(pid)["categories"]
     own = _NOT_THE_TYPE.sub(" ", said(quote).low)          # without who lives in it
@@ -2304,6 +2308,7 @@ def settled(text, reply, building_type=None, answers=None, changes=None):
         else:
             raise NotHis("type")
         base = check(text, reply, building_type)
+        base["questions"] = [q for q in base["questions"] if q["n"] != 0]          # asked once: «لا» names no other type
     his = _His(text, base)
     if any(n not in his.numbers for n in (*answers, *changes)):
         raise NotHis("line")

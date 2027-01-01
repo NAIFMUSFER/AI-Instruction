@@ -1592,10 +1592,10 @@ function confirmPaid(text,go,title='بدء توليد بالذكاء الاصط�
   for(const item of held?.items||[])el('li',item,list);
   list.hidden=!list.children.length;$('cwPaidConfirmMore').textContent=held?.more||'';
   const explain=strict?unverifiedLead:notDoneLead;
-  const lines=fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),notDone,explain),doubts=held?.doubts||[];
+  const fill=rows=>fillNotDone($('cwPaidConfirmNotDone'),$('cwPaidConfirmNotDoneLead'),$('cwPaidConfirmNotDoneList'),rows,explain),lines=fill(notDone),doubts=held?.doubts||[];
   fillDoubts($('cwPaidConfirmDoubts'),held,$('cwConfirmGenerate'),$('cwEditRequest'));$('cwEditRequest').hidden=!lines.length&&!doubts.length;
   if(typeof dialog.showModal!=='function')return Promise.resolve(window.confirm(doubts.length?[...doubts,text].join('\n'):lines.length?text+'\n'+explain(lines.length,notDone.some(i=>i?.unread))+'\n'+lines.join('\n'):text));
-  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;held?.read?.open(dialog);});
+  return new Promise(resolve=>{dialog.returnValue='';dialog.addEventListener('close',()=>{if(dialog.returnValue==='edit')editRequest();resolve(dialog.returnValue==='go');},{once:true});dialog.showModal();$('cwCancelGenerate').focus({preventScroll:true});dialog.scrollTop=0;held?.read?.open(dialog,listed=>fill(listed?notDone.filter(i=>!i?.unread):notDone));});
 }
 // «تعديل الطلب»: back to his description, nothing started.
 function editRequest(){step(1,{record:true});$('cwBrief')?.focus();}
@@ -1763,7 +1763,9 @@ async function designFull(){
   if(!brief&&!uploaded)throw new Error('اكتب وصف مشروعك أولًا.');
   // Over the designer's limit nothing is sent; the numbers are said (owner 2026-11-30).
   if(briefLength(brief)>designerBriefMax())throw new Error(overLimitText(briefLength(brief),designerBriefMax()));
-  if(typePick.ask())return;
+  // Where ACS reads his words first, the type is the reading's: the word rule asks only where there is no list.
+  const listed=state?.reading_facts===true&&!uploaded;
+  if(!listed&&typePick.ask())return;
   if(uploaded&&!typePick.chosen())throw new Error(typePick.forUpload());
   if(state&&!(state.designer_remaining>0))await freshTrialBalance();
   if(trialUsedUp(state))throw new Error(trialUsedUp(state)+' لم يُرسل شيء.');
@@ -1780,6 +1782,7 @@ async function designFull(){
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   // Where ACS reads his words first, the same dialog says back what it understood (ui/brief-list.mjs).
   const kind=typePick.line(),read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),clashes:boxClashes(own,stated.requirements,typed.clashes),note,kind});
+  if(listed&&!read&&typePick.ask())return;
   const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',read?{...holds,read}:holds,undefined,kind,true);
   const notStarted=()=>read?status(read.left()):status('لم يبدأ التصميم. '+(uploaded?'مخططك المرفوع محفوظ في مشروعك'+keptHere(brief):BRIEF_KEPT_HERE));
@@ -1792,6 +1795,7 @@ async function designFull(){
     notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
+  if(read&&!read.command()&&typePick.ask())return;      // the reading failed, and he starts from his words alone
   // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
   // With the reading, its lines stand for what the page's own rules read in his words: only his boxes go beside it.
   const reading=read?.command(),said=reading?read.clashes():holds?.said||[],rows=reading?stated.requirements.filter(r=>r.source_id==='brief:form'):stated.requirements;
