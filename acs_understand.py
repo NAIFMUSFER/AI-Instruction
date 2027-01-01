@@ -1806,6 +1806,23 @@ def call_llm_repair(description, building, issues, model=None,
                     strategy=strategy, telemetry=telemetry)
 
 
+def _his_lines_rule(lines):
+    """What the reply says of the numbers he asked for before, where his description was read into a list
+    (acs_brief_check.his_lines, read back by _follow_told); nothing for any other edit."""
+    if not lines:
+        return ""
+    return (
+        "هذه طلبات العميل القائمة على هذا المخطط، مرقّمة:\n"
+        + "\n".join("%d. %s" % (n, line) for n, line in enumerate(lines, 1)) +
+        "\nأضف إلى chat_outcome مفتاح lines: قائمة بكل طلب من هذه يتكلم تعديله عن عدده، نفّذته أو لم تنفّذه: "
+        "{\"line\": <رقم الطلب>, \"to\": <العدد الذي استقر عليه>, \"quote\": \"<كلماته عن هذا العدد كما كتبها>\"}.\n"
+        "- خذ العدد من كلامه لا من المخطط. وإن طلب زيادة أو إنقاصًا فاكتب \"by\" بدل to: 1 لواحدة أكثر، و-1 لواحدة أقل.\n"
+        "- إن غيّر رأيه داخل التعديل نفسه فخذ آخر ما استقر عليه، وإن رجع إلى ما كان فاكتب \"to\": \"same\".\n"
+        "- إن خصّ بتعديله بعض ما يشمله الطلب وحده (شقة أو دورًا بعينه) فاكتب \"to\": \"part\".\n"
+        "- إن لم يتضح ما استقر عليه، أو أعطى الكل عددًا وبعضهم عددًا آخر، فاكتب \"to\": null.\n"
+        "- عدد شيء آخر يذكره (أولاده، عرض الشارع، المقاعد) ليس عددًا لطلب. ولا تذكر طلبًا لم يتكلم عن عدده.\n\n")
+
+
 def edit_request(building, notes):
     """The request for ``notes`` on a saved plan: (the plan staged for it, the opening ids
     it repeats already, the plan as shown, the prompt). ``edited`` applies the reply. Used
@@ -1891,6 +1908,7 @@ def edit_request(building, notes):
         "طلبات الألوان: استخدم wall_color / floor_color / ceiling_color على الغرفة المعنيّة وحدها "
         "(وcolor داخل كائن الباب للأبواب)، بصيغة #RRGGBB حسب جدول الألوان أعلاه. "
         "وإن كان قالب الدور مشتركاً بين عدّة levels فانسخه في copies للدور المطلوب وحده قبل التلوين.\n\n"
+        + _his_lines_rule([line for n in notes for line in n.get("his_lines") or ()]) +
         "طلبات التعديل:\n" + "\n".join(lines) +
         "\n\nالنموذج الحالي:\n" + json.dumps(shown, ensure_ascii=False, separators=(",", ":"))
     )

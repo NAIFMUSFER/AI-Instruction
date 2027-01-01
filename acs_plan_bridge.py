@@ -330,6 +330,11 @@ def chat_outcome(candidate: dict) -> dict | None:
     if isinstance(requested, list) and len(requested) == 2 and all(
             type(v) in (int, float) and 0.5 <= v <= 200 for v in requested):
         out['requested'] = [float(requested[0]), float(requested[1])]
+    # What it says he asks for the numbers of his list (acs_brief_check.his_lines): held to his words there.
+    lines = said.get('lines')
+    if isinstance(lines, list):
+        out['lines'] = [{k: one[k] for k in ('line', 'to', 'by', 'quote') if k in one} for one in lines[:80]
+                        if isinstance(one, dict) and type(one.get('line')) is int and isinstance(one.get('quote') or '', str)]
     return out
 
 
@@ -1478,7 +1483,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     import acs_brief_check
     brief, requirements, followed = acs_brief_check.follow_chat_request(
         before.model, detached_candidate, before.brief, json.loads(before.requirements_json),
-        '\n'.join(n['text'] for n in parsed_notes))
+        '\n'.join(n['text'] for n in parsed_notes), (outcome or {}).get('lines'))
     if followed:
         meta = detached_candidate.get('meta')
         if not isinstance(meta, dict):
@@ -1505,6 +1510,13 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
 CHAT_FOLLOWED_LEAD = 'غيّر تعديلك بالكتابة طلبك: '
 
 
+def with_his_lines(notes, revision):
+    """The notes as the AI is given them: with the numbered lines of his list, where an AI read his description."""
+    from acs_brief_check import his_lines
+    lines = his_lines(json.loads(revision.requirements_json), revision.brief)
+    return [*notes[:-1], dict(notes[-1], his_lines=lines)] if lines else notes
+
+
 def propose_bound_chat_edit(workspace, notes: list[dict], *,
                             expected_head: str, model=None):
     """Propose one synchronous chat edit against server-held revision-bound locks.
@@ -1519,7 +1531,7 @@ def propose_bound_chat_edit(workspace, notes: list[dict], *,
     """
     before, parsed_notes = _bound_chat_edit_context(workspace, notes, expected_head)
     import acs_understand as U
-    candidate = U.apply_notes(before.model, parsed_notes, model=model)
+    candidate = U.apply_notes(before.model, with_his_lines(parsed_notes, before), model=model)
     # Re-enter the provider-free admission seam after provider execution. This
     # intentionally re-checks expected_head so concurrent edits cannot be
     # admitted merely because provider work began against an older revision.
