@@ -86,6 +86,22 @@ export function pollDelay(job,hidden=false,now=Date.now()){
   return Number.isFinite(age)&&age<60000?4000:15000;
 }
 
+/**
+ * What became of a paid start whose answer was lost. The server knows of a start from the moment it arrives
+ * (acs_workspace_http._told): on its way, refused with a reason, or never received. The last is believed only after four
+ * answers over 14 seconds, since the request may still be travelling.
+ * p: the page's progress state; returns the sentence to show while asking again, 'refused' or 'lost'.
+ */
+export const START_TOLD=new Set(['START_BEING_ADMITTED','START_REFUSED','REVISION_NOT_FOUND']);
+export function startFate(p,e,now=Date.now()){
+  if(e.code==='START_REFUSED')return 'refused';
+  if(e.code==='START_BEING_ADMITTED'){p.missing=0;return e.message;}
+  p.missing=(p.missing||0)+1;if(p.missing===1)p.missingAt=now;
+  return p.missing<4||now-p.missingAt<14000?'نتأكد هل وصل طلبك إلى الخادم. لا ترسل طلبًا جديدًا قبل أن يظهر الجواب.':'lost';
+}
+export const lostWords=kept=>'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك'+(kept?'، وما كتبته كما هو':'')+'. أرسل طلبك مرة أخرى.';
+export const ARRIVED='وصل طلبك السابق إلى الخادم بعد انقطاع الاتصال، ولم يُرسل غيره. نتابعه هنا الآن.';
+
 // How long one workspace call may take. A file is read whole; a design's start opens
 // the designer's session before the server answers (audit UXD-13: 20 s was too short).
 export const callTimeout=action=>action==='artifact'||action==='designer_file'||action==='designer_booklet'?90000:action==='design'?60000:20000;

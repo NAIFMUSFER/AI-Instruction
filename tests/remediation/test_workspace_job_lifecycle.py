@@ -291,9 +291,8 @@ class ChatEditAccounting(Harness):
         self.assertEqual(self.limiter.calls, ["edit"])
 
 
-class OnePaidJobPerProject(Harness):
-    """Two tabs (or two resumes of one failed job) each paid the provider; only
-    one could ever pass the head compare-and-swap."""
+class HeldWorker(Harness):
+    """The worker of an admitted job waits until ``drain``."""
 
     def setUp(self):
         super().setUp()
@@ -311,6 +310,11 @@ class OnePaidJobPerProject(Harness):
         self.gate.set()
         await asyncio.gather(*list(self.middleware.tasks))
         self.assertEqual(H.ACTIVE_PROJECTS, {})
+
+
+class OnePaidJobPerProject(HeldWorker):
+    """Two tabs (or two resumes of one failed job) each paid the provider; only
+    one could ever pass the head compare-and-swap."""
 
     async def test_concurrent_jobs_with_different_ids_admit_only_one(self):
         first, second = await asyncio.gather(call(self.middleware, command()),
@@ -366,6 +370,85 @@ class OnePaidJobPerProject(Harness):
         self.assertEqual(sorted([first[0], second[0]]), [202, 409])
         self.assertEqual(len(self.started), 1)
         await self.drain()
+
+
+class AStartWhoseAnswerWasLost(HeldWorker):
+    """Live 1 January 2027: a page that lost the answer of a paid start asks by the job's id. The row is written last
+    (his words alone may take half a minute to read), so "no such job" is not yet "nothing began"."""
+
+    async def ask(self, job=JOB):
+        status, body = await call(self.middleware, {"action": "job", "job_id": job})
+        return status, body.get("error", {}).get("code"), body.get("error", {}).get("message"), body.get("job")
+
+    async def test_a_start_on_its_way_is_never_told_as_unknown(self):
+        reading, go_on = threading.Event(), threading.Event()
+
+        def slow(*args):
+            reading.set()
+            go_on.wait(20)
+            return self.workspace
+        self.assertEqual((await self.ask())[:2], (404, "REVISION_NOT_FOUND"), "never received")
+        third = "55555555-5555-4555-8555-555555555555"
+        for action, job in (("generate", JOB), ("chat_edit", third)):
+            with self.subTest(action), patch.object(H.SERVICE, "workspace", slow):
+                reading.clear()
+                go_on.clear()
+                sent = asyncio.create_task(call(self.middleware, dict(command(), action=action, job_id=job)))
+                await asyncio.to_thread(reading.wait, 20)
+                status, code, message, _ = await self.ask(job)
+                self.assertEqual((status, code), (409, "START_BEING_ADMITTED"))
+                self.assertIn("وصل طلبك إلى الخادم", message)
+                self.assertEqual((await self.ask(OTHER))[1], "REVISION_NOT_FOUND", "another id is not his start")
+                go_on.set()
+                await sent
+        await self.drain()
+        H.STARTS.clear()
+
+    async def test_an_admitted_start_is_found_and_nothing_is_kept_of_it(self):
+        self.assertEqual((await call(self.middleware, command()))[0], 202)
+        self.assertEqual((await self.ask())[3]["state"], "RUNNING")
+        self.assertEqual(H.STARTS, {})
+        await self.drain()
+
+    async def test_a_refused_start_keeps_its_reason_for_the_page_that_lost_it(self):
+        self.addCleanup(H.STARTS.clear)
+        self.workspace = Workspace("someone-else-saved")
+        status, body = await call(self.middleware, command())
+        self.assertEqual(status, 409)
+        self.assertEqual((await self.ask())[:3], (409, "START_REFUSED", body["error"]["message"]))
+        # A refusal without an answer of ours (a fault of the server) says that nothing began.
+        with patch.object(H.WorkspaceMiddleware, "_start_design", side_effect=RuntimeError("x")):
+            self.assertEqual((await call(self.middleware, dict(command(), action="design", job_id=OTHER)))[0], 503)
+        status, code, message, _ = await self.ask(OTHER)
+        self.assertEqual((status, code), (409, "START_REFUSED"))
+        self.assertIn("لم يبدأ شيء", message)
+        # Sent again with the same id, and admitted: the old refusal is gone.
+        self.workspace = Workspace()
+        self.assertEqual((await call(self.middleware, command()))[0], 202)
+        self.assertEqual((await self.ask())[3]["state"], "RUNNING")
+        await self.drain()
+
+    async def test_another_account_is_told_nothing_of_it(self):
+        self.addCleanup(H.STARTS.clear)
+        self.workspace = Workspace("someone-else-saved")
+        await call(self.middleware, command())
+
+        async def someone_else(scope, send):
+            scope["state"]["authenticated_user_id"] = "99999999-9999-4999-8999-999999999999"
+            return True
+        with patch.object(H.AUTH, "authorize_asgi", someone_else):
+            self.assertEqual((await self.ask())[:2], (404, "REVISION_NOT_FOUND"))
+
+    async def test_what_is_kept_of_refusals_has_an_end(self):
+        self.addCleanup(H.STARTS.clear)
+        self.workspace = Workspace("someone-else-saved")
+        with patch.object(H, "STARTS_KEPT", 3):
+            for n in range(9):
+                await call(self.middleware, dict(command(), job_id="33333333-3333-4333-8333-33333333333%d" % n))
+        self.assertLessEqual(len(H.STARTS), 3)
+        with patch.object(H, "STARTS_KEPT_S", -1):
+            await call(self.middleware, command())
+        self.assertEqual([key[2] for key in H.STARTS], [JOB])
 
 
 class GeneratedVersionChoice(unittest.IsolatedAsyncioTestCase):
