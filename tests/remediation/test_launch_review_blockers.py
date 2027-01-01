@@ -64,8 +64,7 @@ def node():
 
 
 def run_page(script, payload):
-    """Runs ``script`` in node over the page's site functions (the slice the site
-    tests evaluate, plus the plan drawing with a stub SVG document)."""
+    """Runs ``script`` in node over the page's own site functions, with a stub SVG document."""
     result = subprocess.run([node(), "--input-type=module", "-e", script], cwd=ROOT, check=True,
                             input=json.dumps(payload).encode(), stdout=subprocess.PIPE)
     return json.loads(result.stdout)
@@ -74,24 +73,18 @@ def run_page(script, payload):
 # The page's site reader, its parking twin, its legend and its plan drawing, run
 # with a stub document that records the SVG it is asked to draw.
 PAGE = r"""
-import fs from 'node:fs';import vm from 'node:vm';
-import {clearLabelSpot,paintOrder} from './public/app/core/plan-labels.mjs';
-import {siteFeatures,siteParking} from './public/app/core/site-reading.mjs';
-const source=fs.readFileSync('public/app/ui/connected-workspace.mjs','utf8');
-const start=source.indexOf('function svg(tag'),end=source.indexOf('// The rectangle on the wall centrelines');
-if(!(start>0&&end>start))throw new Error('the plan drawing is not found');
+import fs from 'node:fs';
+import {siteParking} from './public/app/core/site-reading.mjs';
+import {drawSiteFeatures,siteLegend} from './public/app/ui/site-drawing.mjs';
 const made=[];
 const node=tag=>({tag,attrs:{},kids:[],textContent:'',setAttribute(k,v){this.attrs[k]=v;},append(c){this.kids.push(c);}});
 const plan=node('svg');
-const context=vm.createContext({document:{createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;}},$:id=>plan,
-  clearLabelSpot,paintOrder,siteFeatures,siteParking});
-vm.runInContext(source.slice(start,end)
-  +';globalThis.siteLegend=siteLegend;globalThis.drawSiteFeatures=drawSiteFeatures;',context);
+globalThis.document={createElementNS:(ns,tag)=>{const n=node(tag);made.push(n);return n;},getElementById:id=>plan};
 const input=JSON.parse(fs.readFileSync(0,'utf8'));
-const out={parking:input.sites.map(site=>context.siteParking(site))};
+const out={parking:input.sites.map(site=>siteParking(site))};
 if(input.draw){
-  out.kinds=context.drawSiteFeatures(input.draw,40);
-  out.legend=context.siteLegend(out.kinds);
+  out.kinds=drawSiteFeatures(input.draw,40);
+  out.legend=siteLegend(out.kinds);
   out.texts=made.filter(n=>n.tag==='text').map(n=>n.textContent);
   out.stalls=made.filter(n=>n.tag==='rect'&&n.attrs.fill==='none').map(n=>[n.attrs.x,n.attrs.y,n.attrs.width,n.attrs.height]);
 }
