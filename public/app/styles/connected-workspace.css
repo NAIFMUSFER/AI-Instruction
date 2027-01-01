@@ -503,7 +503,7 @@ body.acs-member-open #designWorkspace[hidden] > :not(dialog):not(#cwToast) { dis
 #designWorkspace #cwBriefVoiceRow{margin-top:8px}
 #designWorkspace #cwBriefVoiceRow .acs-voice-button{padding-block:4px}
 #designWorkspace #cwBriefVoiceNote{margin-top:4px;font-size:13px;line-height:1.55}
-#designWorkspace .cw-designer-concept{font-size:14px;line-height:1.55}
+#designWorkspace :is(.cw-designer-concept,#cwDesignSends){font-size:14px;line-height:1.55}
 #designWorkspace #cwDesignerTitle{font-size:15px}
 #designWorkspace #cwDesigner > details{padding:0;margin:0}
 #designWorkspace #cwDesigner{padding-block-start:6px}

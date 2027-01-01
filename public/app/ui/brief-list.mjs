@@ -431,7 +431,7 @@ const press=(text,to,key,act,cls='')=>{const b=el('button',text,to,cls);b.type='
 // clashes: his boxes that say otherwise than his words (design-start.mjs boxClashes). note: what his other boxes
 // did (design-start.mjs typedNote). kind: the type the page goes by, said first in today's dialog
 // (building-type.mjs line). The rest is readingFlow's.
-export function openReading({clashes=[],note='',kind='',...asked}){
+export function openReading({clashes=[],note='',kind='',terms='',...asked}){
   const flow=readingFlow(asked,event=>draw(event));
   let dialog=null,foot=null,sizes=null,box=null,body=null,live=null,clock=null,ticker=null,before=null,shape='',refresh=[],said='';
   // The line being changed, how it stood when he opened it and before he typed; whether the whole list is shown.
@@ -560,6 +560,7 @@ export function openReading({clashes=[],note='',kind='',...asked}){
 
   function build(view,fold){
     if(fold.total||view.questions.length)el('p',TEXT.lead,body);else el('p',TEXT.nothing,body);
+    if(terms)el('p',terms,body,'cw-muted');
     const more=el('p','',body,'cw-reading-more');refresh.push(()=>{more.textContent=flow.late?TEXT.offline:flow.note;more.hidden=!more.textContent;});
     if(flow.gone.length)press(TEXT.done,told(TEXT.gone,flow.gone,TEXT.goneNext),'seen',()=>flow.seen());
     if(view.questions.length)questions(view.questions);

@@ -163,7 +163,7 @@ console.log('PASS the forklift parking zone is named in Arabic');
   // One layout drawn for two storeys and a finding about the second alone (26 December 2026): the server names it.
   assert.equal(findingPlace({...findings[0], place: 'الموزع – الدور الثاني'}, name), 'الموزع – الدور الثاني');
   const titles = {ROOM_NO_EXTERIOR_WINDOW: 'غرفة بلا نافذة خارجية', STAIR_FIT: 'غرفة درج لا تتسع لدرج بالحدود الدنيا',
-    PROGRAM_LEVEL_ROOMS: 'عدد غرف دور يخالف برنامجه المؤكد', BRIEF_NOT_COMPARED: 'رقم من وصفك لم يُقارن بالتصميم'};
+    PROGRAM_LEVEL_ROOMS: 'عدد غرف دور يخالف برنامجه المؤكد', BRIEF_NOT_COMPARED: 'بند من وصفك لم يُقارن بالتصميم'};
   const shown = placedTitles(findings.map(issue => ({title: titles[issue.code], place: findingPlace(issue, name)})));
   assert.deepEqual(shown, [
     'غرفة بلا نافذة خارجية · غرفة نوم ١ - الشقة ١ – الدور الأرضي',
@@ -171,7 +171,7 @@ console.log('PASS the forklift parking zone is named in Arabic');
     'غرفة درج لا تتسع لدرج بالحدود الدنيا',
     'عدد غرف دور يخالف برنامجه المؤكد · الدور الأول · غرف النوم',
     'عدد غرف دور يخالف برنامجه المؤكد · الدور الأول · الحمامات ودورات المياه',
-    'رقم من وصفك لم يُقارن بالتصميم']);
+    'بند من وصفك لم يُقارن بالتصميم']);
   assert.equal(new Set(shown).size, shown.length, 'no two titles in the list read the same');
   // The review list shows these titles; each finding's message is left as it is.
   const workspace = readFileSync(new URL('../../public/app/ui/connected-workspace.mjs', import.meta.url), 'utf8');

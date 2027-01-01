@@ -3,7 +3,7 @@ import {parseReviewFile} from '../core/plan-review-packet.mjs';
 // The delivered files' checks, shared with the studio's approved model (owner 2026-12-17).
 import {approvedModel,decodeBase64 as bytes64,verifyArtifactDelivery} from '../core/approved-files.mjs';
 import {PLAN_BRIEF,briefLength,createBriefEditor,fromList,overLimitText,typedText as ownerWords} from './brief-review.mjs';
-import {DESIGN_MINUTES,createBuildingType,designConfirmation,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp,usualMinutes} from './building-type.mjs';
+import {DESIGN_MINUTES,createBuildingType,designConfirmation,designTerms,fillDesignerFields,resetTrialBalance,takeTrialBalance,trialLimit,trialUsedUp,usualMinutes} from './building-type.mjs';
 import {createPlotRules} from './plot-rules.mjs';
 import {createPlanUpload,TRANSCRIPTION} from './plan-upload.mjs';
 import {createResidentialOptions} from './residential-options.mjs';
@@ -68,6 +68,7 @@ export const PLAN_TO_PROVIDER='نرسل المخطط إلى خدمة خارجي�
 // Audit PDPL-05: a design from the description alone said nothing of where it goes.
 // public/privacy.html (section 2) says the same: the session stays at the provider.
 export const BRIEF_TO_PROVIDER='نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية. عند إرفاق مخطط أو تعذّر بدء الطلب، نستخدم خدمة بديلة تحتفظ بجلسة التصميم.';
+export const BRIEF_READ_FIRST='عند الضغط نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية لنقرأه، ثم نعرض عليك ما فهمناه قبل أن يبدأ التصميم.';
 
 const $ = id => document.getElementById(id);
 // Live QA 2026-12-10: the project a tab opens stays that tab's on refresh (sessionStorage),
@@ -77,7 +78,7 @@ const scopeNames = {rectangular_geometry:'الأبعاد والتداخلات',p
 const ROOM_SIZE_ACCEPT={proposed:'أوافق على المقاس المقترح',short:'أوافق على المقاس المنفّذ'};
 // Owner 2026-12-01: a room's size is clear between the wall faces (the server measures it, acs_room_dimensions).
 const clearOf=item=>state?.room_sizes?.clear?.[item.source.template+'/'+item.source.room_id]||null;
-const issueNames = {ROOM_FEATURE_OUTPUT_PENDING:'بروز أو شطف من مراجعة سابقة، أعد المراجعة',ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'رقم من وصفك لم يُقارن بالتصميم',BRIEF_UNCLEAR:'عبارة في وصفك تحتاج توضيحك',STATED_SHAPE_DRAWN_STRAIGHT:'شكل طلبته لم يُرسم كاملًا',STATED_FEATURE_NOT_DRAWN:'عنصر طلبته لا يرسمه ACS بعد',UNSUPPORTED_NON_RECTANGULAR_SPACE:'غرفة مرسومة بشكل غير مستطيل',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
+const issueNames = {ROOM_FEATURE_OUTPUT_PENDING:'بروز أو شطف من مراجعة سابقة، أعد المراجعة',ROOM_NO_EXTERIOR_WINDOW:'غرفة بلا نافذة خارجية',ROOM_TOO_NARROW:'غرفة أضيق من الحد العملي',BRIEF_NOT_COMPARED:'بند من وصفك لم يُقارن بالتصميم',BRIEF_UNCLEAR:'عبارة في وصفك تحتاج توضيحك',STATED_SHAPE_DRAWN_STRAIGHT:'شكل طلبته لم يُرسم كاملًا',STATED_FEATURE_NOT_DRAWN:'عنصر طلبته لا يرسمه ACS بعد',UNSUPPORTED_NON_RECTANGULAR_SPACE:'غرفة مرسومة بشكل غير مستطيل',PROGRAM_NOT_CONFIRMED:'لم يؤكد برنامج المتطلبات',REQUIREMENT_MISMATCH:'المخطط لا يحقق متطلبًا مؤكدًا',REQUIREMENT_NOT_MEASURABLE:'متطلب مؤكد لم يُقس في التصميم',SPACE_SHAPE_UNRESOLVED:'فراغ شكله في المخطط الأصلي غير مستطيل يحتاج قرارك',REQUIREMENT_NOT_SPECIFIED:'يوجد متطلب لم تحدد قيمته',INFERENCE_NOT_CONFIRMED:'متطلب مقترح يحتاج التأكيد',PLAN_ZONE_UNRESOLVED:'منطقة تحتاج استكمال هندستها',VERIFICATION_UNAVAILABLE:'تعذّر إكمال التحقق',ACS_GEOMETRY_FINDING:'ملاحظة في الأبعاد أو الفتحات تحتاج المراجعة',WAREHOUSE_EXPANSION_RESERVE_INTRUSION:'التخطيط يشغل جزءًا من مساحة التوسّع المعلنة',WAREHOUSE_EXPANSION_RESERVE_NOT_VERIFIED:'تحتاج مساحة التوسّع المعلنة إلى هندسة قابلة للتحقق',PLAN_INTERIOR_VOID:'فراغ داخل المبنى لا تغطيه أي غرفة',EDIT_LEFT_GAP:'التعديل ترك فراغًا داخل المبنى',EDIT_VEHICLE_DOOR_NARROWED:'باب مرور الرافعات ضاق عن الحد الأدنى',DOOR_OPENS_ONTO_GAP:'باب يفتح على فجوة بين غرفتين'};
 // A mapping keyed by room use (the area tables): Arabic uses, as the room list names them.
 const ROLE_METRIC=/_by_role(?:_m2)?$/;
 const value = (v, roles=false) => v == null ? 'غير متحقق' : typeof v === 'object'
@@ -1680,7 +1681,7 @@ async function designFull(){
   const note=typedNote(typed,false,!!brief);
   const holds=brief||stated.requirements.length||note?await designHeld(api,sent,stated.requirements,source,doubts,note,!!brief,[...typed.lines,...typed.same]):null;
   // Where ACS reads his words first, the same dialog says back what it understood (ui/brief-list.mjs).
-  const kind=typePick.line(),read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),clashes:boxClashes(own,stated.requirements,typed.clashes),note,kind});
+  const kind=typePick.line(),read=uploaded||!brief?null:await startReading(state,{api,project:projectId,text:sent,type:typePick.chosen(),terms:designTerms(state),clashes:boxClashes(own,stated.requirements,typed.clashes),note,kind});
   if(listed&&!read&&typePick.ask())return;
   const go=uploaded?confirmPaid(planUpload.named(source)+' '+designConfirmation(state,BRIEF_TO_PROVIDER,PLAN_TO_PROVIDER),'ابدأ التصميم من مخططي','تصميم كامل من مخططك المرفوع؟',holds,undefined,kind)
     :confirmPaid(designConfirmation(state,BRIEF_TO_PROVIDER),'ابدأ التصميم الكامل','بدء التصميم الكامل؟',read?{...holds,read}:holds,undefined,kind,true);
@@ -1798,7 +1799,8 @@ function callsHint(){
   hint.textContent='هذه البدائل توزّع الغرف بحد أعلى '+requestsText(generationCalls(reading.program,requirements))+'. الطلب رسالة واحدة يرسلها ACS إلى الذكاء الاصطناعي، ويحتاج كل دور نحو طلبين؛ لا يُستخدم إلا ما يلزم. للمستودعات والمشاريع الكبيرة، أو إذا أردت مخطط موقع ومقاطع ومجسمًا بالتجهيزات، اضغط «صمّم المشروع بالكامل» في خطوة الوصف.';
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
-function syncDesignerHint(){const hint=$('cwDesignerHint');if(hint)hint.hidden=state?.designer_enabled!==true||$('cwStartMode')?.value==='upload';}
+function syncDesignerHint(){const upload=$('cwStartMode')?.value==='upload',hint=$('cwDesignerHint'),sends=$('cwDesignSends');if(hint)hint.hidden=state?.designer_enabled!==true||upload;
+  if(sends)sends.hidden=state?.reading_facts!==true||upload;}
 function designJobOf(data){return designOrigin(data)?.job||null;}
 // Audit UXD-12/UXF-06: a designer account with nothing designed yet opened step ٢ on the
 // quick generator's A/B/C cards. It is told the design has not started and where it
@@ -2815,6 +2817,8 @@ function mount(){
   designer.innerHTML='<details><summary id="cwDesignerTitle">صمّم بالذكاء الاصطناعي · ماذا ستحصل عليه؟</summary><ul class="cw-designer-points"><li>يبدأ من وصفك ويستعين بما يطابقه من المراجع السعودية المتاحة. راجع أي فروق قبل اعتماد التصميم.</li><li>يرسم المخططات ومقطعًا رأسيًا للمبنى على الأقل والمجسّم ثلاثي الأبعاد وملف AutoCAD.</li><li>يراجع التصميم ويوضّح افتراضاته في تقرير.</li></ul></details><p class="cw-muted cw-designer-concept">النتيجة تصميم مبدئي للدراسة، وليست للتنفيذ أو الترخيص؛ يلزم اعتمادها من مكتب هندسي مرخّص.</p>';
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
+  // Where ACS reads his words first, this press sends them: said before it, not while it happens.
+  const sends=el('p',BRIEF_READ_FIRST,designer,'cw-muted');sends.id='cwDesignSends';sends.hidden=true;designButton.setAttribute('aria-describedby',sends.id);
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};
   $('cwStartMode')?.addEventListener('change',()=>{designLabel();syncDesignerHint();});designLabel();
   $('cwBriefForm').after(designer);

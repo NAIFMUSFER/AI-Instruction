@@ -86,6 +86,8 @@ export function freeTrialText(state){
   const n=trialLimit(state);
   return (n?'وهو مجاني في الفترة التجريبية ('+designsText(n)+perAccount(state)+').':'وهو مجاني في الفترة التجريبية.')+trialBalance(state)+afterTrial(state);
 }
+// The same at the head of the list «فهمنا من وصفك», where the whole confirmation stands far below. '' for an account with no limit.
+export const designTerms=state=>trialLimit(state)?'مجاني في الفترة التجريبية: '+designsText(trialLimit(state))+perAccount(state)+'. يُحتسب التصميم حين يصلك.':'';
 // The usual minutes of a design by the way it is made, for every line that says them.
 // text: a written brief answered in one request, measured on the live site to 25 Dec 2026: 17
 // designs in 2.5 to 6.8 minutes, a hotel of 48 rooms in 10.4 and six flats from a long
