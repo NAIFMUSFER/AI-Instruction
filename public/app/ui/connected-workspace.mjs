@@ -31,7 +31,7 @@ import {linkedAccountLine} from './link-account.mjs';
 import {createReferenceConsent} from './reference-consent.mjs';
 import {memberStudio,studioDrafts,fitoutText} from './member-studio.mjs';
 import {fillAssumptions,syncMore} from './assumption-notes.mjs';
-import {ARRIVED,DESIGN_NOTE,DESIGN_WAIT,START_TOLD,DOWNLOAD_KEEP_MS,WHEN,callTimeout,dayText,designDoneText,designOrigin,ownDraft,forgetJob,inLine,lostWords,modelRefusal,pollDelay,refusedByServer,scrollMotion,startFate,transientPoll} from './design-status.mjs';
+import {ARRIVED,DESIGN_NOTE,DESIGN_WAIT,START_TOLD,DOWNLOAD_KEEP_MS,UNSENT,WHEN,arrivedStart,callTimeout,dayText,designDoneText,designOrigin,dropLost,ownDraft,forgetJob,inLine,keepLost,lostStarts,lostWords,modelRefusal,pollDelay,refusedByServer,scrollMotion,startFate,transientPoll} from './design-status.mjs';
 import {designsAgain,failureNext,failureReason,failureTitle,isNotice,proposedEdit,repairCard,repairRecord,retryLabel,retryStatus} from './failure-words.mjs';
 import {REPAIR_ASK,REPAIR_DONE,REPAIR_KEPT,REPAIR_STALE,fillRecord} from './repair-record.mjs';
 import {NOTHING_TO_FIX,READ_FIRST,REFUSED_SHOWN,askedNotes,attachDifferences,differenceLine,editSaved,noteOf,savedWithDifferences,waitingInApproval} from './approval-differences.mjs';
@@ -506,7 +506,7 @@ function progressTick(){
 }
 function progressPhase(phase,confirmed=false){
   if(!progressState)return;
-  const labels={SUBMITTING:'جارٍ إرسال الطلب…',ADMITTING:'الخادم يجهّز طلبك…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
+  const labels={SUBMITTING:'جارٍ إرسال الطلب…',ADMITTING:'وصل طلبك إلى الخادم…',CHECKING:'جارٍ التحقق من حالة المهمة…',QUEUED:'المهمة في قائمة الانتظار',RUNNING:'الخادم يعالج المخطط',UNDERSTANDING:progressState.kind==='chat_edit'?'الذكاء الاصطناعي يطبّق تعديلك على المخطط (عادةً من دقيقتين إلى خمس دقائق)':'فهم برنامج المشروع',LAYOUT:progressState.design?'تصميمك يتشكّل الآن… نوزّع الغرف ونحدّد مواقع الأبواب والنوافذ.':progressState.read?'قراءة المخطط':'توزيع الغرف على الأدوار',ROOM_DETAILS:'تفصيل الأبواب والنوافذ',REVIEW:progressState.design?'مقيّم مستقل يراجع التصميم وقد يعيده للتحسين':'مراجعة المخطط',SAVING:'حفظ النسخة',START_UNCONFIRMED:'بدء غير مؤكد: لم يصل رد مزوّد الذكاء الاصطناعي على طلب بدء التصميم. نبحث عن جلسة التصميم لدى المزوّد، ولن يُفتح تصميم ثانٍ لهذه المهمة.',RECONNECTING:'جارٍ إعادة الاتصال بالخادم… مغادرة الصفحة لا توقف المهمة.',OFFLINE:'لا نصل إلى الخادم الآن. نعيد المحاولة تلقائيًا؛ مغادرة الصفحة لا توقف المهمة.',UNKNOWN:'تعذّر التحقق من الحالة. اضغط متابعة المهمة عند عودة الاتصال.'};
   if(progressState.provider==='openai')Object.assign(labels,{
     REVIEW:'نراجع تفاصيل تصميمك ونتحقّق من مطابقتها لوصفك.',
     SAVING:'نجهّز مخططاتك ومجسّمك للعرض والتنزيل.'
@@ -520,11 +520,12 @@ function progressPhase(phase,confirmed=false){
 }
 function beginJob(id,saved=null,read=!!saved?.read,design=!!saved?.design,kind=JOB_KINDS.includes(saved?.kind)?saved.kind:design?'design':read?'read_plan':'generate',resumed=false){
   clearInterval(progressTimer);pendingJob=id;failedJob=null;if($('cwResumeJob'))$('cwResumeJob').hidden=true;if($('cwToDesigner'))$('cwToDesigner').hidden=true;
+  const failure=lastFailure,key=jobKey();dropLost(key,id);resumed=!!(saved?saved.resumed:resumed);
   renderLastFailure(null);   // a new attempt is the newest news; its own outcome follows
   const valid=typeof saved?.startedAt==='number'&&Number.isFinite(saved.startedAt)&&saved.startedAt>0&&saved.startedAt<=Date.now();
-  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design,kind,unseen:saved===null||saved.seen===false};
+  progressState={startedAt:valid?saved.startedAt:Date.now(),fromSubmission:saved===null||(valid&&saved.fromSubmission!==false),lastSeenAt:0,read,design,kind,unseen:saved===null||saved.seen===false,failure,resumed,unsent:saved?.unsent===true};
   const words=saved?runWords?.begin(kind,saved.words):resumed?runWords?.resume(kind):runWords?.start(kind);   // what step 1 held at the start
-  try{localStorage.setItem(jobKey(),JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design,kind,words,seen:!progressState.unseen}));}catch(e){}
+  try{localStorage.setItem(key,JSON.stringify({jobId:id,startedAt:progressState.startedAt,fromSubmission:progressState.fromSubmission,read,design,kind,words,resumed,seen:!progressState.unseen}));}catch(e){}
   $('cwJobProgress').hidden=false;$('cwJobProgress').dataset.startedAt=String(progressState.startedAt);
   if($('cwJobStep')){$('cwJobStep').textContent='';$('cwJobStep').hidden=true;}
   revealProgress();
@@ -628,10 +629,8 @@ async function api(body, commands=false) {
   dropSharedState();
   let data;
   try{
-    if(lostStart&&!commands&&JOB_STARTS.has(body?.action)&&body.action!=='read_brief'){
-      if(await arrivedAfterAll())throw Object.assign(new Error(ARRIVED),{code:'EARLIER_START',status:409});
-      lostStart=null;
-    }
+    const lost=!commands&&JOB_STARTS.has(body?.action)&&body.action!=='read_brief'&&await arrivedAfterAll();
+    if(lost)throw Object.assign(new Error(ARRIVED),{code:'EARLIER_START',status:409,lost});
     data=await fetchApi(body,commands);
   }catch(e){journeyOf(body,e);throw e;}
   journeyOf(body,null);
@@ -1634,7 +1633,7 @@ async function refusedGeneration(e,what='التوليد',outcome=' لم يبدأ
   if(e.code==='DESIGNER_ACCOUNT_DAILY_LIMIT')invalidateTrialBalance();
   stopProgress();clearTimeout(pollTimer);forgetOwnJob(pendingJob);pendingJob=null;
   $('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
-  if(e.code==='EARLIER_START'&&lostStart)return followLost();
+  if(e.code==='EARLIER_START')return followLost(e.lost,true);
   if(RUNNING_REFUSALS.has(e.code)){
     try{
       dropSharedState();await refresh(null,true);
@@ -2482,33 +2481,37 @@ async function listGenerated(){
   for(const v of open){const b=el('button','استخدام النتيجة المحفوظة',host);b.type='button';b.dataset.mutate='';b.addEventListener('click',()=>run(()=>useGenerated(v.job_id)));}
   memberStudio.sync();                 // the studio's panel says one waits
 }
-async function poll(){if(!pendingJob)return;try{await handleJob((await api({action:'job',job_id:pendingJob})).job);}catch(e){if(progressState?.unseen&&START_TOLD.has(e.code))return unseenStart(e);progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
+async function poll(){if(!pendingJob)return;const held=progressState?.unsent;try{
+  await handleJob((await api({action:'job',job_id:pendingJob})).job);
+  if(held&&!pendingJob)status($('cwStatus').textContent+UNSENT,$('cwStatus').classList.contains('bad'));   // whichever way it ended
+}catch(e){if(progressState?.unseen&&START_TOLD.has(e.code))return unseenStart(e);progressPhase('UNKNOWN');if(e.code==='REVISION_NOT_FOUND')$('cwDismissJob').hidden=false;throw e;}}
 // A start whose answer was lost, before the server has shown its job (startFate).
 async function unseenStart(e){
   const p=progressState,id=pendingJob,edit=p.kind==='chat_edit',fate=startFate(p,e,Date.now());
   if(fate==='refused'){
     const what=edit?'التعديل':p.design?'التصميم':'التوليد';
-    await refusedGeneration(e,what,' لم يبدأ '+what+' ولم يُحتسب عليك شيء.');offerFailureActions();return setBusy(busy);
+    await refusedGeneration(e,what,' لم يبدأ '+what+' ولم يُحتسب عليك شيء.');offerAgain(p);return setBusy(busy);
   }
   if(fate!=='lost'){progressPhase(p.missing?'CHECKING':'ADMITTING');status(fate,false,p.told===fate?{toast:false}:{});p.told=fate;return schedulePoll(5000);}
   let saved=null;try{saved=JSON.parse(localStorage.getItem(jobKey()));}catch(err){}
-  lostStart={...p,...(saved?.jobId===id?saved:{}),jobId:id,seen:false,key:jobKey()};
+  keepLost(jobKey(),{...p,failure:null,...(saved?.jobId===id?saved:{}),jobId:id,seen:false});
   stopProgress();clearTimeout(pollTimer);forgetOwnJob(id);pendingJob=null;$('cwRecoverJob').hidden=true;$('cwDismissJob').hidden=true;
-  offerFailureActions();setBusy(busy);status(lostWords($(edit?'cwChat':'cwBrief').value.trim()),true);askAgain(1);
+  offerAgain(p);setBusy(busy);status(lostWords($(edit?'cwChat':'cwBrief').value.trim(),p.resumed&&!$('cwResumeJob').hidden),true);askAgain(1);
 }
-// It is asked about again, quietly for some minutes and before the next paid start: one request never becomes two,
-// and the sentence above never stays when it was wrong.
-let lostStart=null;
+// The last failure and its ways on, the resume among them, after a start that came to nothing.
+function offerAgain(p){if(!lastFailure)renderLastFailure(p.failure);offerFailureActions();}
+// Asked about again, quietly for some minutes and before the next paid start: one request never becomes two.
 async function arrivedAfterAll(){
-  if(lostStart?.key!==jobKey())return false;
-  try{await fetchApi({action:'job',job_id:lostStart.jobId});return true;}catch(e){if(transientPoll(e))throw e;return e.code==='START_BEING_ADMITTED';}
+  const key=jobKey(),lost=await arrivedStart(key,id=>fetchApi({action:'job',job_id:id}),
+    job=>lastFailure?.id===job.id||!!state?.history?.some(v=>v.revision_id===job.revision_id));
+  return key===jobKey()?lost:null;   // the session or the project may have ended meanwhile
 }
 function askAgain(n){setTimeout(async()=>{
-  if(!lostStart)return;
-  try{if(!pendingJob&&!busy&&await arrivedAfterAll()&&!pendingJob&&!busy)return followLost();}catch(e){}
+  if(!lostStarts(jobKey()).length)return;
+  try{const lost=!pendingJob&&!busy&&await arrivedAfterAll();if(lost&&!pendingJob&&!busy)return followLost(lost);}catch(e){}
   if(n<4)askAgain(n+1);
 },n*15000);}
-function followLost(){const lost=lostStart;lostStart=null;beginJob(lost.jobId,lost);$('cwRecoverJob').hidden=false;setBusy(busy);status(ARRIVED);schedulePoll(0);}
+function followLost(lost,unsent=false){beginJob(lost.jobId,{...lost,unsent});$('cwRecoverJob').hidden=false;setBusy(busy);status(ARRIVED);schedulePoll(0);}
 // Live 2026-11-29: the owner left Safari for a moment, online, and came back to
 // «انقطع الاتصال»: iOS suspends a page in the background, cuts its request and
 // fires its timeout late, and one failed check stopped the follow-up until a press.
@@ -2887,7 +2890,7 @@ function mount(){
     try{await handleJob((await api({action:'resume',job_id:nextId,resume_job_id:oldId,confirmed:true,max_provider_calls:extra})).job);}
     catch(e){
       // The service answered with a refusal: no job started, so nothing stays open.
-      if(e?.status>0){stopProgress();forgetOwnJob(nextId);pendingJob=null;$('cwRecoverJob').hidden=true;failedJob=oldId;resumeButton.hidden=false;throw e;}
+      if(e?.status>0){stopProgress();forgetOwnJob(nextId);pendingJob=null;$('cwRecoverJob').hidden=true;if(e.lost)return followLost(e.lost,true);failedJob=oldId;resumeButton.hidden=false;throw e;}
       progressPhase('UNKNOWN');status('لم يصل تأكيد طلب الاستئناف. اضغط «متابعة المهمة» للتحقق قبل أي طلب جديد. '+ownerMessage(e?.code,e?.message,''),true);if(pendingJob&&transientPoll(e))schedulePoll(1500);
     }
   }));
@@ -3148,7 +3151,7 @@ async function start(){
   // A job started on another device (or this one before its storage was cleared)
   // is the project's running job: follow it here too.
   followRunning();
-  if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}
+  if(pendingJob){$('cwRecoverJob').hidden=false;setBusy(false);autoPoll();}else askAgain(0);
   listGenerated();
   await examples.pending();memberStudio.land();
 }

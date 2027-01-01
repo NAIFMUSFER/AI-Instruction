@@ -645,12 +645,12 @@ def application(database,designer=False,cafe=False):
     JOBS.default_runner=lambda:FixtureRunner(counts)
     stand_in=install_designer() if designer else None
     # The next paid start: seconds it takes to be admitted, and the server's words where it is refused then.
-    admission={'seconds':0,'refuse':None}
+    admission={'seconds':0,'refuse':None,'code':'STORE_UNAVAILABLE'}
     def slowly(start):
         async def held(self,*args,**kwargs):
-            seconds,refuse=admission['seconds'],admission['refuse'];admission.update(seconds=0,refuse=None)
+            seconds,refuse,code=admission['seconds'],admission['refuse'],admission['code'];admission.update(seconds=0,refuse=None,code='STORE_UNAVAILABLE')
             await asyncio.sleep(seconds)
-            if refuse:raise PlanError('STORE_UNAVAILABLE',refuse)
+            if refuse:raise PlanError(code,refuse)
             return await start(self,*args,**kwargs)
         return held
     for name in ('_start','_start_design'):setattr(H.WorkspaceMiddleware,name,slowly(getattr(H.WorkspaceMiddleware,name)))

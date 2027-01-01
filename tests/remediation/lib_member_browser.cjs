@@ -56,7 +56,7 @@ async function member({port,args=['--designer'],env={}},body){
   // A finished design is saved: said with its differences from his words, or without any.
   K.designSaved=page=>page.waitForFunction(()=>/اكتمل التصميم الكامل|حُفظ المخطط نسخةً جديدة/.test(document.querySelector('#cwStatus')?.textContent||''),null,{timeout:60000});
   K.status=page=>page.evaluate(()=>document.querySelector('#cwStatus')?.textContent||'');
-  K.idle=page=>page.waitForFunction(()=>document.querySelector('#designWorkspace').getAttribute('aria-busy')!=='true',null,{timeout:60000});
+  K.idle=page=>page.waitForFunction(()=>{const page=document.querySelector('#designWorkspace');return !!page&&page.getAttribute('aria-busy')!=='true';},null,{timeout:60000});
   K.signIn=async(page,says='مشروعك جاهز')=>{await page.goto(ORIGIN+'/?signin=1');await page.locator('#acsAuthEmailToggle').click();await page.locator('#lgEmail').fill('fixture@example.test');await page.locator('#lgPassword').fill('fixture-password');await page.locator('#lgGo').click();await K.says(page,says);};
   K.project=async(page,name)=>{
    await page.evaluate(()=>{document.querySelector('#cwNewProject').closest('details')?.setAttribute('open','');});

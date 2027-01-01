@@ -661,7 +661,7 @@ async function aStartCutOffByTheConnection(K){
  await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك',90000);
  await K.shot(page,'cut-off-told');
  assert.deepEqual(await page.evaluate(()=>({brief:document.querySelector('#cwBrief').value,start:document.querySelector('#cwDesignFull').disabled,running:document.querySelector('#cwJobProgress').hidden,
-  follow:document.querySelector('#cwRecoverJob').hidden,kept:Object.keys(localStorage).filter(k=>(localStorage.getItem(k)||'').includes('"jobId"')).length})),{brief:BRIEF,start:false,running:true,follow:true,kept:0});
+  follow:document.querySelector('#cwRecoverJob').hidden,kept:Object.keys(localStorage).filter(k=>(localStorage.getItem(k)||'').includes('"jobId"')).map(k=>k.split(':').pop())})),{brief:BRIEF,start:false,running:true,follow:true,kept:['lost']},'kept only to be asked about before the next start');
  // Opened again while the server has not been asked yet: the same answer, not an unknown job.
  cut='before';await K.design(page);await K.says(page,'لم يصل تأكيد الطلب بعد');
  cut=null;await page.reload();await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع',90000);
@@ -691,14 +691,15 @@ async function aStartWhoseAnswerIsLost(K){
  await K.idle(page);assert.equal(await page.locator('#cwDesignFull').isEnabled(),true);assert.equal((await jobsOf(K)).length,0);
  // Half a minute to admit it: he is told that it arrived, then the run is followed.
  await next({seconds:32});lose=true;await K.design(page);
- await K.says(page,'وصل طلبك إلى الخادم، ونجهّزه الآن',90000);assert.equal(await page.locator('#cwJobPhase').textContent(),'الخادم يجهّز طلبك…');await K.shot(page,'late-start-admitted');
+ await K.says(page,'وصل طلبك إلى الخادم، ونجهّزه الآن',90000);assert.equal(await page.locator('#cwJobPhase').textContent(),'وصل طلبك إلى الخادم…');await K.shot(page,'late-start-admitted');
  await K.running(page);await never();assert.equal((await jobsOf(K)).length,1);
  assert.deepEqual(context.errors,[]);
 }
 // The request itself travelled longer than the page waits: the sentence is put right by itself, and one edit is made, not two.
 async function anEditThatArrivesAfterAll(K){
- let travel=0;
- const context=await K.device({studio:false,before:async action=>{if(action==='chat_edit'&&travel){const ms=travel;travel=0;await delay(ms);}}});
+ let travel=0,travelOf=null;
+ const context=await K.device({studio:false,before:async action=>{if(action!=='chat_edit')return;if(travel){const ms=travel;travel=0;await delay(ms);}
+  if(travelOf){const wait=travelOf();travelOf=null;await wait;throw new Error('cut off');}}});
  const page=await context.newPage();await page.addInitScript(everySaid);await K.signIn(page);
  const project=await page.evaluate(()=>window.ACS.projectId);
  await fetch(K.backend+'/test-seed-plain',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project})});
@@ -711,6 +712,19 @@ async function anEditThatArrivesAfterAll(K){
  await page.waitForFunction(()=>window.__said.some(t=>t.includes('وصل طلبك السابق إلى الخادم بعد انقطاع الاتصال، ولم يُرسل غيره')),null,{timeout:90000,polling:200});
  await K.idle(page);await K.shot(page,'late-edit-followed');
  assert.equal((await jobsOf(K)).length,1,'one edit');assert.equal(context.sent.filter(b=>b.action==='chat_edit').length,1);
+ // Told as lost, the page opened again, and another edit written: the first has arrived meanwhile. It is followed, and he
+ // is told beside its result that the other one was not sent.
+ await page.locator('[data-step="3"]').click();await page.evaluate(()=>{window.__said=[];});
+ let hold=null;travelOf=()=>new Promise(go=>{hold=go;});
+ await page.locator('#cwChat').fill('اجعل باب المطبخ على الممر.');await send();
+ await K.says(page,'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء',90000);
+ const late=context.sent.filter(b=>b.action==='chat_edit').at(-1);hold();
+ await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);await page.locator('[data-step="3"]').click();
+ await K.workspace(page,late);
+ await page.locator('#cwChat').fill('أضف نافذة للصالة.');await send();
+ await K.says(page,'أما آخر طلب ضغطت إرساله فلم يُرسل ولم يُحتسب عليك',90000);await K.shot(page,'late-edit-other-words');
+ assert.equal(await page.locator('#cwChat').inputValue(),'أضف نافذة للصالة.');
+ assert.equal((await jobsOf(K)).length,2,'the two that arrived, and never a third');
  assert.deepEqual(context.errors,[]);
 }
 

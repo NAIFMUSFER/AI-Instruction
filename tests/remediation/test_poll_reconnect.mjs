@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {ARRIVED,START_TOLD,lostWords,startFate,transientPoll} from '../../public/app/ui/design-status.mjs';
+import {ARRIVED,START_TOLD,UNSENT,arrivedStart,dropLost,keepLost,lostStarts,lostWords,startFate,transientPoll} from '../../public/app/ui/design-status.mjs';
 
 // Live 2026-11-29: the owner followed a design on his iPhone, left Safari for a
 // moment while online, and came back to «انقطع الاتصال. اضغط متابعة المهمة»: iOS
@@ -83,21 +83,25 @@ const lost=Object.assign(new Error('تعذّر الاتصال. تحقق من ا�
 // Live 1 January 2027: a start pressed while the connection was cut. The server never had the request, and the page kept
 // «المهمة غير متاحة لهذا الحساب والمشروع.» with the start switched off until he cleared it by hand.
 // Its second cause is the server's: the job is written last, so "no such job" was no proof that nothing began.
-const from=source.indexOf('async function poll(){'),to=source.indexOf('\n',source.indexOf('function followLost(){',from))+1;
+const from=source.indexOf('async function poll(){'),to=source.indexOf('\n',source.indexOf('function followLost(',from))+1;
 assert.ok(from>0&&to>from,'the code of a start without an answer is found');
-function unseen({seen=false,kind='generate',answers,edit='',brief='فيلا دورين'}){
+function unseen({seen=false,kind='generate',answers,edit='',brief='فيلا دورين',resumed=false,store=new Map(),state={history:[]}}){
+  const asked=[];store.set('key',JSON.stringify({jobId:'J1',startedAt:5,kind,words:'w',resumed}));
+  const localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+  Object.defineProperty(globalThis,'localStorage',{value:localStorage,configurable:true,writable:true});
   const said=[],polls=[],nodes={cwBrief:{value:brief},cwChat:{value:edit}},t={now:1000,freed:0,offered:0,handled:[],forgot:[],refused:[],began:[],phases:[],key:'key'};let calls=0;
   const next=()=>{const a=answers[Math.min(calls++,answers.length-1)];if(a instanceof Error)throw a;return {job:a};};
-  const later=[],store=new Map([['key',JSON.stringify({jobId:'J1',startedAt:5,kind,words:'w'})]]);
-  const context=vm.createContext({pendingJob:'J1',pollTimer:null,busy:false,progressState:{unseen:!seen,kind},Object,Error,Set,transientPoll,START_TOLD,startFate,lostWords,ARRIVED,
-    JSON,jobKey:()=>t.key,localStorage:{getItem:k=>store.get(k)??null},setTimeout:(run,ms)=>later.push([run,ms]),beginJob:(id,saved)=>{context.pendingJob=id;context.progressState={unseen:true,kind:saved.kind};t.began.push([id,saved]);},
-    Date:{now:()=>t.now},$:id=>nodes[id]??={hidden:true},clearTimeout:()=>{},api:async()=>next(),fetchApi:async()=>next(),
+  const later=[];
+  const context=vm.createContext({pendingJob:'J1',pollTimer:null,busy:false,progressState:{unseen:!seen,kind,resumed,failure:'the one before'},state,lastFailure:null,Object,Error,Set,START_TOLD,startFate,lostWords,ARRIVED,UNSENT,arrivedStart,keepLost,lostStarts,
+    JSON,jobKey:()=>t.key,localStorage,setTimeout:(run,ms)=>later.push([run,ms]),beginJob:(id,saved)=>{dropLost(t.key,id);context.pendingJob=id;context.progressState={unseen:true,kind:saved.kind};t.began.push([id,saved]);},
+    Date:{now:()=>t.now},$:id=>nodes[id]??={hidden:true},clearTimeout:()=>{},api:async()=>next(),fetchApi:async body=>{asked.push(body.job_id);return next();},
     handleJob:async job=>{t.handled.push(job);},progressPhase:phase=>t.phases.push(phase),status:(text,bad=false,more={})=>said.push([text,bad,more]),
     schedulePoll:ms=>polls.push(ms),stopProgress:()=>{context.progressState=null;},forgetOwnJob:id=>t.forgot.push(id),
     refusedGeneration:async(e,what)=>{t.refused.push([e.message,what]);context.pendingJob=null;},
-    offerFailureActions:()=>{t.offered++;},setBusy:()=>{t.freed++;}});
-  vm.runInContext(source.slice(from,to)+';globalThis.ask=poll;globalThis.again=arrivedAfterAll;globalThis.lost=()=>lostStart?.jobId??null;globalThis.follow=followLost;',context);
-  return {context,said,polls,nodes,t,later,step:async(ms=5000)=>{t.now+=ms;await context.ask();}};
+    renderLastFailure:job=>{context.lastFailure=job;nodes.cwResumeJob={hidden:!resumed};},offerFailureActions:()=>{t.offered++;},setBusy:()=>{t.freed++;}});
+  vm.runInContext(source.slice(from,to)+';globalThis.ask=poll;globalThis.again=arrivedAfterAll;globalThis.askAgain=askAgain;globalThis.follow=followLost;',context);
+  context.lost=()=>lostStarts('key')[0]?.jobId??null;
+  return {asked,store,context,said,polls,nodes,t,later,step:async(ms=5000)=>{t.now+=ms;await context.ask();}};
 }
 const noJob=Object.assign(new Error('المهمة غير متاحة لهذا الحساب والمشروع.'),{code:'REVISION_NOT_FOUND',status:404});
 const onItsWay=Object.assign(new Error('وصل طلبك إلى الخادم، ونجهّزه الآن. لا ترسل طلبًا جديدًا.'),{code:'START_BEING_ADMITTED',status:409});
@@ -111,7 +115,7 @@ const noQuota=Object.assign(new Error('تعذّر التحقق من حصة ال�
   assert.deepEqual(p.said.map(s=>s[2].toast),[undefined,false,false],'said once; the line stays and no banner comes back');
   await p.step();
   assert.equal(p.context.pendingJob,null,'the start is his again');assert.deepEqual(p.t.forgot,['J1']);
-  assert.equal(p.t.freed,1);assert.equal(p.t.offered,1,'a run that failed before offers its ways on again');
+  assert.equal(p.t.freed,1);assert.equal(p.t.offered,1);assert.equal(p.context.lastFailure,'the one before','a run that failed before offers its ways on again');
   assert.equal(p.said.at(-1)[0],'لم يصل طلبك إلى الخادم لأن الاتصال انقطع. لم يبدأ شيء ولم يُحتسب عليك، وما كتبته كما هو. أرسل طلبك مرة أخرى.');
   assert.notEqual(p.nodes.cwDismissJob?.hidden,false);assert.equal(p.polls.length,3);
   // «متابعة المهمة» pressed many times in one second is no proof.
@@ -150,21 +154,46 @@ const noQuota=Object.assign(new Error('تعذّر التحقق من حصة ال�
     const p=await lose(noJob,lost,found);assert.equal(p.later[0][1],15000);
     await ring(p);await ring(p);assert.equal(p.context.pendingJob,null,'nothing known yet, or no connection');
     const before=p.said.length;await ring(p);
-    assert.deepEqual(p.t.began.map(([id,saved])=>[id,saved.startedAt,saved.words,saved.seen]),[['J1',5,'w',false]],'followed as the start it was');
+    assert.deepEqual(p.t.began.map(([id,saved])=>[id,saved.startedAt,saved.words,saved.seen,saved.unsent]),[['J1',5,'w',false,false]],'followed as the start it was');
     assert.deepEqual([p.said.length-before,p.said.at(-1)[0]],[1,ARRIVED]);assert.equal(p.polls.at(-1),0);assert.equal(p.context.lost(),null);
   }
   const never=await lose(noJob);for(let i=0;i<4;i++)await ring(never);
   assert.equal(never.later.length,0,'the asking has an end');assert.equal(never.t.began.length,0);assert.equal(never.context.lost(),'J1');
   const busy=await lose({id:'J1',state:'RUNNING'});busy.context.pendingJob='J2';await ring(busy);assert.equal(busy.t.began.length,0,'never over another run of his');
   // And once more before the next paid start, so one request never becomes two.
-  assert.equal(await (await lose({id:'J1',state:'SUCCEEDED'})).context.again(),true);
-  assert.equal(await (await lose(onItsWay)).context.again(),true);
-  assert.equal(await (await lose(noJob)).context.again(),false);assert.equal(await (await lose(noQuota)).context.again(),false);
+  assert.equal((await (await lose({id:'J1',state:'SUCCEEDED'})).context.again()).jobId,'J1');
+  assert.equal((await (await lose(onItsWay)).context.again()).jobId,'J1');
+  const still=await lose(noJob);assert.equal(await still.context.again(),null);assert.equal(still.context.lost(),'J1','it may still arrive');
+  const over=await lose(noQuota);assert.equal(await over.context.again(),null);assert.equal(over.context.lost(),null,'refused: over and done');
   const away=await lose(lost);await assert.rejects(away.context.again(),e=>e===lost);assert.equal(away.context.lost(),'J1','no answer: nothing is sent, and it is asked again next time');
-  const other=await lose({id:'J1',state:'SUCCEEDED'});other.t.key='another project';assert.equal(await other.context.again(),false,'of this project only');
+  const other=await lose({id:'J1',state:'SUCCEEDED'});other.t.key='another project';assert.equal(await other.context.again(),null,'of this project only');
   const api=source.slice(source.indexOf('async function api('),source.indexOf('async function fetchApi('));
   assert.ok(api.indexOf('await arrivedAfterAll()')>0&&api.indexOf('await arrivedAfterAll()')<api.indexOf('data=await fetchApi(body,commands)'),'asked before the start is sent');
-  assert.match(api,/code:'EARLIER_START',status:409/);
-  assert.match(source,/if\(e\.code==='EARLIER_START'&&lostStart\)return followLost\(\);/,'and the earlier one is followed in its place');
+  assert.match(api,/code:'EARLIER_START',status:409,lost/);
+  assert.match(source,/if\(e\.code==='EARLIER_START'\)return followLost\(e\.lost,true\);/,'and the earlier one is followed in its place');
+  // The page opened again after the sentence still knows of it (second look of 1 January: two paid edits out of one wish).
+  const before=await lose(),again=unseen({seen:true,store:before.store,answers:[onItsWay]});
+  again.context.pendingJob=null;again.context.askAgain(0);assert.equal(again.later[0][1],0);await ring(again);
+  assert.equal(again.t.began[0][0],'J1');assert.equal(again.context.lost(),null);
+  // Another one lost after it: both are asked about, the older one too.
+  const two=await lose(noJob,noJob,{id:'J1',state:'RUNNING'});keepLost('key',{jobId:'J2'});
+  assert.equal(await two.context.again(),null);assert.deepEqual(two.asked,['J1','J2']);assert.equal((await two.context.again()).jobId,'J1');
+  two.context.follow({jobId:'J1',kind:'chat_edit'},true);assert.equal(two.t.began[0][1].unsent,true,'the press that was held back is said beside the result');
+  assert.match(UNSENT,/آخر طلب ضغطت إرساله فلم يُرسل ولم يُحتسب عليك/);
+  const ended=unseen({answers:[{id:'J1',state:'FAILED'}]});ended.context.progressState.unsent=true;
+  ended.context.handleJob=async()=>{ended.context.pendingJob=null;ended.nodes.cwStatus={textContent:'انتهت.',classList:{contains:()=>true}};};
+  await ended.context.ask();assert.deepEqual(ended.said.at(-1).slice(0,2),['انتهت.'+UNSENT,true],'beside the result, whichever way it ended');
+  // Its version is already on his page: the next start is free to go.
+  const seenIt=await lose({id:'J1',state:'SUCCEEDED',revision_id:'V2'});seenIt.context.state.history.push({revision_id:'V2'});
+  assert.equal(await seenIt.context.again(),null);assert.equal(seenIt.context.lost(),null);
+  // The session ends while the question is on its way: nothing of his is followed or written under another key.
+  const gone=await lose({id:'J1',state:'SUCCEEDED'}),question=gone.context.again();gone.t.key='null';assert.equal(await question,null);
+  // An hour later it is no longer asked about; a browser that stores nothing remembers it while the page is open.
+  const old=await lose(noJob);assert.equal(lostStarts('key',Date.now()+3600001).length,0);old.store.clear();
+  globalThis.localStorage.setItem=()=>{throw new Error('full');};keepLost('key',{jobId:'J9'});assert.deepEqual(lostStarts('key').map(l=>l.jobId),['J9']);
+  dropLost('key','J9');assert.deepEqual(lostStarts('key'),[]);
+  // A resume: its own button comes back, and the sentence names it.
+  const resume=unseen({resumed:true,answers:[noJob]});await resume.context.ask();for(let i=0;i<3;i++)await resume.step();
+  assert.match(resume.said.at(-1)[0],/مراحلك المحفوظة كما هي. اضغط «استئناف المراحل المحفوظة» مرة أخرى\.$/);dropLost('key','J1');
   console.log('PASS: a start that arrived late is followed, and the next one never doubles it');
 }

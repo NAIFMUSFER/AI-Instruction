@@ -17,7 +17,7 @@ function page(refusals=[]){
   const calls=[];let clock=1000;const gates=[];
   const window={ACS:{projectId:'P1'}};
   const context=vm.createContext({window,Map,Promise,Object,journey:()=>{},
-    Date:{now:()=>clock},setTimeout:fn=>gates.push(fn),lostStart:null,
+    Date:{now:()=>clock},setTimeout:fn=>gates.push(fn),arrivedAfterAll:async()=>null,
     fetchApi:(body,commands)=>{calls.push([body.action,body.revision_id||null,commands]);
       if(refusals.length)return Promise.reject(Object.assign(new Error('refused'),{code:refusals.shift()}));
       return new Promise(resolve=>gates.push(()=>resolve(body.action==='state'?{revision_id:body.revision_id||'R9',head:'R9'}:{ok:true})));},

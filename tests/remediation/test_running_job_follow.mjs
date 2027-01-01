@@ -21,7 +21,7 @@ function open({stored=null,running,brief='',listed}){
   const begun=[],inputs=[];let polled=0;
   const box={value:brief,dispatchEvent:event=>inputs.push(event.type)};
   const context=vm.createContext({
-    localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',
+    localStorage:{getItem:()=>stored?JSON.stringify(stored):null},jobKey:()=>'job',askAgain:n=>{assert.equal(n,0);},
     state:{running_job:running,...(listed?{reading_facts:true}:{})},pendingJob:null,Date,Number,JSON,Event:class{constructor(type){this.type=type;}},
     beginJob(id,saved){begun.push({id,saved:JSON.parse(JSON.stringify(saved))});context.pendingJob=id;},
     $:id=>id==='cwBrief'?box:{hidden:true},setBusy(){},safeError(){},autoPoll:async()=>{polled++;},ownerWords:ownerText,

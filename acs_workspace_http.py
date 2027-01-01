@@ -43,10 +43,11 @@ ACTIVE_JOBS = set()
 ACTIVE_PROJECTS = {}  # project_id -> the one job_id admitted or running for it
 ADMITTING = {}  # (project_id, job_id) -> event, never another caller's receipt
 # Starts this process has received and not yet written as a job, and the last words of those it refused:
-# (project_id, actor_id, job_id) -> [requests under way, refusal, when]. A page that lost the answer asks by the job's
+# (project_id, actor_id, job_id) -> [requests under way, refusal, when, its code]. A page that lost the answer asks by the job's
 # id, and must not hear "no such job" of one that is on its way, or lose the reason of one that was refused.
 STARTS = {}
 STARTS_KEPT, STARTS_KEPT_S = 500, 900
+SENT_AGAIN_S = 65           # the page sends a start refused with one of SENT_AGAIN again by itself (spend-wait.mjs: 30 s)
 PAID_TASKS = set()
 # Hold strong references from the project lock through the job insert and
 # provider handoff, independently of the lifetime of the HTTP request.
@@ -842,6 +843,7 @@ IN_PROGRESS_MESSAGE = ("توجد مهمة توليد أو تعديل جارية 
 # independently and each poll advances them with the current token.
 JOB_TOKEN_MARGIN_S = 120
 SESSION_REFRESH_CODE = "SESSION_REFRESH_REQUIRED"
+SENT_AGAIN = {"SPEND_DAILY_CAP_REACHED", SESSION_REFRESH_CODE}
 SESSION_REFRESH_MESSAGE = ("تنتهي جلسة دخولك قبل أن تكتمل هذه المهمة، فلم نبدأها ولم يُرسل أي طلب. "
                            "أعد تحميل الصفحة ثم أرسل الطلب مرة أخرى.")
 
@@ -1714,21 +1716,21 @@ def _worst_cents(command):
 async def _told(project_id, actor_id, command, start):
     """Run a paid start (``start``, its coroutine), known by its job's id from the first moment."""
     now = time.monotonic()
-    over = [key for key, (under_way, _, _) in STARTS.items() if not under_way]
+    over = [key for key, (under_way, *_) in STARTS.items() if not under_way]
     for key in over:
         if now - STARTS[key][2] > STARTS_KEPT_S or len(STARTS) >= STARTS_KEPT:
             del STARTS[key]
     key = project_id, actor_id, str(command.get("job_id"))[:64]
-    entry = STARTS.setdefault(key, [0, None, now])
+    entry = STARTS.setdefault(key, [0, None, now, None])
     entry[0] += 1
-    entry[1] = None
+    entry[1] = entry[3] = None
     try:
         return await start
     except PlanError as exc:
-        entry[1] = HTTP.plan_error_message(str(exc.code), exc)
+        entry[1], entry[3] = HTTP.plan_error_message(str(exc.code), exc), str(exc.code)
         raise
     except E.AcsApiError as exc:
-        entry[1] = exc.message
+        entry[1], entry[3] = exc.message, str(exc.code)
         raise
     except Exception:
         entry[1] = "تعذّر بدء طلبك بسبب عطل عندنا، فلم يبدأ شيء. أرسله مرة أخرى بعد قليل."
@@ -1742,8 +1744,11 @@ async def _told(project_id, actor_id, command, start):
 
 def _no_such_job(project_id, actor_id, job_id):
     """Why a job asked about has no row: still being admitted here, refused here, or never received."""
-    under_way, refusal, _ = STARTS.get((project_id, actor_id, job_id)) or (0, None, 0)
-    if under_way or (project_id, job_id) in ADMITTING:
+    under_way, refusal, when, code = STARTS.get((project_id, actor_id, job_id)) or (0, None, 0, None)
+    again = code in SENT_AGAIN and time.monotonic() - when < SENT_AGAIN_S
+    if again and code == "SPEND_DAILY_CAP_REACHED":
+        return PlanError("START_BEING_ADMITTED", "طلبك ينتظر دوره ولم يبدأ بعد. الصفحة التي أرسلته تعيد المحاولة تلقائيًا ما دامت مفتوحة، فلا ترسل طلبًا جديدًا.")
+    if under_way or again or (project_id, job_id) in ADMITTING:
         return PlanError("START_BEING_ADMITTED", "وصل طلبك إلى الخادم، ونجهّزه الآن. لا ترسل طلبًا جديدًا.")
     if refusal:
         return PlanError("START_REFUSED", refusal)
