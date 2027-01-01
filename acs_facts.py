@@ -1978,15 +1978,15 @@ def _thing_row(text, f, read):
     if f["kind"] == "element" and f["role"] not in ("other",) and not ROLES[f["role"]]["room"]:
         told = _undrawn(f["quote"])
         if told:
-            return {"metric": BC.FEATURE_METRIC, "expected": told[0], "label": _counted(text, f, n)[0] if n > 1 else name, "shown": told[1], **side}
+            return {**told, "label": _counted(text, f, n)[0] if n > 1 else name, **side}
     counted = _counted(text, f, n)[0] + _bound(f) if n > 1 or f.get("bound") == "max" else "موجود"
     return {"metric": "stated_space_present", "expected": n, "label": name, "shown": counted, **_least(f), **selector, **side}
 
 
 @functools.lru_cache(maxsize=512)
 def _undrawn(quote):
-    """(key, what ACS draws instead) of a thing it does not draw yet («قبة»), as acs_brief_check says it."""
-    return next(((r["expected"], r["shown"]) for r in BC.extract(quote) if r["metric"] == BC.FEATURE_METRIC), None)
+    """What the row of a thing ACS does not draw yet says («قبة»): its key, its name and what is drawn instead."""
+    return next(({k: r[k] for k in ("metric", "expected", "label", "shown")} for r in BC.extract(quote) if r["metric"] == BC.FEATURE_METRIC), None)
 
 
 def _least(f):
@@ -2207,7 +2207,7 @@ class _His:
         self.whys = [[] if x["why"] == ["G7"] else x["why"] for x in base["lines"]]      # G7 is of two lines: found anew each time
         self.facts = [{**x["fact"], "why": x["why"]} if "shape" in x["why"] else dict(x["fact"]) for x in base["lines"]]
         self.first = list(self.facts)
-        self.his, self.gone, self.more, self.unread = {}, {}, {}, []
+        self.his, self.gone, self.more, self.unread = {}, {}, {}, {}
 
     # what stands now
     def look(self):
@@ -2241,14 +2241,20 @@ class _His:
         if not any(narrowed(f) or "when" in f for f in (one, two)) and _clash(one, two):
             return True
         thing = lambda f: f.get("role") or KINDS[f["kind"]].get("thing")
-        if refused(two) and not refused(one) and "when" not in one and thing(two) and thing(one) == thing(two) \
-                and two.get("name") in (None, one.get("name")) and two.get("scope", "building") in ("building", one.get("scope")):
+        where = lambda f: f.get("scope") or "building"
+        alike = thing(two) and thing(one) == thing(two) and two.get("name") in (None, one.get("name")) and "when" not in one
+        if alike and refused(two) and not refused(one) and where(two) in ("building", where(one)) and two.get("only") in (None, one.get("only")):
             return True                                    # «بلا مجلس», and its size or one part of it stands elsewhere
+        if alike and one["kind"] == two["kind"] and not any(narrowed(f) or refused(f) or f.get("part_of") or where(f) != "building" for f in (one, two)):
+            total, part = (one, two) if one.get("scope") else (two, one)
+            if total.get("scope") and total.get("bound") in (None, "max") and part.get("bound") != "max" \
+                    and (part.get("value", 1) > total.get("value", 1) or part.get("scope") and part.get("value") != total.get("value")):
+                return True                                # «المجموع 5 غرف نوم», and he now counts 6 of them
         whole = max((j for j in range(i) if self.first[j]["kind"] == one["kind"] and not self.first[j].get("part_of")), default=None)
         if one.get("part_of") and whole == k and not refused(one) and "when" not in one \
                 and (refused(two) or "bound" not in two and one.get("value", 1) > two.get("value", 1)):
             return True                                    # «منها مطبخ خارجي»، of kitchens he now refuses
-        same = lambda f: [f.get(x) for x in ("kind", "role", "name", "scope", "only", "part_of", "value")]
+        same = lambda f: [where(f), *(f.get(x) for x in ("kind", "role", "name", "only", "part_of", "value"))]
         return "value" in one and was.get("value") != two.get("value") and same(one) == same(was)
 
     def open(self, lines, pairs, most=QUESTIONS):
@@ -2267,9 +2273,10 @@ class _His:
             code = answers.pop(n)
             if code not in _codes(questions[n]):
                 raise NotHis("choice")
-            self._answered(n - 1, questions[n]["why"], code, lines, pairs)
+            self._answered(n - 1, questions[n], code, lines, pairs)
 
-    def _answered(self, i, why, code, lines, pairs):
+    def _answered(self, i, question, code, lines, pairs):
+        why = question["why"]
         fact, others = self.facts[i], [w for w in self.whys[i] if w != why]
         if why == "G7":
             keep = int(code[1:]) - 1
@@ -2277,9 +2284,10 @@ class _His:
             self.his.pop(lost, None)
             self.gone[lost] = lines[lost]["text"]
             self.his.setdefault(keep, "meant")
-        elif code == "no":                                 # what was understood is wrong: his words stay, read by nobody
-            self.gone[i] = None
-            self.unread += [fact["quote"]] if places(self.text, fact["quote"]) else []
+        elif code == "no":                                 # what was understood is wrong: his words stay, and stay open
+            self.gone[i] = lines[i]["text"]
+            words = next((q for q in (question["quote"], fact["quote"]) if places(self.text, q)), None)
+            self.unread.update({i: words} if words else {})
         elif code == "yes":
             if "shape" in self.whys[i]:
                 self.facts[i] = {"kind": "wish", "quote": fact["quote"]}
@@ -2335,9 +2343,9 @@ class _His:
         lines, pairs = self.look()
         base = self.base
         kinds = [q for q in base["questions"] if q["n"] == 0]
-        unread = [{"quote": _cut(q), "why": "words"} for q in dict.fromkeys(self.unread)]
+        unread = [{"quote": q, "why": "words"} for q in dict.fromkeys(map(_cut, self.unread.values()))]
         shown = {x["quote"] for x in unread}
-        said_so = [{"n": i + 1, "text": words} for i in range(len(lines)) if (words := self._sentence(i, lines[i]))]
+        said_so = [{"n": i + 1, "text": words} for i in range(len(lines)) if (words := self._sentence(i, lines))]
         spans, seen = [], {}
         for line in base["lines"]:                         # said twice: each line its own place
             words, found = said(line["quote"]).flat.strip(), places(self.text, line["quote"])
@@ -2345,21 +2353,35 @@ class _His:
             seen[words] = seen.get(words, 0) + 1
             spans.append(said(self.text).span(*found[at]) if found else None)
         touched = [spans[i] for i in {*self.his, *self.gone} if spans[i]]
-        return {**base, "said": said_so, "touched": sorted(touched),
+        left = [{"n": i + 1, "state": "ask", "why": ["unclear"], "text": words, "quote": words, "fact": {"kind": "unclear", "quote": words},
+                 "at": spans[i] if words == base["lines"][i]["quote"] else said(self.text).span(*places(self.text, words)[0])}
+                for i, words in self.unread.items()]
+        return {**base, "said": said_so, "touched": sorted(touched), "left": left,
                 "lines": [{**x, "at": spans[i]} for i, x in enumerate(lines) if x["state"] != "gone"],
                 "questions": (kinds + self.open(lines, pairs))[:QUESTIONS],
                 "mentioned": [x for x in base["mentioned"] if x["quote"] not in shown] + unread}
 
-    def _sentence(self, i, line):
+    def _sentence(self, i, lines):
         """What the designer is told of the line, in the list's own words, on one line."""
-        if self.gone.get(i, ""):
-            words = NOT_MEANT + self.gone[i]
-        elif i not in self.his or line["fact"]["kind"] == "wish":
+        line, was = lines[i], self.base["lines"][i]
+        if i not in self.gone and (i not in self.his or line["fact"]["kind"] == "wish"):
             return None                                    # his own words say it
+        found, quote = places(self.text, was["quote"]), self.unread.get(i, was["quote"])
+        alike = [x for k, x in enumerate(self.base["lines"]) if k != i and k not in self.gone and x["text"] == was["text"]]
+        which = ""
+        if found and (alike or i in self.unread) and quote not in was["text"]:      # «محل»، of two of them
+            which = " (في قولي «%s»)" % _cut(quote)
+        if found and any(said(x["quote"]).flat.strip() == said(was["quote"]).flat.strip() for x in alike):
+            nth = [x["n"] for x in self.base["lines"] if said(x["quote"]).flat.strip() == said(was["quote"]).flat.strip()].index(i + 1)
+            which = " (في قولي «%s» في المرة %d)" % (_cut(was["quote"]), nth + 1)
+        if i in self.gone:
+            if alike and not found:
+                return None                                # words that are not his: what he did say of it stands
+            words = NOT_MEANT + self.gone[i] + which
         else:
             fact = line["fact"]
             wants = refused(self.first[i]) and not refused(fact)
-            words = (FIXED if self.his[i] == "fixed" else MEANT) + "أريد: " * wants + line["text"] + self.more.get(i, "")
+            words = (FIXED if self.his[i] == "fixed" else MEANT) + "أريد: " * wants + line["text"] + self.more.get(i, "") + which
         return _cut(" ".join(words.split()), SENTENCE)
 
 
@@ -2379,13 +2401,16 @@ def start_rows(text, brief, reading):
     by_n = {"read-%d" % x["n"]: x for x in reading["lines"]}
     street = next((x["fact"]["side"] for x in reading["lines"] if x["state"] == "read" and x["fact"]["kind"] == "street"
                    and x["fact"].get("side") and not narrowed(x["fact"])), None)
+    found = [(r, by_n.get(r["id"])) for r in rows(brief, {**reading, "lines": lines})]
+    found += [({"id": "read-%d" % x["n"], "source": "requested", "confirmed": True, **told}, x) for x in reading["lines"]
+              if x["state"] == "read" and x["fact"]["kind"] == "wish" and (told := _undrawn(x["quote"]))]
+    found += [pair for x in [*reading["lines"], *reading["left"]] if x["state"] == "ask" and x["at"] for pair in _left_open(text, brief, x)]
     out = []
-    for row, line in [(r, by_n.get(r["id"])) for r in rows(brief, {**reading, "lines": lines})] \
-            + [(r, x) for line in reading["lines"] if line["state"] == "ask" and line["at"] for r, x in _left_open(text, brief, line)]:
+    for row, line in found:
         if line is None:                                   # the row that says there is none
             out.append({**row, "read_by": MARK})
             continue
-        his, sentence = line.get("his") in ("fixed", "meant"), sentences.get(line["n"])
+        his, sentence = line.get("his") in ("fixed", "meant"), line.get("his") and sentences.get(line["n"])
         a = brief.rfind(sentence) if sentence else line["at"][0]
         b = a + len(sentence) if sentence else line["at"][1]
         row = {**row, "source_id": HIS_ROW if his else MARK, "read_by": MARK, "evidence": brief[a:b], "source_span": {"start": a, "end": b}}

@@ -590,7 +590,7 @@ def read_start(out, stored, typed):
         raise PlanError(*refused)                                    # said once: his yes starts it (written_doubts)
     out["typed_lines"] = [*typed, *(x["text"] for x in found["said"])]
     asked = {q["n"]: q["text"] for q in found["questions"]}
-    open_ = [(x["n"], "«%s»" % x["quote"]) for x in found["lines"] if x["state"] == "ask" and x["n"] not in asked]
+    open_ = [(x["n"], "«%s»" % x["quote"]) for x in [*found["lines"], *found["left"]] if x["state"] == "ask" and x["n"] not in asked]
     out["doubts"] = {"read_by": BC.READ_MARK, "held": [x["text"] for x in found["said"]] + [_boxed(r) for r in boxes],
                      "said": [text for n, text in [*asked.items(), *open_] if n not in boxed]
                      + [_NOT_STARTED.sub("", t).strip() for t in dict.fromkeys(shown)]}
