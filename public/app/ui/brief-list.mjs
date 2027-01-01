@@ -205,9 +205,11 @@ const namesOf=(mem,{answers,changes}=mem)=>[...Object.entries(changes).map(([n,c
 const takes=(line,what)=>{const can=changeOf(line);return what.drop?can.drop:what.state?can.state:!!can.value&&what.value>=can.value.min&&what.value<=can.value.max;};
 // Each reading numbers its lines anew. What he did to a line goes to the line that says the same of the same words
 // of his (its text names the place, too); an answer goes to the same question. gone: the names of the rest.
-export function carryOver(old,base){
+// again: the same reading, whose lines keep their numbers even where a newer server says them otherwise.
+export function carryOver(old,base,again=false){
   const from=linesOf(old.base),to=linesOf(base),out={answers:{},changes:{},left:new Set(),raised:[],gone:[]};
   const line=n=>{
+    if(again)return to.find(l=>String(l.n)===String(n));
     const was=from.find(l=>String(l.n)===String(n)),alike=all=>all.filter(l=>l.text===was?.text&&l.quote===was?.quote),a=alike(from),b=alike(to);
     return a.length===b.length?b[a.indexOf(was)]:undefined;      // one more or one fewer of them: which is which is not known
   };
@@ -216,10 +218,10 @@ export function carryOver(old,base){
     const now=line(n);if(now&&takes(now,what))out.changes[now.n]=what;else out.gone.push(changeText(from.find(l=>String(l.n)===n),what));
   }
   const whole=!out.gone.length;      // a question that a change of his raised is there only with that change
-  const asked=q=>base.questions.some(x=>x.n===q.n&&x.text===q.text);
+  const asked=(q,code)=>base.questions.some(x=>x.n===q.n&&(again||x.text===q.text)&&(!code||x.choices.some(c=>c.code===code)));
   for(const [n,code] of Object.entries(old.answers)){
     const was=questionIn(old,n),q=was&&moved(was),own=old.raised.includes(was),now=q?.choices[was.choices.findIndex(c=>c.code===code)]?.code;
-    if(now&&(own?whole&&Number.isInteger(q.n):asked(q))){out.answers[q.n]=now;if(own)out.raised.push(q);}
+    if(now&&(own?whole&&Number.isInteger(q.n):asked(q,now))){out.answers[q.n]=now;if(own)out.raised.push(q);}
     else out.gone.push(answerText(was,code));
   }
   for(const q of old.base.questions)if([...old.left].includes(q.n)&&asked(moved(q)))out.left.add(moved(q).n);
@@ -261,7 +263,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
   let mem=kept.get(own);
   // Other words are another reading; one still running for the old ones is waited for first.
   if(!mem||mem.text!==text){mem=fresh(text,type,{run:mem?.run||null,carry:mem?before(mem):stored(scope)});kept.set(own,mem);}
-  let phase='',why='',note='',refused=null,over=false,turn=0,began=0,lost=false,tries=0,timer=null,wake=null,quiet=null;
+  let phase='',why='',note='',refused=null,over=false,turn=0,began=0,lost=false,tries=0,timer=null,wake=null,quiet=null,pressed=false;
   const at=(next,event='phase')=>{phase=next;if(!over)show(event);};
   const rest=ms=>new Promise(go=>{wake=go;timer=later(go,ms);});
   const touched=()=>Object.keys(mem.answers).length+Object.keys(mem.changes).length>0;
@@ -325,8 +327,9 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     if(!facts)return fail(TEXT.emptyWhy);
     const questions=questionsOf(job.questions),base={facts,questions},old=before(mem);
     // With another type his answers stay, but not the one about the type itself.
-    const more=old?carryOver(old.type===type?old:{...old,answers:Object.fromEntries(Object.entries(old.answers).filter(([n])=>n!=='0'))},base):{gone:[]};
+    const more=old?carryOver(old.type===type?old:{...old,answers:Object.fromEntries(Object.entries(old.answers).filter(([n])=>n!=='0'))},base,old.job===job.id):{gone:[]};
     if(old?.job===job.id)more.gone.unshift(...old.gone);
+    pressed=false;
     Object.assign(mem,{type,job:job.id,base,facts,questions,reused:job.reused===true,asked:job.reused!==true&&job.provider_calls!==0,accepted:{answers:{},changes:{}},carry:null,...more});
     note=!old||old.job===job.id&&!mem.stale?'':mem.gone.length?TEXT.reread:touched()?TEXT.redo:'';
     at('list');keep();
@@ -350,7 +353,8 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
         const off=box=>Object.fromEntries(Object.entries(mem[box]).filter(([n,v])=>JSON.stringify(v)!==JSON.stringify(mem.accepted[box][n])));
         const lost=namesOf(mem,{answers:off('answers'),changes:off('changes')});
         mem.answers={...mem.accepted.answers};mem.changes=structuredClone(mem.accepted.changes);
-        if(lost.length>1){note='';mem.gone=[...mem.gone,...lost];}else note=TEXT.notTaken;
+        // «هذا التغيير» is the one he pressed just now; any other is named.
+        if(pressed&&lost.length===1)note=TEXT.notTaken;else{note='';mem.gone=[...mem.gone,...lost];}
         at('list','note');keep();return;
       }
       mem.late=true;at('list','late');
@@ -364,7 +368,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     at('list','taken');
   }
   function put(box,n,value,wait){
-    tries=0;
+    tries=0;pressed=true;
     const key=String(n);note='';
     if(box==='changes'){
       // An answer to a question that an earlier change raised goes with that change: the server would
@@ -386,7 +390,7 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
   function start(){
     if(mem.stale>1)return fail(TEXT.staleWhy);
     if(mem.stale===1&&!mem.facts)note=note||TEXT.stale;
-    if(mem.facts&&mem.type===type){at('list');if(mem.late)sync();return;}
+    if(mem.facts&&mem.type===type){at('list');if(JSON.stringify({answers:mem.answers,changes:mem.changes})!==JSON.stringify(mem.accepted))sync();return;}
     return read();
   }
   return {
@@ -478,8 +482,8 @@ export function openReading({clashes=[],note='',kind='',...asked}){
     const text=part('cwPaidConfirmText'),link=before.words.find(n=>n.nodeType===1);
     text.replaceChildren(...(wait?[TEXT.waitingSent,...(link?[' ',link]:[])]:before.words));
     // The list says the type as it was read: a second word for it, the page's own, is not said under it.
-    const all=before.words[0]?.textContent||'';
-    if(!wait&&!fail&&kind&&all.startsWith(kind)&&flow.view().groups.some(g=>g.kind==='type'))text.firstChild.replaceWith(all.slice(kind.length));
+    const today=before.words[0]?.textContent||'';
+    if(!wait&&!fail&&kind&&today.startsWith(kind)&&flow.view().groups.some(g=>g.kind==='type'))text.firstChild.replaceWith(today.slice(kind.length));
     doubts[0].hidden=fail?doubts[1]:true;heldRows[0].hidden=fail?heldRows[1]:true;notDone[0].hidden=wait||notDone[1];
     go[0].hidden=wait;go[0].textContent=fail?TEXT.asWritten:TEXT.start;
     // The list does not hold all he may want to mend: the way back to his words is always beside it.

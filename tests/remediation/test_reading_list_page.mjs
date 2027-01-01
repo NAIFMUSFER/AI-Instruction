@@ -467,6 +467,30 @@ const cases = [
       assert.deepEqual(server.refusals, []);
     } finally {d.end();}
   }],
+  ['The same reading said in other words by a newer server: its lines keep their numbers, and his changes their lines', async () => {
+    const d = device();
+    try {
+      const server = new Reader({books: {[HOME]: home}}), a = await opened(server); a.flow.change(5, {value: 3}); a.flow.answer(7, 'room'); await a.pass(0); a.flow.stop();
+      server.books[HOME] = () => again(0, line => {line(5).say = n => 'المطابخ في الدور الأرضي: ' + n; line(7).ask = {...line(7).ask, text: 'هل الحمام لكل غرفة؟'};}); L.forgetReadings();
+      const b = at(server, {world: a.world}); b.flow.start(); await b.pass(4000);
+      assert.deepEqual([b.flow.command().changes, b.flow.command().answers, b.flow.gone, b.line(5).text], [{5: {value: 3}}, {7: 'room'}, [], 'المطابخ في الدور الأرضي: 3']);
+      // and an answer that is no longer offered is told, never sent to be refused
+      b.flow.stop(); server.books[HOME] = () => again(0, line => {line(7).ask = {...line(7).ask, choices: [{code: 'yes', text: 'نعم'}, {code: 'no', text: 'لا'}]};}); L.forgetReadings();
+      const c = at(server, {world: a.world}); c.flow.start(); await c.pass(4000);
+      assert.deepEqual([c.flow.command().answers, c.flow.gone.length], [{}, 1]); assert.deepEqual(server.refusals, []);
+    } finally {d.end();}
+  }],
+  ['A change brought over that the server then refuses is named, even when it is the only one', async () => {
+    const server = new Reader({books: {[HOME]: home, [MORE]: again}}), a = await opened(server); a.flow.change(5, {value: 3}); await a.pass(0); a.flow.stop();
+    const answer = server.answer.bind(server); server.answer = sent => {if (Object.keys(sent.reading.changes).length) sent.reading.changes = {999: {drop: true}}; return answer(sent);};
+    const b = at(server, {world: a.world, text: MORE}); b.flow.start(); await b.pass(4000);
+    assert.deepEqual([b.flow.command().changes, b.flow.gone], [{}, ['«مطبخان في الدور الأرضي»: صحّحته إلى 3']]);
+  }],
+  ['Closed before his last press was sent: opened again, the list says it', async () => {
+    const server = new Reader(), a = await opened(server); a.flow.change(6, {value: 5}, true); a.flow.stop(); await a.pass(2000);
+    const b = at(server, {world: a.world}); b.flow.start(); await b.pass(0);
+    assert.equal(b.line(6).text, '5 غرف نوم في الدور الأول'); assert.deepEqual(b.flow.command().changes, {6: {value: 5}});
+  }],
   ['What is kept is his alone: gone with his sign-out, never read or written for another account', async () => {
     const d = device();
     try {
