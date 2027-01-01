@@ -2021,9 +2021,12 @@ def _the_kind_refused(text, fact):
         return None
     him, own, many = said(fact["quote"]), _own_words(fact), _PLURALS.get(fact.get("role"), (None, None))[1]
     for a, b in places(fact["quote"], fact["only"]) if own or many else ():
-        before = re.search(r"(?<!\w)[وفبل]?((?:ال)?\w+)\s+$", him.low[:a])
-        if before and any(words and words.search(before.group(1)) for words in (own, many)):
-            return him.text[slice(*him.span(before.start(1), b))]
+        for more in (1, 0):                                # «غرف نوم داخلية», the whole name of the thing first
+            before = re.search(r"(?<!\w)[وفبل]?((?:ال)?\w+(?:\s+\w+){%d})\s+$" % more, him.low[:a])
+            if before and any(m.start() <= 2 and m.end() == before.end(1) - before.start(1) for words in (own, many) if words for m in words.finditer(before.group(1))):
+                return him.text[slice(*him.span(before.start(1), b))]
+            if before and not more and any(words and words.search(before.group(1)) for words in (own, many)):
+                return him.text[slice(*him.span(before.start(1), b))]
     return None
 
 
@@ -2106,11 +2109,11 @@ def _plurals():
 _PLURALS = _plurals()
 
 
-_EACH_ONE = re.compile(r"(?<!\w)و?((?:ل|ب|في\s+)?كل\s+(?!شي|ما(?!\w)|من(?!\w))\w+|(?:each|every)\s+\w+)")
+_EACH_ONE = re.compile(r"(?<!\w)و?((?:ل|ب|في\s+)?كل\s+(?!شي|هم|ما(?!\w)|من(?!\w))\w+|(?:each|every)\s+\w+)")
 
 
 # The same just before his words for the thing: «كل واحد له [غرفة بحمامها]», «كل غرفتين [بينهم حمام]».
-_EACH_JUST_BEFORE = re.compile(r"(?<!\w)و?((?:ل|ب|في\s+)?كل\s+(?!شي|ما(?!\w)|من(?!\w))\w+)(?:\s+(?:منهم|منهن|منها))?(?:\s+(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي))?\s+$")
+_EACH_JUST_BEFORE = re.compile(r"(?<!\w)و?((?:ل|ب|في\s+)?كل\s+(?!شي|هم|ما(?!\w)|من(?!\w))\w+)(?:\s+(?:منهم|منهن|منها))?(?:\s+(?:له|لها|عنده|عندها|فيه|فيها|معه|معها|يبي|تبي|يبغي|تبغي|ابي|ابغي))?\s+$")
 _A_STOREY = re.compile(r"(?:دور|طابق|طبقه|شقه)$")
 
 

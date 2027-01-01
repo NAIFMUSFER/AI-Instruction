@@ -755,11 +755,11 @@ def _owner_decision(model, brief, requirements, index, value, stated_row):
     import acs_brief_check as BRIEF
     row = requirements[index]
     if isinstance(value, str):          # a line of his list compared only in part: what the design has of it, in words
-        was = BRIEF.understood(row)
+        was = BRIEF.understood({k: v for k, v in row.items() if k != "taken"})
         shown = "كما في التصميم" + ("" if value == BRIEF.NONE_THERE else "، وفيه " + value)
         brief = brief + "\n" + "قرار المالك في المراجعة (بدل «%s»): %s" % (was, shown)
-        requirements[index] = {**{k: v for k, v in row.items() if k not in ("least", "open", "unmeasured", "bound")}, "label": was, "shown": shown,
-                               "taken": True, "source": "requested", "source_id": "review:owner", "confirmed": True, "evidence": shown,
+        requirements[index] = {**{k: v for k, v in row.items() if k not in ("open", "unmeasured")}, "label": was, "shown": shown,
+                               "taken": value, "source": "requested", "source_id": "review:owner", "confirmed": True, "evidence": shown,
                                "source_span": {"start": len(brief) - len(shown), "end": len(brief)}}
         return brief, was, "«%s»" % was, shown
     # Docks he asked for by use: his decision takes the design's own split («4 (1 للاستلام و3 للشحن)»).
@@ -834,7 +834,8 @@ def accept_design_value(store, project_id, actor_id, command):
         raise PlanError("REQUIREMENT_ALREADY_MET", "التصميم يطابق طلبك في هذه القيمة.")
     brief, label, was, shown = _owner_decision(before.model, before.brief, requirements, index, value, stated_row)
     revision = ws.propose(before.model, brief=brief, requirements=requirements, expected_head=expected,
-                          note="غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown))
+                          note=("غيّر المالك %s إلى ما في التصميم (%s)" % (was, value) if isinstance(value, str) else
+                                "غيّر المالك %s المطلوب من %s إلى %s كما في التصميم" % (label, was, shown)))
     result = _view_result(ws, "accept_design_value", revision.id, reference_revision_id=expected)
     store.save_revision(project_id, actor_id=actor_id, revision=revision, expected_head=expected)
     return result

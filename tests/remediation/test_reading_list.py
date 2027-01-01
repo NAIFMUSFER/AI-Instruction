@@ -720,7 +720,7 @@ class AtLeast(Differences):
         head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid,
                                                                   "requirement_id": "read-1", "confirmed": True})["head"]
         taken = self.stops(head).get("read-1")
-        self.assertIn("قرار المالك في المراجعة (بدل «", self.ws().get(head).brief)
+        self.assertRegex(self.ws().get(head).brief, "قرار المالك في المراجعة \\(بدل («|30)")
         self.setUp()
         rid, _ = self.saved(start({"1": changed} if changed else {}, stored=stored), self.FLATS)
         model = copy.deepcopy(self.ws().get(rid).model)
@@ -738,7 +738,9 @@ class AtLeast(Differences):
                 rooms = [r for r in floor["rooms"] if r.get("unit_id") or BC.in_family(r, "bedroom")]
                 for room in [r for r in rooms if BC.in_family(r, "bedroom")][n:]:
                     room.update(role="store", name="مخزن")
-                for room in [r for r in rooms if BC.in_family(r, "store")][:n - len([r for r in rooms if BC.in_family(r, "bedroom")])]:
+                missing = n - len([r for r in rooms if BC.in_family(r, "bedroom")])
+                spare = [r for r in rooms if r.get("unit_id") and not BC.in_family(r, "bedroom") and r["role"] not in ("kitchen", "majlis", "living", "corridor")]
+                for room in sorted(spare, key=lambda r: not BC.in_family(r, "store"))[:max(0, missing)]:
                     room.update(role="bedroom", name="غرفة نوم")
         return change
 
@@ -758,8 +760,83 @@ class AtLeast(Differences):
         fact = {"quote": "موقفين", "kind": "parking", "value": 2}
         def drop(model):
             model.setdefault("site", {})["features"] = []
-        before, taken, _, _ = self.ways("موقفين", fact, {"value": 30}, "لون الجدران أبيض", drop)
-        self.assertEqual((before, taken), ("holds", None))
+        before, taken, left, row = self.ways("موقفين", fact, {"value": 30}, "لون الجدران أبيض", drop)
+        self.assertEqual((before, taken, len(left), row["expected"]), ("holds", None, 1, 30))
+
+    def after_he_took(self, words, fact, changed, edit, edited):
+        """(what the review says of a line he settled by the design's value, and the line) after his written edit."""
+        from acs_plan_bridge import admit_bound_chat_edit_candidate
+        text = "مبنى على أرض 18 في 28 متر\n" + words
+        stored = kept(text, dict(REPLY, building_type=None, type_quote="", facts=[fact]))
+        self.setUp()
+        rid, _ = self.saved(start({"1": changed}, stored=stored), self.FLATS)
+        head = S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": rid, "requirement_id": "read-1", "confirmed": True})["head"]
+        ws = self.ws()
+        self.note = ws.get(head).note
+        model = copy.deepcopy(ws.get(head).model)
+        edited(model)
+        after = admit_bound_chat_edit_candidate(ws, [{"text": edit}], expected_head=head, candidate=model)
+        row, = [r for r in json.loads(after.requirements_json) if r["id"] == "read-1"]
+        return [i.get("message") for i in ws.review(after.id)["issues"] if i.get("requirement_id") == "read-1"], row
+
+    def test_what_he_took_is_still_compared(self):
+        """Taking the design's three is three from then on: an edit that loses one is told, and his newer word counts again."""
+        words, fact = "4 غرف نوم في كل شقة", {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4, "scope": {"quote": "في كل شقة", "is": "flat"}}
+        said = lambda *of: self.after_he_took(words, fact, {"value": 5}, *of)
+        repaint = lambda model: next(iter(model["floors"].values()))["rooms"][0].update(finish="أبيض")
+        left, row = said("لون الجدران أبيض", repaint)
+        self.assertEqual((left, row["source_id"]), ([], "review:owner"))
+        self.assertEqual(self.note.count("كما في التصميم") + self.note.count("ما في التصميم"), 1, self.note)
+        left, row = said("وسّع المطبخ", self.beds(1))
+        self.assertEqual(len(left), 1)
+        self.assertRegex(left[0], "^طلبتَ «5 غرف نوم في كل شقة» وقبلتَ في المراجعة «[^»]+»، وفي التصميم الآن 1 في ")
+        left, row = said("خل كل شقة 5 غرف نوم", repaint)
+        self.assertEqual((len(left), row["label"], row["least"]["expected"]), (1, "5 غرف نوم في كل شقة", 5))
+        left, row = said("خل كل شقة غرفتين نوم", self.beds(2))
+        self.assertEqual((left, row["label"], row["least"]["expected"]), ([], "غرفتا نوم في كل شقة", 2))
+        left, row = said("ليش غرف النوم 3؟", repaint)
+        self.assertEqual((left, row["least"]["expected"]), ([], 5))
+        for edit, n in (("خل المواقف 4", 4), ("أضف موقفين", 2), ("أبعد المواقف عن الباب 3 متر", 0)):
+            with self.subTest(edit=edit):
+                drop = lambda model: model.setdefault("site", {}).update(features=[])
+                left, row = self.after_he_took("موقفين", {"quote": "موقفين", "kind": "parking", "value": 2}, {"value": 30}, edit, drop)
+                self.assertEqual((row["expected"], len(left)), (n, int(n > 0)))
+
+    def followed(self, edit, was, now, **more):
+        """The line «4 غرف نوم في كل شقة» after his written edit, where the flats had ``was`` bedrooms and have ``now``."""
+        from acs_plan_bridge import admit_bound_chat_edit_candidate
+        text = "مبنى على أرض 18 في 28 متر\n4 غرف نوم في كل شقة"
+        fact = {"quote": "4 غرف نوم", "kind": "rooms", "role": "bedroom", "value": 4, "scope": {"quote": "في كل شقة", "is": "flat"}}
+        before = copy.deepcopy(self.FLATS)
+        self.beds(was)(before)
+        self.setUp()
+        rid, _ = self.saved(start({}, stored=kept(text, dict(REPLY, building_type=None, type_quote="", facts=[fact]))), before)
+        ws = self.ws()
+        model = copy.deepcopy(ws.get(rid).model)
+        self.beds(now)(model)
+        next(iter(model["floors"].values()))["rooms"][0].update(finish="أبيض")
+        after = admit_bound_chat_edit_candidate(ws, [{"text": edit}], expected_head=rid, candidate=model)
+        rows = [r for r in json.loads(after.requirements_json) if r["id"] != "read-2"]
+        self.assertEqual([r["id"] for r in rows], ["read-1"], "no second line beside it")
+        return rows[0]["least"]["expected"]
+
+    def test_an_edit_that_tells_or_refuses_turns_no_line(self):
+        for edit in ("رسمتوا 3 غرف نوم في كل شقة والمطلوب 4", "ليش غرف النوم 3؟ أنا كاتب 4", "ما أبغى 3 غرف نوم، أبغى 4 في كل شقة", "بدل 3 غرف نوم خلها 4",
+                     "زد غرف النوم من 3 إلى 4 في كل شقة", "لا تخلي غرف النوم 3", "كبّر غرف النوم وأضف 3 دورات مياه", "غيّر لون غرف النوم 3",
+                     "خل غرف النوم في الشقة رقم 3 أكبر", "وسّع غرف النوم في الدور 3", "في الدور الأول خل غرف النوم 3", "شقة الدور الأرضي بس 3 غرف نوم",
+                     "خل غرف النوم أوسع وحط 3 شبابيك في الصالة", "أضف 3 غرف نوم لكل شقة"):
+            with self.subTest(edit=edit):
+                self.assertEqual(self.followed(edit, 3, 3), 4)
+        # The plan changed with the edit, and the edit asked for something else.
+        for edit in ("احذف شباك غرفة النوم في كل شقة", "أضف دولاب في غرف النوم في كل شقة", "احذف غرفة نوم من الشقة الأولى", "خل غرفتين النوم أوسع في كل شقة"):
+            with self.subTest(edit=edit):
+                self.assertEqual(self.followed(edit, 3, 2), 4)
+
+    def test_an_edit_that_asks_and_is_done_is_followed(self):
+        for edit, was, now in (("خل كل شقة 3 غرف نوم", 4, 3), ("خل كل شقة 3 غرف نوم", 3, 3), ("غرف النوم في كل شقة تصير ثلاث", 4, 3), ("خل الشقق 3 غرف نوم", 4, 3),
+                               ("قلل غرف النوم إلى 2 في كل شقة", 3, 2), ("احذف غرفة نوم من كل شقة", 3, 2), ("زد غرفة نوم لكل شقة", 2, 3)):
+            with self.subTest(edit=edit):
+                self.assertEqual(self.followed(edit, was, now), now)
 
     def test_what_no_flat_may_have_is_looked_for_in_each(self):
         flat = {"scope": {"quote": "كل شقة", "is": "flat"}}
