@@ -615,14 +615,11 @@ def _boxed(row):
     return "%s: %s" % (row["label"], row["shown"]) if row.get("label") and row.get("shown") else row["evidence"]
 
 
-_A_THING = ("stated_room_count", "stated_space_present", "stated_space_absent")
-
-
 def _subject(row):
     """What a row is about: a line of the list and a box that say the same thing of the same place meet in it."""
     import acs_brief_check as BC
     row, told = row.get("about") or row, row.get("told") is True and not row.get("about")
-    thing = row.get("key") or row.get("family") if row.get("metric") in _A_THING and not row.get("master") and "wc" not in row else None
+    thing = BC.thing_of(row)
     what = ("told", row["id"]) if told else ("thing", thing) if thing else BC._subject(row)
     return what, row.get("level"), row.get("scope") if row.get("scope") != "building" else None
 

@@ -2494,8 +2494,8 @@ def _as_measured(row, line):
     if can:
         return row
     kept = {k: row[k] for k in ("id", "source", "source_id", "read_by", "confirmed", "evidence", "source_span", "open") if k in row}
-    about = {"about": {k: row[k] for k in ("metric", "family", "words", "level", "scope", "side", "role", "master") if k in row}} \
-        if metric in BC._FOLLOWED else {}                  # a written edit of the same thing takes its place
+    about = {"about": {k: row[k] for k in ("metric", "key", "family", "words", "level", "scope", "side", "role", "master", "wc") if k in row}} \
+        if metric in BC._FOLLOWED or BC.thing_of(row) else {}              # a written edit of the same thing takes its place
     return {**kept, "metric": "stated_capacity", "expected": 1, "label": _cut(line["text"], 120), "shown": UNTOLD, "told": True, **about}
 
 

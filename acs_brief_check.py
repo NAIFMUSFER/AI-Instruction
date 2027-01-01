@@ -6966,6 +6966,13 @@ def _subject(row):
     return (metric,)
 
 
+def thing_of(row):
+    """The room or the thing a row asks for, counts or refuses, whichever way it is written; None of any other row."""
+    row = row.get("about") or row
+    return row.get("key") or row.get("family") if row.get("metric") in ("stated_room_count", "stated_space_present", ABSENT_METRIC) \
+        and True not in (row.get("master"), row.get("wc")) else None
+
+
 def _value_of(row):
     return tuple(sorted(row["sides"])) if row.get("metric") in _SIDED else row.get("expected")
 
@@ -7135,6 +7142,26 @@ ABSENT_LIFTED = "يُسمح به — كما في طلبك"
 NOT_SAID = "لم يُذكر"
 
 
+def _rows_of_thing(rows, key, low, ruled):
+    """The places of the rows an edit that refuses ``key`` (``ruled``), or adds it, takes the place of. Of a brief read by
+    pattern, the one row of the key. Of his list, every line of the thing when he now refuses it; when he adds it, each
+    refusal of it, in the whole building or in the storey he names."""
+    plain_row = lambda r: r.get("key") == key and r.get("metric") in ("stated_space_present", ABSENT_METRIC)
+    at = [i for i, r in enumerate(rows) if isinstance(r, dict) and plain_row(r)][:1]
+    if not any(isinstance(r, dict) and r.get("read_by") == READ_MARK for r in rows):
+        return at
+    out = []
+    for i, r in enumerate(rows):
+        thing = thing_of(r) if isinstance(r, dict) else None
+        if thing != key and not (key == "majlis" and str(thing).startswith("majlis")):
+            continue
+        what = r.get("about") or r
+        refuses = r.get("expected") == 0 or what["metric"] == ABSENT_METRIC and not what.get("expected")
+        if ruled or refuses and (what.get("level") is None or plain(floor_name(what["level"])) in low):
+            out.append(i)
+    return out
+
+
 def _follow_absence(rows, read, low, brief, changes):
     """Applies an edit request's ruled-out and asked-for items to ``rows`` (in place),
     each said in a line added to ``brief``; returns the brief."""
@@ -7154,16 +7181,16 @@ def _follow_absence(rows, read, low, brief, changes):
                 asked.setdefault(m[0], None)
     ids = {r.get("id") for r in rows if isinstance(r, dict)}
     for key, request in list(ruled.items()) + list(asked.items()):
-        at = next((i for i, r in enumerate(rows) if isinstance(r, dict) and r.get("key") == key
-                   and r.get("metric") in ("stated_space_present", ABSENT_METRIC)), None)
+        places = _rows_of_thing(rows, key, low, key in ruled)
+        at = places[0] if places else None
         row = rows[at] if at is not None else None
         if key in ruled:
-            if row is not None and row.get("metric") == ABSENT_METRIC and not row.get("expected"):
+            if len(places) == 1 and row.get("metric") == ABSENT_METRIC and not row.get("expected") and row.get("level") is None:
                 continue                      # already ruled out
             new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 0,
                    "shown": ABSENT_ASKED}
         else:
-            if row is None or row.get("metric") != ABSENT_METRIC or row.get("expected"):
+            if row is None or row.get("read_by") != READ_MARK and (row.get("metric") != ABSENT_METRIC or row.get("expected")):
                 continue                      # the brief did not rule it out: nothing to lift
             if request is None:
                 new = {"metric": ABSENT_METRIC, "key": key, "label": _ABSENT_LABEL[key], "expected": 1,
@@ -7172,7 +7199,8 @@ def _follow_absence(rows, read, low, brief, changes):
                 new = {k: v for k, v in request.items() if k not in ("id", "source_span", "evidence")}
         label = str(new.get("label") or _ABSENT_LABEL[key])
         evidence = "%s: %s" % (label, new["shown"])
-        was_shown = str(row.get("shown") or row.get("expected")) if row is not None else NOT_SAID
+        was_shown = "، ".join(dict.fromkeys(str(rows[i]["label"] if rows[i].get("told") else rows[i].get("shown") or rows[i].get("expected"))
+                                            for i in places)) or NOT_SAID
         brief = brief + "\n" + ("%s (بدل %s): %s" % (CHAT_LEAD, was_shown, evidence) if row is not None
                                 else "%s: %s" % (CHAT_LEAD, evidence))
         if row is not None:
@@ -7186,7 +7214,7 @@ def _follow_absence(rows, read, low, brief, changes):
         new.update(id=rid, source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=evidence,
                    source_span={"start": len(brief) - len(evidence), "end": len(brief)})
         if row is not None:
-            rows[at] = new
+            rows[:] = [new if i == at else r for i, r in enumerate(rows) if i == at or i not in places]
         else:
             rows.append(new)
         changes.append((label, was_shown, new["shown"]))
@@ -7419,7 +7447,8 @@ def _new_chat_rows(rows, asked, read, said, brief):
         presence = metric == "stated_space_present"
         if presence:
             key = new.get("key")
-            if not key or key in disputed or any(r.get("key") == key for r in held) or (
+            if not key or key in disputed or any(r.get("key") == key and not (      # refused in another storey alone
+                    r.get("metric") == ABSENT_METRIC and r.get("level") is not None) for r in held) or (
                     key == "pool" and any(r.get("metric") == "stated_pool_size_m" for r in read)):
                 continue
         elif new not in asked or any(_subject(r) == _subject(new) for r in held) or sum(
@@ -7602,7 +7631,8 @@ def follow_chat_request(before, candidate, brief, requirements, text):
     # A line of his list that was only told gives way to his newer word of the same thing.
     newer = [r for r in rows if isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE]
     rows[:] = [r for r in rows if not (isinstance(r, dict) and isinstance(r.get("about"), dict) and any(
-        _subject(r["about"]) == _subject(a) and a.get("level") in (None, r["about"].get("level")) for a in newer))]
+        (thing_of(r) == thing_of(a) is not None if r["about"]["metric"] not in _FOLLOWED else _subject(r["about"]) == _subject(a))
+        and r["about"]["metric"] != ABSENT_METRIC and a.get("level") in (None, r["about"].get("level")) for a in newer))]
     for note in _edit_unclear(said, low):
         brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the

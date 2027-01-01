@@ -608,6 +608,59 @@ class Refused(Differences):
         self.assertTrue(message.startswith("طلبتَ «بلا غرفة طعام»، وفي التصميم "), message)
 
 
+class Edited(Differences):
+    """A written edit takes the place of what the list said of the same thing, whichever way the list wrote it."""
+
+    def after(self, words, facts, ask, changes=None):
+        """[(label, expected, whose)] of the rows of a room or a thing after the edit ``ask``, and its changes."""
+        command = start(changes, stored=read(words, *facts))
+        model = D.normalise_building(copy.deepcopy(VILLA))
+        _, rows, said_so = BC.follow_chat_request(model, model, command["brief"], command["requirements"], ask)
+        self.assertTrue(BC.read_by_ai(rows))
+        return [(r["label"], r["expected"], r["source_id"]) for r in rows if r["id"] not in ("read-1", "read-2", "read-3")], [x[0] for x in said_so]
+
+    def test_a_room_removed_in_writing_is_not_demanded_any_more(self):
+        """Each room and thing the list can ask for, by its name."""
+        for role, name, ask in (("maid_room", "غرفة خادمة", "احذف غرفة الخادمة"), ("majlis", "مجلس", "بدون مجلس"), ("dining", "غرفة طعام", "احذف غرفة الطعام"),
+                                ("laundry", "غرفة غسيل", "احذف غرفة الغسيل"), ("driver_room", "غرفة سائق", "احذف غرفة السائق"),
+                                ("gym", "صالة رياضة", "احذف صالة الرياضة"), ("pool", "مسبح", "احذف المسبح"), ("lift", "مصعد", "احذف المصعد")):
+            fact = {"quote": name, "kind": "rooms" if FACTS.ROLES[role]["room"] else "element", "role": role}
+            for more in ({}, storey(0, "في الأرضي"), {"value": 2, "bound": "max"}):
+                with self.subTest(role=role, more=more):
+                    words = name + " في الأرضي" * bool("scope" in more) + " 2 على الأكثر" * bool("bound" in more)
+                    rows, said_so = self.after(words, [{**fact, **more}], ask)
+                    self.assertEqual([(n, who) for _, n, who in rows], [(0, "chat:edit")], rows)
+                    self.assertEqual(len(said_so), 1)
+
+    def test_every_line_of_the_room_goes_with_it(self):
+        facts = [{"quote": "مجلس رجال", "kind": "rooms", "role": "majlis_men"}, {"quote": "مجلس نساء", "kind": "rooms", "role": "majlis_women"},
+                 {"quote": "مسبح", "kind": "element", "role": "pool"}]
+        rows, _ = self.after("مجلس رجال ومجلس نساء ومسبح", facts, "بدون مجلس")
+        self.assertEqual([(n, who) for _, n, who in rows], [(0, "chat:edit"), (1, "brief:read")])
+        self.assertEqual(rows[1][0], "مسبح")
+
+    def test_a_room_added_in_writing_takes_its_refusal_away(self):
+        """Refused in his words, pressed away on the list, or refused only for later: the newer word is that he wants it."""
+        no = {"quote": "بدون غرفة طعام", "kind": "rooms", "role": "dining", "state": "ruled_out"}
+        want = {"quote": "غرفة طعام", "kind": "rooms", "role": "dining"}
+        for words, fact, changes in (("بدون غرفة طعام", no, None), ("غرفة طعام", want, {"4": {"state": "ruled_out"}})):
+            with self.subTest(words=words, changes=changes):
+                rows, _ = self.after(words, [fact], "أضف غرفة طعام", changes)
+                self.assertEqual([(n, who) for _, n, who in rows], [(1, "chat:edit")], rows)
+        # Refused in the first storey alone, and added: the refusal there stands, unless he names that storey.
+        words = "بدون غرفة طعام في الدور الأول"
+        there = {**no, "quote": words, **storey(1, "في الدور الأول")}
+        rows, _ = self.after(words, [there], "أضف غرفة طعام")
+        self.assertEqual([(n, who) for _, n, who in rows], [(0, "brief:read"), (1, "chat:edit")])
+        rows, _ = self.after(words, [there], "أضف غرفة طعام في الدور الأول")
+        self.assertNotIn((0, "brief:read"), [(n, who) for _, n, who in rows])
+
+    def test_a_line_that_was_only_told_gives_way_to_the_same_room_alone(self):
+        facts = [{"quote": "مسبحين على الأكثر", "kind": "element", "role": "pool", "value": 2, "bound": "max"}, {"quote": "مصعدين على الأكثر", "kind": "element", "role": "lift", "value": 2, "bound": "max"}]
+        rows, _ = self.after("مسبحين على الأكثر ومصعدين على الأكثر", facts, "أضف مسبح")
+        self.assertEqual([(label, who) for label, _, who in rows], [("مصعدان على الأكثر", "brief:read"), ("مسبح", "chat:edit")])
+
+
 class LeftOpen(Differences):
     """A question he left open starts the design all the same, and its plan is held against his words: a difference is asked
     about once. Before, nothing of it was said again, and a plan of two storeys passed for «أربعة أدوار»."""
