@@ -7,7 +7,7 @@ import {createRequire} from 'node:module';
 import * as L from '../../public/app/ui/brief-list.mjs';
 import {buildStatedProgram} from '../../public/app/core/brief-program.mjs';
 import {boxClashes, startReading} from '../../public/app/ui/design-start.mjs';
-const {HOME, LONG, Reader, listed, home, long} = createRequire(import.meta.url)('./lib_reading_server.cjs');
+const {HOME, LONG, MORE, Reader, listed, home, long, again} = createRequire(import.meta.url)('./lib_reading_server.cjs');
 
 const settle = async () => {for (let i = 0; i < 30; i++) await Promise.resolve();};
 // One customer at one project: his server, his page's clock, and what the page asked for.
@@ -36,6 +36,14 @@ function at(server, {text = HOME, type = null, project = 'p1', world = null} = {
   return {flow, world, events, pass, texts, sent: action => world.sent.filter(s => s.action === action), line: n => flow.view().groups.flatMap(g => g.lines).find(l => l.n === n)};
 }
 at.n = 0;
+// The page's storage and sign-in, for what is kept on the device. who: the account and project, as boot/engine-guard.js says it.
+function device(who = 'acs_local_project:user-1:p1') {
+  const held = new Map(), d = {held, who};
+  globalThis.window = {ACS_AUTH: {storageScope: () => d.who}};
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, writable: true, value: {getItem: k => held.get(k) ?? null, setItem: (k, v) => {held.set(k, String(v));}, removeItem: k => {held.delete(k);}, key: i => [...held.keys()][i] ?? null, get length() {return held.size;}}});
+  d.end = () => {delete globalThis.window; delete globalThis.localStorage;};
+  return d;
+}
 const opened = async (server = new Reader(), more) => {L.forgetReadings(); const c = at(server, more); c.flow.start(); await c.pass(3000); assert.equal(c.flow.phase, 'list', c.flow.why); return c;};
 
 const cases = [
@@ -351,6 +359,7 @@ const cases = [
     assert.deepEqual(b.flow.command(), {...a.flow.command()}); assert.equal(b.line(6).text, '5 غرف نوم في الدور الأول');
     const c = at(server, {world: a.world, text: LONG}); c.flow.start(); await c.pass(4000);
     assert.deepEqual([c.flow.command().answers, c.flow.command().changes], [{}, {}], 'other words, another reading');
+    assert.deepEqual(c.flow.gone, ['«4 غرف نوم في الدور الأول»: صحّحته إلى 5', 'جوابك «لكل غرفة» عن: كتبتَ «ولكل غرفة حمام». هل هذا لكل غرفة أم للمبنى كله؟'], 'and what had no line there is told by name');
     const d = at(server, {world: a.world, project: 'p2'}); d.flow.start(); await d.pass(4000);
     assert.deepEqual(d.flow.command().changes, {}, 'another project has its own');
   }],
@@ -363,23 +372,118 @@ const cases = [
     b.flow.stop(); const c = at(server, {world: a.world}); c.flow.start(); await c.pass(3000);
     assert.equal(server.types.at(-1), null, 'and none, when he chose none');
   }],
+  ['He completes his description: every change and answer goes to the line that says the same, whatever its number', async () => {
+    const server = new Reader({books: {[HOME]: home, [MORE]: again}}), a = await opened(server);
+    a.flow.change(1, {value: 1}); await a.pass(0); a.flow.answer(6, 'n1'); await a.pass(0);
+    a.flow.change(5, {value: 3}); a.flow.change(8, {state: 'ruled_out'}); a.flow.change(4, {drop: true}); a.flow.answer(7, 'room'); await a.pass(0); a.flow.stop();
+    const b = at(server, {world: a.world, text: MORE}); b.flow.start(); await b.pass(4000);
+    assert.equal(b.flow.phase, 'list'); assert.deepEqual(b.flow.gone, []); assert.equal(b.flow.note, L.TEXT.redo);
+    assert.deepEqual([b.flow.command().answers, b.flow.command().changes], [{9: 'n4', 10: 'room'}, {4: {value: 1}, 7: {drop: true}, 8: {value: 3}, 11: {state: 'ruled_out'}}]);
+    assert.equal(b.line(8).text, '3 مطابخ في الدور الأرضي'); assert.equal(b.line(8).mark, 'صحّحته إلى 3'); assert.equal(b.line(7).dropped, true); assert.ok(b.texts().includes('حمام لكل غرفة'));
+    assert.deepEqual(b.flow.view().questions.map(q => [q.n, q.answer]), [[10, 'room'], [9, 'n4']], 'the question his change raised stays with his answer');
+    assert.deepEqual(server.refusals, []);
+  }],
+  ['What he corrected of words he then wrote otherwise, or of another place, is told by name and never guessed', async () => {
+    const edit = line => {
+      Object.assign(line(5), {quote: 'ومطبخ', count: [1, 1, 6]});                       // he corrected it in his words
+      line(3).say = () => 'مجلس رجال في الدور الأول';                                    // the same words, another floor
+      line(7).ask = {...line(7).ask, text: 'كتبتَ «ولكل غرفة حمام». كم حمامًا تريد؟'};   // another question
+    };
+    const server = new Reader({books: {[HOME]: home, [MORE]: () => again(0, edit)}}), a = await opened(server);
+    a.flow.change(5, {value: 3}); a.flow.change(3, {state: 'ruled_out'}); a.flow.change(4, {drop: true}); a.flow.answer(7, 'room'); a.flow.change(6, {value: 5}); await a.pass(0); a.flow.stop();
+    const b = at(server, {world: a.world, text: MORE}); b.flow.start(); await b.pass(4000);
+    assert.deepEqual([b.flow.command().answers, b.flow.command().changes], [{}, {4: {drop: true}, 6: {value: 5}}]);
+    assert.deepEqual(b.flow.gone, ['«مجلس رجال في الدور الأرضي»: قلتَ: لا أريده', '«مطبخان في الدور الأرضي»: صحّحته إلى 3', 'جوابك «لكل غرفة» عن: كتبتَ «ولكل غرفة حمام». هل هذا لكل غرفة أم للمبنى كله؟']);
+    assert.equal(b.flow.note, L.TEXT.reread);
+    b.flow.change(8, {state: 'ruled_out'}); await b.pass(0); assert.equal(b.flow.gone.length, 3, 'still told while he mends the list');
+    b.flow.stop(); const c = at(server, {world: a.world, text: MORE}); c.flow.start(); await c.pass(0); assert.equal(c.flow.gone.length, 3);
+    c.flow.seen(); assert.deepEqual(c.flow.gone, []);
+  }],
+  ['Two lines that read alike keep their order; one more or one fewer of them, and his change is told and not guessed', async () => {
+    const two = b => {b.lines.push({n: 20, group: 'rooms', say: () => 'محل', quote: 'محل', not: 'بلا محل'}, {n: 21, group: 'rooms', say: () => 'محل', quote: 'محل', not: 'بلا محل'}); return b;};
+    const one = b => {b.lines.pop(); return b;};
+    for (const [book, changes, gone] of [[() => two(again(3)), {21: {drop: true}}, 0], [() => one(two(home())), {}, 1]]) {
+      const server = new Reader({books: {[HOME]: () => two(home()), [MORE]: book}}), a = await opened(server);
+      a.flow.change(21, {drop: true}); await a.pass(0); a.flow.stop();
+      const b = at(server, {world: a.world, text: MORE}); b.flow.start(); await b.pass(4000);
+      assert.deepEqual([b.flow.command().changes, b.flow.gone.length], [changes, gone]);
+    }
+  }],
+  ['Words changed again before the new reading came: what he changed waits for the one that comes', async () => {
+    const server = new Reader({books: {[HOME]: home, [MORE]: again}}), a = await opened(server); a.flow.change(5, {value: 3}); await a.pass(0); a.flow.stop();
+    server.held = true; const b = at(server, {world: a.world, text: LONG}); b.flow.start(); await b.pass(2000); b.flow.stop();
+    server.held = false; const c = at(server, {world: a.world, text: MORE}); c.flow.start(); await c.pass(9000);
+    assert.deepEqual([c.flow.phase, c.flow.command().changes, c.flow.gone], ['list', {8: {value: 3}}, []]);
+  }],
+  ['The new words can not be read: what he changed is named before he starts without it, and is there on the next try', async () => {
+    const server = new Reader({books: {[HOME]: home, [MORE]: again}}), a = await opened(server); a.flow.change(5, {value: 3}); await a.pass(0); a.flow.stop();
+    server.fails = ['ACS_TIMEOUT', 'تعذّرت قراءة وصفك آليًا الآن: لم يصل الرد في وقته.'];
+    const b = at(server, {world: a.world, text: MORE}); b.flow.start(); await b.pass(4000);
+    assert.deepEqual([b.flow.phase, b.flow.command(), b.flow.gone], ['failed', null, ['«مطبخان في الدور الأرضي»: صحّحته إلى 3']]);
+    server.fails = null; b.flow.retry(); await b.pass(4000);
+    assert.deepEqual([b.flow.phase, b.flow.command().changes, b.flow.gone], ['list', {8: {value: 3}}, []]);
+  }],
+  ['Several changes the server does not take at once are named, each of them', async () => {
+    const server = new Reader(), c = await opened(server);
+    server.down = true; c.flow.change(6, {value: 5}); c.flow.change(2, {value: 9}); await c.pass(0); server.down = false; await c.pass(L.AGAIN_MS + 100);
+    assert.deepEqual([c.flow.command().changes, c.flow.gone], [{}, ['«أرض 20 × 30 م»: صحّحته إلى 9', '«4 غرف نوم في الدور الأول»: صحّحته إلى 5']]);
+  }],
+  ['The page loaded again: the same words bring his list back as he left it, other words carry it over', async () => {
+    const d = device();
+    try {
+      const server = new Reader({books: {[HOME]: home, [MORE]: again}}), a = await opened(server);
+      a.flow.change(5, {value: 3}); a.flow.change(1, {value: 1}); await a.pass(0); a.flow.answer(6, 'n1'); await a.pass(0); a.flow.leave(7); a.flow.stop();
+      assert.deepEqual([...d.held.keys()], ['acs_brief_reading:acs_local_project:user-1:p1'], 'under his account and project, as the draft of his description');
+      L.forgetReadings();
+      const b = at(server, {world: a.world}); b.flow.start(); await b.pass(4000);
+      assert.deepEqual([b.flow.phase, b.flow.command().answers, b.flow.command().changes, b.flow.note, b.flow.gone], ['list', {6: 'n1'}, {1: {value: 1}, 5: {value: 3}}, '', []]);
+      assert.equal(server.reads, 1, 'free: it was read before'); assert.deepEqual(b.flow.view().questions.map(q => [q.n, q.answer, q.left]), [[7, null, true], [6, 'n1', false]]);
+      b.flow.stop(); L.forgetReadings();
+      const c = at(server, {world: a.world, text: MORE}); c.flow.start(); await c.pass(4000);
+      assert.deepEqual([c.flow.command().answers, c.flow.command().changes, c.flow.note], [{9: 'n4'}, {4: {value: 1}, 8: {value: 3}}, L.TEXT.redo]);
+      c.flow.change(4, null); c.flow.change(8, null); await c.pass(0); assert.equal(d.held.size, 0, 'with nothing of his in the list, nothing is kept');
+      assert.deepEqual(server.refusals, []);
+    } finally {d.end();}
+  }],
+  ['What is kept is his alone: gone with his sign-out, never read or written for another account', async () => {
+    const d = device();
+    try {
+      const server = new Reader(), a = await opened(server); a.flow.change(5, {value: 3}); await a.pass(0);
+      // He signs out on another tab while this one still waits for an answer: the account's keys are cleared, and none comes back.
+      a.flow.change(5, {value: 4}); d.held.clear(); d.who = null; await a.pass(0); a.flow.change(5, {value: 5}); await a.pass(1000); a.flow.stop();
+      assert.equal(d.held.size, 0);
+      // Another person on the same page: nothing of the first, whatever the project is called.
+      d.who = 'acs_local_project:user-2:p1';
+      const b = at(server, {world: a.world}); b.flow.start(); await b.pass(4000); assert.deepEqual(b.flow.command().changes, {});
+      a.flow.change(5, {value: 6}); await a.pass(1000); assert.equal(d.held.size, 0, 'a list of the first person is not written under the second');
+      // One who never signed out left his list on the device: it goes as soon as another person opens his own.
+      d.held.set('acs_brief_reading:acs_local_project:user-1:p9', '{}'); d.held.set('acs_brief_reading:acs_local_project:user-2:p9', '{}'); d.held.set('acs_brief_draft:acs_local_project:user-1:p9', '{}');
+      L.forgetReadings(); at(server, {world: a.world});
+      assert.deepEqual([...d.held.keys()], ['acs_brief_reading:acs_local_project:user-2:p9', 'acs_brief_draft:acs_local_project:user-1:p9']);
+      // What is there and can not be read is no list, and stops nothing.
+      for (const broken of ['{', '{}', '{"base":{"facts":3}}', '[]']) {
+        L.forgetReadings(); d.held.set('acs_brief_reading:acs_local_project:user-2:p1', broken);
+        const c = at(server, {world: a.world}); c.flow.start(); await c.pass(4000); assert.equal(c.flow.phase, 'list', broken); c.flow.stop();
+      }
+    } finally {d.end();}
+  }],
   // ── out of date ──
   ['A start refused as out of date is read again and said; twice in a row, he starts as he wrote', async () => {
     const server = new Reader(), a = await opened(server); a.flow.change(6, {value: 5}); await a.pass(0); a.flow.stop();
     const stale = Object.assign(new Error('تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.'), {code: 'READING_STALE', status: 409});
     assert.equal(a.flow.stale(new Error('x')), false); assert.equal(a.flow.stale(stale), true);
     const b = at(server, {world: a.world}); b.flow.start(); assert.equal(b.flow.note, stale.message); await b.pass(3000);
-    assert.equal(b.flow.phase, 'list'); assert.equal(b.flow.note, L.TEXT.redo, 'his change was for the old list: he is told');
+    assert.equal(b.flow.phase, 'list'); assert.equal(b.flow.note, L.TEXT.redo); assert.deepEqual(b.flow.command().changes, {6: {value: 5}}, 'his change is in the new list');
     b.flow.stop(); assert.equal(b.flow.stale(stale), true);
     const c = at(server, {world: a.world}); c.flow.start(); await c.pass(1000);
-    assert.deepEqual([c.flow.phase, c.flow.why, c.flow.command()], ['failed', L.TEXT.staleWhy, null]);
+    assert.deepEqual([c.flow.phase, c.flow.why, c.flow.command(), c.flow.gone], ['failed', L.TEXT.staleWhy, null, ['«4 غرف نوم في الدور الأول»: صحّحته إلى 5']]);
     c.flow.retry(); await c.pass(3000); assert.equal(c.flow.phase, 'list');
   }],
   ['A list that is out of date while he corrects it is read again in place', async () => {
     const server = new Reader(), c = await opened(server);
     server.stale = 1; c.flow.change(6, {value: 5}); await c.pass(4000);
-    assert.equal(c.flow.phase, 'list'); assert.equal(c.flow.note, L.TEXT.redo); assert.deepEqual(c.flow.command().changes, {});
-    c.flow.change(6, {value: 5}); await c.pass(1000); assert.equal(c.line(6).text, '5 غرف نوم في الدور الأول');
+    assert.equal(c.flow.phase, 'list'); assert.equal(c.flow.note, L.TEXT.redo); assert.deepEqual(c.flow.command().changes, {6: {value: 5}});
+    assert.equal(c.line(6).text, '5 غرف نوم في الدور الأول', 'and the new list is told of it by itself');
   }],
   // ── the switch ──
   ['Without the server\'s word the list is not even fetched', async () => {

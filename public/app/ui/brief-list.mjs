@@ -57,7 +57,12 @@ export const TEXT={
   emptyWhy:'وصل رد لا يمكن الاعتماد عليه.',
   staleWhy:'تكرر اختلاف القراءة عن وصفك الحالي.',
   stale:'تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.',
-  redo:'قرأنا وصفك من جديد. أعد ما غيّرته في القائمة إن احتجت.',
+  reread:'قرأنا وصفك من جديد.',
+  redo:'قرأنا وصفك من جديد، وبقي ما غيّرته في القائمة كما هو.',
+  gone:'تغييرات لم نستطع إبقاءها',
+  goneNext:'أعدها في القائمة، أو اكتبها في وصفك.',
+  unsent:'تغييرات لا تُرسل إن بدأت الآن',
+  unsentNext:'أعد المحاولة، أو اكتبها في وصفك.',
   offline:'لم تتحدّث القائمة بعد، ونعيد المحاولة تلقائيًا. ما غيّرته محفوظ هنا ويُرسل مع التصميم.',
   notTaken:'لم نستطع أخذ هذا التغيير، فأعدنا البند كما كان. اكتب تصحيحك في وصفك إن أردت.',
   tooMany:'وصلت إلى 60 تغييرًا، وهو أقصى ما تتسع له القائمة. اكتب بقية التصحيح في وصفك.',
@@ -112,7 +117,8 @@ export function whyText(message){
 
 // ── the list as he sees it ──────────────────────────────────────────────────
 // What he did to a line, said on the line itself, whether the server has answered yet or not.
-const markOf=change=>!change?'':change.drop?'لم تقصده، ونبلغ المصمم بذلك':'value' in change?'صحّحته إلى '+change.value:change.state==='ruled_out'?'قلتَ: لا أريده':'قلتَ: أريده';
+const didOf=change=>change.drop?'لم تقصده':'value' in change?'صحّحته إلى '+change.value:change.state==='ruled_out'?'قلتَ: لا أريده':'قلتَ: أريده';
+const markOf=change=>!change?'':didOf(change)+(change.drop?'، ونبلغ المصمم بذلك':'');
 // Is the thing on this line refused now: the server says it on the line, or by the group it stands in.
 const refusedNow=(line,group)=>line.state?line.state==='ruled_out':kindOf(group)==='refused';
 // The first reading's questions, three at the most, then the ones his own changes raised. The rest of
@@ -179,6 +185,51 @@ export function foldList(groups,all=false,keep=()=>false){
   return {groups:groups.map(g=>({...g,total:g.lines.length,lines:g.lines.filter(l=>show.has(l))})).filter(g=>g.lines.length),hidden,total};
 }
 
+// ── what he changed, in another reading of his words ────────────────────────
+const linesOf=base=>base.facts.flatMap(g=>g.lines);
+const questionIn=(mem,n)=>[...mem.base.questions,...mem.raised].find(q=>String(q.n)===n);
+const answerText=(q,code)=>'جوابك «'+(q?.choices.find(c=>c.code===code)?.text||code)+'» عن: '+(q?.text||'');
+const changeText=(line,change)=>'«'+(line?.text||'')+'»: '+didOf(change);
+// His changes and answers, each by name: «5 غرف نوم»: صحّحته إلى 6.
+const namesOf=(mem,{answers,changes}=mem)=>[...Object.entries(changes).map(([n,c])=>changeText(linesOf(mem.base).find(l=>String(l.n)===n),c)),
+  ...Object.entries(answers).map(([n,code])=>answerText(questionIn(mem,n),code))];
+const takes=(line,what)=>{const can=changeOf(line);return what.drop?can.drop:what.state?can.state:!!can.value&&what.value>=can.value.min&&what.value<=can.value.max;};
+// Each reading numbers its lines anew. What he did to a line goes to the line that says the same of the same words
+// of his (its text names the place, too); an answer goes to the same question. gone: the names of the rest.
+export function carryOver(old,base){
+  const from=linesOf(old.base),to=linesOf(base),out={answers:{},changes:{},left:new Set(),raised:[],gone:[]};
+  const line=n=>{
+    const was=from.find(l=>String(l.n)===String(n)),alike=all=>all.filter(l=>l.text===was?.text&&l.quote===was?.quote),a=alike(from),b=alike(to);
+    return a.length===b.length?b[a.indexOf(was)]:undefined;      // one more or one fewer of them: which is which is not known
+  };
+  const moved=q=>({...q,n:q.n===0?0:line(q.n)?.n,choices:q.choices.map(c=>({...c,code:c.code.replace(/^n(\d+)$/,(_,k)=>'n'+line(k)?.n)}))});
+  for(const [n,what] of Object.entries(old.changes)){
+    const now=line(n);if(now&&takes(now,what))out.changes[now.n]=what;else out.gone.push(changeText(from.find(l=>String(l.n)===n),what));
+  }
+  const whole=!out.gone.length;      // a question that a change of his raised is there only with that change
+  const asked=q=>base.questions.some(x=>x.n===q.n&&x.text===q.text);
+  for(const [n,code] of Object.entries(old.answers)){
+    const was=questionIn(old,n),q=was&&moved(was),own=old.raised.includes(was),now=q?.choices[was.choices.findIndex(c=>c.code===code)]?.code;
+    if(now&&(own?whole&&Number.isInteger(q.n):asked(q))){out.answers[q.n]=now;if(own)out.raised.push(q);}
+    else out.gone.push(answerText(was,code));
+  }
+  for(const q of old.base.questions)if([...old.left].includes(q.n)&&asked(moved(q)))out.left.add(moved(q).n);
+  return out;
+}
+// Kept on this device as the draft of his description is (connected-workspace.mjs draftKey): under his account and
+// project, so signing out clears it (boot/engine-guard.js). One who never signed out leaves no list to the next person.
+const KEPT='acs_brief_reading:';
+const scopeNow=()=>globalThis.window?.ACS_AUTH?.storageScope?.()||null;
+function stored(scope){
+  if(!scope)return null;
+  try{
+    const mine=KEPT+scope.slice(0,scope.lastIndexOf(':')+1);
+    for(const k of Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)))if(k.startsWith(KEPT)&&!k.startsWith(mine))localStorage.removeItem(k);
+    const old=JSON.parse(localStorage.getItem(KEPT+scope)||'null');
+    return old&&[old.base?.facts,old.base?.questions,old.raised,old.left,old.gone].every(Array.isArray)&&old.answers&&old.changes?old:null;
+  }catch(e){return null;}
+}
+
 // ── the reading: asked, followed, answered ──────────────────────────────────
 export const POLL_MS=2000,LOST_MS=60000,LONG_MS=5*60000,QUIET_MS=350,AGAIN_MS=5000,MANY=12,MOST=60;
 // One job runs in a project at a time, so a reading may meet another one still running.
@@ -187,22 +238,30 @@ const ENDED=new Set(['FAILED','INTERRUPTED','CANCELLED']);
 // The start would be refused for the same reason: said as its refusal is, with nothing to choose.
 const CLOSES=new Set(['TRIAL_TYPE_CLOSED','TYPE_CHOICE_NEEDED','INVALID_BUILDING_TYPE','AUTH_REQUIRED']);
 const closes=e=>CLOSES.has(e?.code)||e?.status===401||e?.status===403;
-// His reading of each project, while this page is open: the words, the job, his answers and changes.
+// His reading of each project, while this page is open: the words, the job, his answers and changes. carry: a reading
+// before it, whose answers and changes wait for its list.
 const kept=new Map();let calls=0;
 export const forgetReadings=()=>kept.clear();
 const fresh=(text,type,more={})=>({text,type,job:null,run:null,base:null,facts:null,questions:[],answers:{},changes:{},left:new Set(),
-  accepted:null,raised:[],cause:null,late:false,asked:false,stale:0,had:false,turn:0,...more});
+  accepted:null,raised:[],gone:[],cause:null,late:false,asked:false,stale:0,carry:null,turn:0,...more});
+const before=mem=>mem?.base?mem:mem?.carry||null;
 
 export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto.randomUUID(),now=()=>Date.now(),
   later=(fn,ms)=>setTimeout(fn,ms),cancel=t=>clearTimeout(t)},show=()=>{}){
-  let mem=kept.get(project);
+  const scope=scopeNow(),own=scope||project;
+  let mem=kept.get(own);
   // Other words are another reading; one still running for the old ones is waited for first.
-  if(!mem||mem.text!==text){mem=fresh(text,type,{run:mem?.run||null});kept.set(project,mem);}
+  if(!mem||mem.text!==text){mem=fresh(text,type,{run:mem?.run||null,carry:mem?before(mem):stored(scope)});kept.set(own,mem);}
   let phase='',why='',note='',refused=null,over=false,turn=0,began=0,lost=false,tries=0,timer=null,wake=null,quiet=null;
   const at=(next,event='phase')=>{phase=next;if(!over)show(event);};
   const rest=ms=>new Promise(go=>{wake=go;timer=later(go,ms);});
   const touched=()=>Object.keys(mem.answers).length+Object.keys(mem.changes).length>0;
   const command=()=>({job_id:mem.job,answers:{...mem.answers},changes:structuredClone(mem.changes)});
+  function keep(){
+    if(!scope||scopeNow()!==scope)return;
+    const {job,base,answers,changes,raised,left,gone}=mem;
+    try{touched()||gone.length?localStorage.setItem(KEPT+scope,JSON.stringify({type:mem.type,job,base,answers,changes,raised,left:[...left],gone})):localStorage.removeItem(KEPT+scope);}catch(e){}
+  }
   const fail=message=>{why=whyText(message);note='';at('failed');};
   const refuse=e=>{refused=e;at('refused');};
 
@@ -255,12 +314,13 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
   function take(job){
     const facts=groupsOf(job.facts);
     if(!facts)return fail(TEXT.emptyWhy);
-    // The same words with another type: his answers stay, but not the one about the type itself.
-    if(mem.type!==type)delete mem.answers['0'];
-    const questions=questionsOf(job.questions);
-    Object.assign(mem,{type,job:job.id,base:{facts,questions},facts,questions,reused:job.reused===true,asked:job.reused!==true&&job.provider_calls!==0,accepted:{answers:{},changes:{}}});
-    note=mem.had?TEXT.redo:'';mem.had=false;
-    at('list');
+    const questions=questionsOf(job.questions),base={facts,questions},old=before(mem);
+    // With another type his answers stay, but not the one about the type itself.
+    const more=old?carryOver(old.type===type?old:{...old,answers:Object.fromEntries(Object.entries(old.answers).filter(([n])=>n!=='0'))},base):{gone:[]};
+    if(old?.job===job.id)more.gone.unshift(...old.gone);
+    Object.assign(mem,{type,job:job.id,base,facts,questions,reused:job.reused===true,asked:job.reused!==true&&job.provider_calls!==0,accepted:{answers:{},changes:{}},carry:null,...more});
+    note=!old||old.job===job.id&&!mem.stale?'':mem.gone.length?TEXT.reread:touched()?TEXT.redo:'';
+    at('list');keep();
     if(touched())sync();
   }
   // His answers and changes, applied by the server. The newest press wins.
@@ -278,8 +338,11 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
       if(e?.code==='READING_STALE'){if(!over){outOfDate(e.message);await start();}return;}
       if(closes(e))return refuse(e);
       if(e?.code==='INVALID_PLAN_COMMAND'){
+        const off=box=>Object.fromEntries(Object.entries(mem[box]).filter(([n,v])=>JSON.stringify(v)!==JSON.stringify(mem.accepted[box][n])));
+        const lost=namesOf(mem,{answers:off('answers'),changes:off('changes')});
         mem.answers={...mem.accepted.answers};mem.changes=structuredClone(mem.accepted.changes);
-        note=TEXT.notTaken;at('list','note');return;
+        if(lost.length>1){note='';mem.gone=[...mem.gone,...lost];}else note=TEXT.notTaken;
+        at('list','note');keep();return;
       }
       mem.late=true;at('list','late');
       if(!over&&++tries<MANY)quiet=later(()=>{if(!over&&mem.late)sync();},AGAIN_MS);
@@ -303,12 +366,12 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     if(value===null)delete mem[box][key];
     else if(!Object.hasOwn(mem[box],key)&&Object.keys(mem[box]).length>=MOST){note=TEXT.tooMany;at('list','note');return;}
     else mem[box][key]=value;
-    mem.turn=++calls;at('list','same');cancel(quiet);
+    mem.turn=++calls;at('list','same');cancel(quiet);keep();
     if(wait)quiet=later(sync,QUIET_MS);else sync();
   }
   // The server no longer takes this reading for his words: it is read again, once.
   function outOfDate(message){
-    mem=fresh(text,type,{stale:mem.stale+1,had:mem.had||touched()});kept.set(project,mem);
+    mem=fresh(text,type,{stale:mem.stale+1,carry:before(mem)});kept.set(own,mem);
     note=isText(message)?message:TEXT.stale;
   }
   function start(){
@@ -322,8 +385,8 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     stop(){over=true;turn++;cancel(timer);cancel(quiet);wake?.();},
     retry(){mem.stale=0;return read();},
     answer(n,code){mem.left.delete(n);put('answers',n,code);},
-    leave(n){const was=Object.hasOwn(mem.answers,String(n));if(mem.left.has(n)){mem.left.delete(n);at('list','same');return;}
-      mem.left.add(n);if(was)put('answers',n,null);else at('list','left');},
+    leave(n){const was=Object.hasOwn(mem.answers,String(n));if(mem.left.has(n)){mem.left.delete(n);at('list','same');keep();return;}
+      mem.left.add(n);if(was)put('answers',n,null);else{at('list','left');keep();}},
     // A number set back to what was read is no change.
     change(n,what,wait=false){
       const read=mem.base.facts.flatMap(g=>g.lines.map(l=>[l,g])).find(([l])=>l.n===n);
@@ -333,6 +396,9 @@ export function readingFlow({api,project,text,type=null,id=()=>globalThis.crypto
     stale(e){if(e?.code!=='READING_STALE')return false;outOfDate(e.message);return true;},
     // What the design is sent with: only the list he saw, never a reading that failed.
     command:()=>phase==='list'?command():null,
+    // What of his is not in this list, or does not go with a start from here.
+    get gone(){const old=before(mem);return phase!=='failed'?mem.gone:old?namesOf(old):[];},
+    seen(){mem.gone=[];keep();at('list','same');},
     view:()=>listView(mem),
     changeAt:n=>mem.changes[n]||null,
     clock:()=>now()-(mem.run?.text===text?mem.run.since:began),
@@ -418,15 +484,19 @@ export function openReading({clashes=[],note='',...asked}){
   function failed(){
     body.replaceChildren();
     el('p',[flow.why,TEXT.failedNext].filter(Boolean).join(' '),body);
-    say(TEXT.failed+'. '+flow.why);
+    if(flow.gone.length)told(TEXT.unsent,flow.gone,TEXT.unsentNext);
+    say([TEXT.failed+'.',flow.why,goneText(TEXT.unsent)].join(' ').trim());
   }
+
+  const told=(title,items,next)=>{const to=el('div','',body,'cw-reading-ask');el('h3',title,to);const ul=el('ul','',to);for(const i of items)el('li',i,ul);el('p',next,to,'cw-muted');return to;};
+  const goneText=title=>flow.gone.length?title+': '+flow.gone.join('، ')+'.':'';
 
   // The list is built again only when its lines or buttons change; new words alone are written in
   // place, so a box he is typing in keeps its focus and its keyboard.
   function list(event){
     const view=flow.view(),fold=foldList(view.groups,all,l=>!!l.mark||l.key===open);
     if(open&&!view.groups.some(g=>g.lines.some(l=>l.key===open&&!l.dropped)))open=null;
-    const next=JSON.stringify([openClashes(clashes,view.questions).map(c=>c.said),view.questions.map(q=>[q.n,q.choices.map(c=>c.code)]),fold.groups.map(g=>[g.title,g.lines.map(l=>[l.key,l.dropped,l.can.drop,l.can.state,l.can.value&&[l.can.value.min,l.can.value.max],l.asks])]),fold.hidden>0,open]);
+    const next=JSON.stringify([flow.gone,openClashes(clashes,view.questions).map(c=>c.said),view.questions.map(q=>[q.n,q.choices.map(c=>c.code)]),fold.groups.map(g=>[g.title,g.lines.map(l=>[l.key,l.dropped,l.can.drop,l.can.state,l.can.value&&[l.can.value.min,l.can.value.max],l.asks])]),fold.hidden>0,open]);
     if(next!==shape){
       const active=document.activeElement,key=focused||(body.contains(active)?active.dataset.key:null),line=key?.includes(' ')?key.slice(key.indexOf(' ')+1):null;
       shape=next;refresh=[];body.replaceChildren();build(view,fold);
@@ -436,11 +506,11 @@ export function openReading({clashes=[],note='',...asked}){
     }
     refresh.forEach(f=>f(view));
     if(event==='taken'&&view.groups.some(g=>g.lines.some(l=>l.asks!==null)))body.querySelector('.cw-reading-raised')?.scrollIntoView({block:'nearest'});
-    if(event==='phase')say(fold.total||view.questions.length?readText(fold.total,view.questions.length):TEXT.nothing);
+    if(event==='phase')say([fold.total||view.questions.length?readText(fold.total,view.questions.length):TEXT.nothing,flow.note,goneText(TEXT.gone)].join(' ').trim());
     else if(event==='taken')say(toldOf(view));
     else if(event==='left')say(TEXT.leftSaid+' '+noteOf(view));
     else if(event==='late')say(TEXT.offline);
-    else if(event==='note')say(flow.note);
+    else if(event==='note')say(flow.note||goneText(TEXT.gone));
   }
   let last=null;   // what he pressed last, said once the server has taken it
   const noteOf=view=>{const q=view.questions.find(x=>x.n===last?.question);return q?leftNote({...q,left:true},clashes):'';};
@@ -459,13 +529,11 @@ export function openReading({clashes=[],note='',...asked}){
 
   function build(view,fold){
     if(fold.total||view.questions.length)el('p',TEXT.lead,body);else el('p',TEXT.nothing,body);
-    const told=el('p','',body,'cw-reading-more');refresh.push(()=>{told.textContent=flow.late?TEXT.offline:flow.note;told.hidden=!told.textContent;});
+    const more=el('p','',body,'cw-reading-more');refresh.push(()=>{more.textContent=flow.late?TEXT.offline:flow.note;more.hidden=!more.textContent;});
+    if(flow.gone.length)press(TEXT.done,told(TEXT.gone,flow.gone,TEXT.goneNext),'seen',()=>flow.seen());
     if(view.questions.length)questions(view.questions);
     const boxes=openClashes(clashes,view.questions);
-    if(boxes.length){
-      const to=el('div','',body,'cw-reading-ask');el('h3',TEXT.clashes,to);
-      const ul=el('ul','',to);for(const c of boxes)el('li',c.shown,ul);el('p',boxesNote(boxes),to,'cw-muted');
-    }
+    if(boxes.length)told(TEXT.clashes,boxes.map(c=>c.shown),boxesNote(boxes));
     for(const g of fold.groups){
       // The type is one word: it is said on one line, without a heading of its own.
       const h=g.kind==='type'?null:el('h3',g.title,body);if(h&&g.lines.length<g.total)el('small',g.lines.length+' من '+g.total,h,'cw-muted').before(' ');

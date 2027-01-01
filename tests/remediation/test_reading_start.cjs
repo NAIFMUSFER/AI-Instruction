@@ -7,7 +7,7 @@
 // ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
 const assert=require('node:assert/strict');
 const {cases,delay}=require('./lib_member_browser.cjs');
-const {HOME,LONG,BOXED,boxed,Reader}=require('./lib_reading_server.cjs');
+const {HOME,LONG,BOXED,MORE,boxed,home,again,Reader}=require('./lib_reading_server.cjs');
 
 // The page of a signed-in customer whose server reads descriptions.
 async function reads(K,size,options){
@@ -240,17 +240,45 @@ async function offline(K){
  server.down=false;await says(page,'3 غرف نوم في الدور الأول');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors.filter(e=>!/fetch/i.test(e)),[]);
 }
+// He corrects the list, completes his description, loads the page again: what he corrected is in the new list, or named.
+async function carried(K){
+ const other=line=>Object.assign(line(5),{quote:'ومطبخ',count:[1,1,6]});      // what he wrote of the kitchens reads otherwise now
+ const {server,context,page}=await reads(K,PHONE,{books:{[HOME]:home,[MORE]:()=>again(3,other)}}),mine=()=>page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('acs_brief_reading:')));
+ await ask(page,HOME);await list(page);
+ await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');await press(page,'change 6');
+ await press(page,'change 5');await press(page,'more 5');await says(page,'3 مطابخ');await press(page,'change 5');
+ await press(page,'change 8');await press(page,'state 8');await says(page,'بلا مصعد');await press(page,'answer 7 room');await says(page,'سجّلنا جوابك');
+ await page.locator('#cwCancelGenerate').click();await K.says(page,'لم يبدأ التصميم. وصفك وما غيّرته في القائمة محفوظان في هذه الصفحة.');
+ const same=async()=>{
+  const shown=await lines(page);for(const must of ['5 غرف نوم في الدور الأول','بلا مصعد','حمام لكل غرفة'])assert.ok(shown.includes(must),must+' in '+shown);
+  const box=await page.locator('.cw-reading-ask:has([data-key="seen"])').innerText();
+  assert.equal(box.split('\n').map(t=>t.trim()).filter(Boolean).join('|'),'تغييرات لم نستطع إبقاءها|«مطبخان في الدور الأرضي»: صحّحته إلى 3|أعدها في القائمة، أو اكتبها في وصفك.|تم');
+ };
+ await ask(page,MORE);await list(page);await says(page,'تغييرات لم نستطع إبقاءها: «مطبخان في الدور الأرضي»: صحّحته إلى 3.');await page.locator('.cw-reading-text:text-is("بلا مصعد")').waitFor();
+ await same();await fits(page);await K.shot(page,'393-14-carried');
+ await page.reload();await K.says(page,'مشروعك جاهز');await K.idle(page);
+ await ask(page,MORE);await list(page);await page.locator('.cw-reading-text:text-is("بلا مصعد")').waitFor();await same();assert.equal(server.reads,2,'nothing is read again');
+ await press(page,'seen');assert.equal(await page.locator('[data-key="seen"]').count(),0);assert.equal(await page.evaluate(()=>document.activeElement.id),'cwPaidConfirmTitle');
+ const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading,{job_id:context.sent.filter(x=>x.action==='read_brief')[1].job_id,answers:{10:'room'},changes:{9:{value:5},11:{state:'ruled_out'}}});
+ // signed out, nothing of his list is left on the device
+ assert.equal((await mine()).length,1);
+ await page.evaluate(()=>{window.__his=true;document.querySelector('#cwLogout').click();});
+ await page.waitForFunction(()=>!window.__his&&document.querySelector('#acsAuthEmailToggle')?.getClientRects().length>0,null,{timeout:60000});
+ assert.deepEqual(await mine(),[]);
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
 // The reading is out of date when he starts: said, read again, shown again, and then it starts.
 async function outOfDate(K){
  const {server,context,page}=await reads(K,PHONE);
  await ask(page,HOME);await list(page);await press(page,'change 6');await press(page,'more 6');await says(page,'5 غرف نوم');
  server.stale=1;server.jobs.clear();const from=context.sent.length;
  await page.locator('#cwConfirmGenerate').click();await list(page);
- await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent==='قرأنا وصفك من جديد. أعد ما غيّرته في القائمة إن احتجت.');
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent==='قرأنا وصفك من جديد، وبقي ما غيّرته في القائمة كما هو.');
  assert.equal(await K.status(page),'تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم.','no failure is left on the page behind it');
  await fits(page);await K.shot(page,'393-10-read-again');
  assert.deepEqual(actions(context,from).filter(a=>['design','read_brief'].includes(a)),['design','read_brief']);assert.equal(server.designs.length,0);
- await page.locator('#cwConfirmGenerate').click();await K.running(page);assert.equal(server.designs.length,1);assert.deepEqual(server.designs[0].reading.changes,{});
+ await page.locator('#cwConfirmGenerate').click();await K.running(page);assert.equal(server.designs.length,1);assert.deepEqual(server.designs[0].reading.changes,{6:{value:5}},'his correction goes with the start');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
 // A box that says otherwise than his words is shown with the list, and goes with the start.
@@ -303,6 +331,7 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['failed','a reading that fails: another try, or the start as he wrote it',failed],
  ['back','stopped, pressed again, words changed, the page loaded again: nothing is read twice',comingBack],
  ['offline','no connection: said, tried again, and what he changed is kept',offline],
+ ['carried','he completes his description and loads the page again: his corrections stay, or are named',carried],
  ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],
  ['boxes','a box that says otherwise than his words is shown with the list',boxes],
  ['box-asked','the same box as a question: said once, with what becomes of it if he leaves it',boxAsked],

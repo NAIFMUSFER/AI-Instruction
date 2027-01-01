@@ -30,6 +30,12 @@ const BOXED=HOME+'\nعدد الأدوار: 3';
 const boxed=()=>{const b=home();
  b.lines[0]={...b.lines[0],group:'ask',ask:{why:'G7',text:'كتبتَ «دورين» وكتبتَ «عدد الأدوار: 3». أيهما تريد؟',choices:[{code:'n1',text:'دورين'},{code:'n10',text:'عدد الأدوار: 3'}],then:{n1:'دوران'}}};
  b.lines.push({n:10,group:'ask',pair:1,say:()=>'عدد الأدوار: 3',quote:'عدد الأدوار: 3'});return b;};
+// His description with a sentence more: the lines are the same and numbered otherwise. edit: what it says differently.
+const MORE=HOME+' والمطبخ قريب من الصالة.';
+const again=(by=3,edit=()=>{})=>{
+ const b=home();b.lines.forEach(l=>{l.n+=by;if(l.against)l.against={...l.against,n:l.against.n+by};});
+ edit(n=>b.lines.find(l=>l.n===n+by));return b;
+};
 // A long description: 41 lines, two questions (one that only his own words answer).
 const LONG='أبغى قصرًا من ثلاثة أدوار على أرض 40 × 50 م '+Array.from({length:30},(_,i)=>'وغرفة رقم '+(i+1)+' بنافذة على الحوش').join('، ')+'، بدون مسبح ولا قبو. عرض الشارع 20.';
 const long=()=>({type:'فيلا',lines:[
@@ -150,4 +156,4 @@ class Reader{
   return {...answer,reading_facts:true,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
  }
 }
-module.exports={HOME,LONG,BOXED,boxed,Reader,Refused,listed,home,long};
+module.exports={HOME,LONG,BOXED,MORE,boxed,again,Reader,Refused,listed,home,long};
