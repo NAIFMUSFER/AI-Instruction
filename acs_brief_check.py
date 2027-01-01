@@ -7714,7 +7714,7 @@ def _he_asks(told, number, said):
     if not mine:
         return None
     low = FACTS.said(said).low
-    numbers = {v for _, _, values in FACTS.numbers(low) for v in values}
+    numbers = {v for text in (low, re.sub(r"ا(?!\w)", "", low)) for _, _, values in FACTS.numbers(text) for v in values}  # «خمسًا» too
     asks = set()
     for one in mine:
         quote, to, by = FACTS.said(one.get("quote") or "").low.strip(), one.get("to"), one.get("by")
@@ -7745,12 +7745,15 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
     read it (_he_asks). A total he gives is his newer word whatever the plan has, and the review compares again; what he
     pressed or typed holds until the plan does it, and so does a number to add or take away. Returns the brief, the lines
     that are settled here, and the notes on the ones that stay where he spoke of their number."""
-    settled_here, notes = [], []
-    for number, (at, row, want, kind, name) in enumerate(_his_counts(rows), 1):
+    settled_here, notes, counts, rest = [], [], _his_counts(rows), said
+    for one in told or ():                                 # his words that the reply gives to one line speak of no other
+        if 1 <= one["line"] <= len(counts):
+            rest = rest.replace(one.get("quote") or "\n", "، ")
+    for number, (at, row, want, kind, name) in enumerate(counts, 1):
         asked = _he_asks(told or (), number, said)
         whole, flats = want is row and kind != "stall", want["metric"] == "stated_units_per_level"
         if asked is None:                                  # the reply passes over a thing he puts a number to, or answers for no line at all
-            if not _numbers_it(name, said, told is not None):
+            if not _numbers_it(name, rest, told is not None):
                 continue
             asked = False
         settled_here.append((row, want))

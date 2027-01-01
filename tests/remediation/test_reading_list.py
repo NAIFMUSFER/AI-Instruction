@@ -862,8 +862,21 @@ class AtLeast(Differences):
         # It spoils nothing of an edit that says nothing of his number, and «بدون» alone makes it none.
         self.assertEqual(self.followed("وسّع المطبخ", 4, 4), 4)
         self.assertEqual(BC.edit_notes(self.after.brief), [])
+        # Words the reply gives to one line leave no note at another of the same kind; the ones it passes over do.
+        self.setUp()
+        bed = lambda n, quote, at: {"quote": "%d غرف نوم" % n, "kind": "rooms", "role": "bedroom", "value": n, **storey(at, quote)}
+        text = "مبنى على أرض 18 في 28 متر\nفي الدور الأرضي 3 غرف نوم وفي الدور الأول 4 غرف نوم"
+        rid, _ = self.saved(start({}, stored=kept(text, dict(REPLY, building_type=None, type_quote="", facts=[bed(3, "في الدور الأرضي", 0), bed(4, "في الدور الأول", 1)]))), self.FLATS)
+        revision = self.ws().get(rid)
+        def notes(edit, *told):
+            plan = copy.deepcopy(revision.model)
+            lines = says(plan, *told)["meta"].pop("chat_outcome")["lines"]
+            return BC.edit_notes(BC.follow_chat_request(revision.model, plan, revision.brief, json.loads(revision.requirements_json), edit, lines)[0])
+        self.assertEqual(notes("خل الدور الأول خمس غرف نوم", (2, 5, "خل الدور الأول خمس غرف نوم")), [])
+        self.assertIn("3 غرف نوم", notes("الأول خمس غرف نوم والأرضي 4 غرف نوم", (2, 5, "الأول خمس غرف نوم"))[0])
         asks = lambda edit, ask, quote: BC._he_asks([{"line": 1, "to": ask, "quote": quote}], 1, edit)
-        self.assertEqual([asks("خل الشقق بدون مجالس", 0, "بدون مجالس"), asks("شيلوا المجالس", 0, "شيلوا المجالس"), asks("وسّع المجالس", 0, "المجالس")], [("to", 0), ("to", 0), False])
+        self.assertEqual([asks("خل الشقق بدون مجالس", 0, "بدون مجالس"), asks("شيلوا المجالس", 0, "شيلوا المجالس"), asks("وسّع المجالس", 0, "المجالس"), asks("نرغب أن تكون الغرف خمسًا", 5, "الغرف خمسًا")],
+                         [("to", 0), ("to", 0), False, ("to", 5)])
 
     def test_the_edit_is_shown_his_lines(self):
         """Only a version whose description an AI read has lines; any other edit is asked as it always was."""
