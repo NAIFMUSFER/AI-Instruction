@@ -178,8 +178,13 @@ class StatedCounts(unittest.TestCase):
         "مستشفى 170 سريرًا و5 غرف عمليات": [("bed", 170, "170 سريرًا"), ("operating_room", 5, "و5 غرف عمليات")],
         "مبنى إداري 14 مكتبًا وغرفتا اجتماعات": [("office", 14, "14 مكتبًا"), ("meeting_room", 2, "وغرفتا اجتماعات")],
         "مول 218 محلًا": [("shop", 218, "218 محلًا")],
-        # Not counts: a compound number this reader does not add up, a library's books.
+        # Not counts: a compound number this reader does not add up, a library's books. Such a number is
+        # often a share, and the total beside it stays.
         "خمسة عشر فصلا": [],
+        "مبنى إداري فيه اثنا عشر مكتبا": [],
+        "فندق 75 غرفة فندقية، في كل دور خمسة عشر غرفة فندقية": [("hotel_room", 75, "75 غرفة فندقية")],
+        "مجمع تجاري 30 محل، في كل دور اثنا عشر محل": [("shop", 30, "30 محل")],
+        "مدرسة ثلاثة أدوار وفي كل دور خمسة عشر فصلا": [],
         "مكتبة فيها 3 مكتبات": [],
     }
 
@@ -328,6 +333,49 @@ class ReadingSlips(unittest.TestCase):
         for brief, sides in (("صالة خمسة في خمسة عشر", [[5.0, 15.0]]), ("صالة خمسة في خمسة وعشرين", []),
                              ("مجلس خمسطعش في اثنعش", [[15.0, 12.0]]), ("صالة عشرة في اثني عشر ونص", [[10.0, 12.5]])):
             self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], sides, brief)
+
+    def test_eleven_to_nineteen_in_words_is_never_ten(self):
+        """«خمسة عشر موقف سيارات» was held as 10 stalls, and bedrooms and docks alike (1 January 2027)."""
+        words = {11: ("أحد عشر", "إحدى عشرة", "حدعش"), 12: ("اثنا عشر", "اثنتي عشرة", "اثنعش"), 13: ("ثلاثة عشر", "تلاتة عشر", "ثلطعش"),
+                 14: ("أربعة عشر", "أربع عشرة"), 15: ("خمسة عشر", "خمس عشرة", "خمسطعش"), 16: ("ستة عشر", "سطعش"), 17: ("سبعة عشر",),
+                 18: ("ثمانية عشر", "ثماني عشرة", "تمنطعش"), 19: ("تسعة عشر", "تسعطعش")}
+        for said, metric in (("أبي %s موقف سيارات", "stated_parking_count"), ("مواقف تكفي %s سيارة", "stated_parking_count"),
+                             ("كراج ل%s سيارة", "stated_parking_count"), ("سكن فيه %s غرفة نوم", "stated_room_count"),
+                             ("مستودع فيه %s رصيف تحميل", "stated_dock_count"), ("عمارة كل دور %s شقة", "stated_units_per_level")):
+            for n, all_said in words.items():
+                for word in all_said:
+                    got = rows(said % word, metric)
+                    if metric != "stated_dock_count" and " " not in word:
+                        # «خمسطعش» was never read but of docks: beside a total it would take the total's place.
+                        self.assertEqual(got, [], said % word)
+                        continue
+                    self.assertEqual([r["expected"] for r in got], [n], said % word)
+                    self.assertIn(word, got[0]["evidence"])
+
+    def test_a_ten_beside_another_word_stays_ten(self):
+        """Side by side on one line, and two numbers: one storey and ten stalls, two rooms of 10 × 6 each."""
+        for brief, metric, want in (("عشرة مواقف", "stated_parking_count", [10]), ("لحد عشر مواقف", "stated_parking_count", [10]),
+                                    ("3 مصاعد وعشرة مواقف", "stated_parking_count", [10]), ("عدد المصاعد خمسة\nعشرة مواقف", "stated_parking_count", [10]),
+                                    ("فيلا دور واحد عشرة مواقف سيارات", "stated_parking_count", [10]), ("فيلا دور واحد عشرة مواقف سيارات", "level_count", [1]),
+                                    ("فيلا دور واحد عشر غرف نوم", "stated_room_count", [10]), ("مستودع دور واحد عشرة أرصفة تحميل", "stated_dock_count", [10]),
+                                    ("عمارة على شارع خمسة عشر محلات تحت وشقق فوق", "stated_room_count", []),
+                                    ("بيت على شارع خمسة عشر دور واحد وفيه مجلس", "level_count", [1]), ("ثمن عشرة مواقف سيارات", "stated_parking_count", [10]),
+                                    ("عمارة، خمسطعش موقف للزوار و60 موقف للسكان", "stated_parking_count", [60]),
+                                    ("عمارة 4 أدوار قابلة للزيادة إلى خمسطعش أدوار", "level_count", [4]), ("مستشفى على حد 20 سرير", "stated_room_count", [20]),
+                                    ("سكن عمال 45 غرفة نوم، في كل دور خمسطعش غرفة نوم", "stated_room_count", [45]),
+                                    ("سكن عمال ثلاثة أدوار في كل دور خمسطعش غرفة نوم", "stated_room_count", []),
+                                    ("مستودع أرصفة شحن اثنا عشر متر من الشارع", "stated_dock_count", []), ("مستودع أرصفة الشحن اثنا عشر", "stated_dock_count", [12]),
+                                    ("ملحق فيه دورة مية وموقفين سيارات", "stated_parking_count", [2])):
+            self.assertEqual([r["expected"] for r in rows(brief, metric)], want, brief)
+        for brief, sides in (("مجلسين كل واحد عشرة في ستة", [10, 6]), ("غرفتين نوم كل واحد عشرة في خمسة", [10, 5])):
+            self.assertEqual([r["sides"] for r in rows(brief, "stated_room_size_m")], [sides], brief)
+
+    def test_what_stands_beside_such_a_number_is_read_as_before(self):
+        sides = "شمالاً 25 م، جنوباً 25 م، شرقاً 35 م، غرباً 35 م"
+        brief = "فيلا دورين، أبي خمسة عشر موقف سيارات. الأرض حدودها: " + sides
+        self.assertEqual([(r["sides"], r["evidence"]) for r in rows(brief, "stated_plot_m")], [([25.0, 35.0], sides)])
+        said = BC.unclear_items("أبي خمسة عشر موقف سيارات، فيلا دورين فيها خمس غرف نوم ومجلس وصالة، المجموع 4 غرف نوم")
+        self.assertIn("\"خمس غرف نوم» و«4 غرف نوم\"", json.dumps(said, ensure_ascii=False))
 
     def test_a_size_in_feet_or_words_is_in_the_brief_for_the_card(self):
         def program(w, d):
