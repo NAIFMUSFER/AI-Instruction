@@ -165,9 +165,11 @@ const building='(?:المبنى|العمار[ةه]|البناء|البناي[ة�
 const tens = {عشر: 20, ثلاث: 30, اربع: 40, خمس: 50, ست: 60, سبع: 70, ثمان: 80, تسع: 90};
 const tensWord = `(?:${Object.keys(tens).join('|')})(?:ون|ين)`;
 // «عشرين في خمسة عشر» is 20 × 15, «خمسطعش» as he says it; never its first word alone (acs_brief_check._TEEN).
-const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['ثلا?ث?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['ثما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
+const TEENS = [['ا?حد[اى]?|احدي', 11], ['اثن[ايى]|اثنت[ايى]|ا?ثن|اطن', 12], ['[ثت]لا?[ثت]?[ةه]?', 13], ['اربع[ةه]?', 14], ['خمس[ةه]?', 15], ['ست?[ةه]?', 16], ['سبع[ةه]?', 17], ['[ثت]ما?ن(?:ي[ةه]?)?', 18], ['تسع[ةه]?', 19]];
 const teenWord = `(?:(?:${TEENS.map(([w]) => w).join('|')})(?:\\s+عشر[ةه]?|[تط]?عشر?))`;
 const teenOf = word => TEENS.find(([w]) => new RegExp(`^(?:${w})(?:\\s+عشر[ةه]?|[تط]?عشر?)$`, 'u').test(word))?.[1];
+// 11 to 19 in two words, on one line (acs_brief_check._TEEN_TWO): never «خمسطعش», «دور واحد عشرة», «لحد عشر», «ثمن عشرة» or «شارع خمسة عشر».
+const TEEN_COUNT = String.raw`(?<!شارع )(?<!عرض )(?<!عرضه )(?!(?<=و)احد)(?!(?:حد|ثلث|[ثت]ل|[ثت]من)\s)(?:${TEENS.map(([w]) => w).join('|')})[ \t]+عشر[ةه]?(?![\p{L}\p{N}_])`;
 const digitWord = `(?:واحد[ةه]?|اثنان|اثنين|${Object.keys(bedroomWords).filter(k=>bedroomWords[k]<10).join('|')})`;
 const dimensionNumber = `(?:${N}|(?:${digitWord}\\s+و\\s*)?${tensWord}|${teenWord}|عشر[هة]?|${digitWord}(?!\\s+عشر))`;
 function dimensionValue(word) {
@@ -491,7 +493,7 @@ const MIN_SIZE = new RegExp(`(?:^|\\s)(?:${MIN_SIZE_WORDS})(?![\\p{L}\\p{N}_])`,
 const MIN_AFTER = new RegExp(`^\\s*(?:م|متر|مترا|امتار)?\\s*(?:${MIN_SIZE_WORDS}|كحد\\s+(?:ال)?ادن[ىي])(?![\\p{L}\\p{N}_])`, 'u');
 const ROOM_SIZE = new RegExp(`(?<![\\p{L}\\p{N}_.])[وف]?(?<name>${SIZE_NAMES.map(([, p]) => '(?:' + p + ')').join('|')}|غرف${TA}(?=[ \\t]+ب?(?:مقاس|ابعاد)))(?:\\s*:(?=\\s*[0-9]))?`
   + `(?<gap>(?:(?!${GAP_JOINS_ROOM})(?:${SIZE_WORDS_SAID}|${SEATS}|${EACH}|[^0-9\\n.،؛:])){0,24}?)(?<a>${SIDE})(?:\\s*(?:م(?:تر)?\\s*)?[×xX*]\\s*|\\s+(?:م(?:تر)?\\s+)?في\\s+|${BY_ON})(?<b>${SIDE})(?!\\.?[0-9])`, 'gu');
-const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
+const SIZE_COUNT_BEFORE = new RegExp(`(?:^|[^\\p{L}\\p{N}])[وف]?([0-9]{1,3}|${TEEN_COUNT}|${Object.keys(SIZE_COUNT_WORDS).join('|')})\\s*$`, 'u');
 // Words that rule an item out, the Saudi forms too («ما أبي/أبغى/نحتاج»، «مافي»، «مو لازم»);
 // review 51. FB-04: the joined forms («مابي»، «مانبغى»، «مايحتاج»)، «ماله داعي»، «مش»، «بلاش»،
 // «ممنوع»، «غير مطلوب»، «لا تسوي لي»، «استغنينا عن» and the words that take an item away
@@ -678,7 +680,7 @@ export function roomSizes(brief) {
     if (master) role = 'master_bedroom';
     let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s/u.test(name + ' ') ? 2 : 1;
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
-    if (!master && said && /^(?:غرف|دورات)\s|^حمامات(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || count;
+    if (!master && said && /^(?:غرف|دورات)\s|^حمامات(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || teenOf(said[1]) || count;
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
     const basis = sizeBasis(folded, fold(text.slice(0, start)).length);
     const family = role === 'master_bedroom' ? 'bedroom' : role;
@@ -1128,8 +1130,8 @@ const W = '[\\p{L}\\p{N}_]';
 const TB = `(?<![\\p{L}\\p{N}_.])`, TE = `(?!${W})`;
 // The words for 1–10 the room sizes read (over plain text, so the «ة» forms never match).
 const COUNT_WORD = Object.keys(SIZE_COUNT_WORDS).sort((a, b) => b.length - a.length).join('|');
-const TCOUNT = `(?<n>[0-9]{1,3}|${COUNT_WORD})`;
-const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v];
+const TCOUNT = `(?<n>[0-9]{1,3}|${TEEN_COUNT}|${COUNT_WORD})`;
+const countOf = v => /^[0-9]+$/.test(v) ? Number(v) : SIZE_COUNT_WORDS[v] ?? teenOf(v);
 // Check a saved total against an explicit split, such as «واحدة في الأرضي وثلاث في الأول».
 // Never turn an ambiguous split into a new client requirement.
 export function splitBedroomTotal(text) {
@@ -1671,7 +1673,7 @@ export function poolProvisionAt(low, start) {
 const POOL_PREP_NEXT = new RegExp(String.raw`^\s+(?:الان\s+)?مع\s+(?:ال)?` + POOL_PROVISION
   + String.raw`(?:لل|ل|ال)?(?:مسبحا?|حمام\s+(?:ال)?سباحه)(?![\p{L}\p{N}_])`, 'u');
 const TAASIS_BEFORE = /تاسيس\s+(?:لل|ل|ال)?$/u;
-const COMPOUND_BEFORE = re(`(?:^|\\s)(?:${COUNT_WORD}|[0-9]+)\\s+(?:و\\s*)?$`);
+const COMPOUND_BEFORE = re(`(?:^|\\s)(?:${COUNT_WORD}|[وف]?(?:احد[اي]?|حد[اي]|اثن[اي]|اثنت[اي])|[0-9]+)\\s+(?:و\\s*)?$`);
 // The count of a stated size only when the size is said with it, not across another room
 // («و3 غرف نوم وصالة عائلية ودرج 4.1 × 3.4 م»; acs_brief_check._SIZED_AFTER).
 const COUNT_SIZE_AFTER = re(`^(?:(?!${GAP_JOINS_ROOM})[^0-9\\n.،؛]){0,26}${TNUM}${TBY}${TNUM}`);

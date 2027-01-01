@@ -1376,11 +1376,12 @@ class AtLeast(Differences):
     def test_no_wrong_total_of_stalls_is_written(self):
         """Beside «موقفين لكل شقة» a total he did not give, or one under what his flats need, is no line: he is asked."""
         rid = self.listed("موقفين لكل شقة", {"quote": "موقفين لكل شقة", "kind": "parking", "value": 2, "scope": {"quote": "لكل شقة", "is": "flat"}}, building=self.parked(6, self.FLATS))
-        for text, drawn in (("أبي خمسة عشر موقف سيارات", 10), ("أبي ثلاثة عشر موقف", 10), ("أبي 3 مواقف", 3)):
+        for text, drawn, total in (("أبي خمسة عشر موقف سيارات", 15, "15 موقف سيارة"), ("أبي ثلاثة عشر موقف", 13, "13 موقف سيارة"), ("أبي 3 مواقف", 3, None),
+                                   ("أبي مئة وعشرة مواقف", 10, None)):
             for told in ([], [(1, "same", text)]):
                 with self.subTest(text, told=told):
                     lines, notes = self.edit(rid, text, *told, change=self.parked(drawn))
-                    self.assertEqual((lines, len(notes)), (["موقفان للسيارات لكل شقة"], 1), notes)
+                    self.assertEqual((lines, len(notes)), (["موقفان للسيارات لكل شقة"] + [total] * bool(total), int(not total)), notes)
 
     def test_one_line_does_not_answer_for_two_numbers(self):
         """«أبي 4 مخازن و4 مواقف سيارات»: the stalls get their line, and the note says a number of his has none."""
@@ -1392,6 +1393,11 @@ class AtLeast(Differences):
             with self.subTest(told=told):
                 lines, notes = self.edit(rid, text, *told)
                 self.assertEqual(len(notes), 1, (lines, notes))
+        # Two of a thing is a number too: «ومخزنين» has no line, and the reply named the bathrooms alone.
+        for text, told in (("أبي حمامين ومخزنين", none(2, "حمامين")), ("أبي 3 حمامات ومخزنين", none(3, "3 حمامات"))):
+            with self.subTest(text):
+                lines, notes = self.edit(rid, text, told)
+                self.assertEqual((len(lines), len(notes)), (2, 1), (lines, notes))
 
     def test_no_stalls_in_a_place_and_a_newer_word(self):
         down, ground = {"scope": {"quote": "في القبو", "is": "basement"}}, storey(0, "في الدور الأرضي")
@@ -1400,6 +1406,7 @@ class AtLeast(Differences):
         for words, where, refused, after in (
                 ("8 مواقف في الدور الأرضي", ground, "بدون مواقف", [total]),      # he named no place: the six may stand there
                 ("8 مواقف في الدور الأرضي", ground, "بدون مواقف في الدور الأرضي", ["بلا مواقف سيارات في الدور الأرضي", total]),
+                ("8 مواقف في الدور الأرضي", ground, "بدون مواقف بالأرضي", ["بلا مواقف سيارات في الدور الأرضي", total]),
                 ("8 مواقف في القبو", down, "بدون مواقف", ["بلا مواقف سيارات في القبو", total])):
             with self.subTest(words, refused=refused):
                 rid = self.listed(words, stall(words, **where), building=self.parked(8, self.FLATS))
@@ -1422,6 +1429,17 @@ class AtLeast(Differences):
         self.assertEqual(self.edit(rid, text, (1, 0, text)), (["بلا مواقف سيارات في القبو"], []))
         lines, notes = self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"))      # every stall, and the plan still has twelve
         self.assertEqual((lines, len(notes)), (["12 موقف سيارة في القبو"], 1))
+
+        def below(plan):
+            self.parked(8)(plan)
+            for i, path in enumerate(p for p in plan["site"]["paths"] if p.get("kind") == "parking"):
+                path["name"] = "موقف القبو %d" % i
+        plan = copy.deepcopy(self.FLATS)
+        below(plan)
+        rid = self.listed("8 مواقف في الدور الأرضي", {"quote": "8 مواقف في الدور الأرضي", "kind": "parking", "value": 8, **storey(0, "في الدور الأرضي")}, building=plan)
+        for text in ("بدون مواقف في الدور الأرضي", "بدون مواقف بالأرضي", "لا مواقف للأرضي"):
+            with self.subTest(text):
+                self.assertEqual(self.edit(rid, text, (1, 0, text)), (["بلا مواقف سيارات في الدور الأرضي"], []))
 
     def test_stalls_that_change_places_turn_their_lines(self):
         """«انقل موقفين من الأرضي إلى القبو»: as many stalls in all, and fewer of one place and more of the other."""
