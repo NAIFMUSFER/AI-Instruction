@@ -7800,9 +7800,11 @@ _THEM = re.compile(r"(?<!\w)[وف]?(?:خل|اجعل)\w*ها(?!\w)")
 
 
 def _of_the_whole(row, want, said):
-    """«أبي 12 موقف سيارات» beside «موقف لكل شقة» or «موقفان للضيوف»: is his edit the number of all stalls and nothing else? Of any
-    other sentence («أضف 4 مواقف للزوار»، «أبي 4 مواقف في القبو») he is asked for the number alone."""
-    if want is row or want["metric"] != "stated_parking_count" or not (_for_whom(row) or (row.get("about") or {}).get("scope") == "flat"):
+    """«أبي 12 موقف سيارات» beside «موقف لكل شقة»، «موقفان للضيوف» or «بلا مواقف في القبو»: is his edit the number of all stalls and
+    nothing else? Of any other sentence («أضف 4 مواقف للزوار»، «أبي 4 مواقف في القبو») he is asked for the number alone."""
+    if want is row or want["metric"] != "stated_parking_count":
+        return False
+    if want.get("expected") and not (_for_whom(row) or (row.get("about") or {}).get("scope") == "flat"):
         return False
     low, stands = _numbers_at(_flat(said))
     asks = _CHAT_WANT.match(low)

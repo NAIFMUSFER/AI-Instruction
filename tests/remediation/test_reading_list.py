@@ -1361,6 +1361,18 @@ class AtLeast(Differences):
                         lines, notes = self.edit(rid, text, *told, change=self.parked(12))
                         self.assertEqual((lines, len(notes)), ([line], 1), notes)
 
+    def test_a_total_after_no_stalls_in_a_place_is_a_line(self):
+        down = {"quote": "8 مواقف في القبو", "kind": "parking", "value": 8, "scope": {"quote": "في القبو", "is": "basement"}}
+        rid = self.listed("8 مواقف في القبو", down, building=self.parked(8, self.FLATS))
+        none = ["بلا مواقف سيارات في القبو"]
+        self.assertEqual(self.edit(rid, "بدون مواقف", (1, 0, "بدون مواقف"), change=self.parked(0)), (none, []))
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+        rid = self.after.id
+        for told in ([], [(1, "same", "أبي 6 مواقف سيارات")]):
+            with self.subTest(told=told):
+                lines, notes = self.edit(rid, "أبي 6 مواقف سيارات", *told, change=self.parked(6))
+                self.assertEqual((lines, notes), (none + ["أبي 6 مواقف سيارات"], []))
+
     def test_stalls_that_change_places_turn_their_lines(self):
         """«انقل موقفين من الأرضي إلى القبو»: as many stalls in all, and fewer of one place and more of the other."""
         stall = lambda n, quote, **more: {"quote": quote, "kind": "parking", "value": n, **more}
