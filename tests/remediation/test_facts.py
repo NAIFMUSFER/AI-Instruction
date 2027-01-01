@@ -659,6 +659,8 @@ class LeftOut(unittest.TestCase):
         self.assertEqual(self.named(text, room, room), [])
 
     def test_a_long_clause_shows_the_part_that_matters(self):
+        for hello in ("السلام عليكم ورحمة الله وبركاته", "بسم الله الرحمن الرحيم", "السلام عليكم ورحمة الله"):
+            self.assertEqual(read(hello + "، أبغى دورين.", fact("storeys", "دورين", total=2))["mentioned"], [], hello)
         text = "السلام عليكم ورحمة الله وبركاته عندنا أرض كبيرة في أطراف المدينة نبغى نسوي عليها استراحة فيها 7 غرف"
         quote, why = self.named(text)[0]
         self.assertEqual(why, "number")

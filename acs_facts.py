@@ -1710,6 +1710,10 @@ def _touches(span, spans):
 _LOST = ("number", "refusal", "words")
 
 
+# A clause that is a greeting and nothing else says nothing of his building.
+_GREETING = re.compile(r"\W*(?:(?:ال)?سلام\s+عليكم(?:\s+ورحم[هة]\s+الله)?(?:\s+وبركاته)?|بسم\s+الله\s+الرحمن\s+الرحيم|(?:مساء|صباح)\s+الخير\s+(?:جميعا|عليكم))\W*")
+
+
 def _mentioned(text, reply, lines):
     """What he wrote and no line tells: a number, a refusal or a thing ACS knows, and a clause of three words
     or more that no quote touches. Each is shown in his own words, and in none that a line holds."""
@@ -1735,7 +1739,7 @@ def _mentioned(text, reply, lines):
             if inner:                                      # cut before a number, not inside it
                 words, shown = _part(him, start, inner, s)
             out.append({"quote": words, "why": min((w for x, _, w, _ in inside if s <= x < max(shown, e)), key=_LOST.index)})
-        if not inside and len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every):
+        if not inside and len(re.findall(r"\w+", low[a:b])) >= 3 and not _touches((a, b), every) and not _GREETING.fullmatch(low, a, b):
             out.append({"quote": _part(him, a, b, a)[0], "why": "words"})
     return list({x["quote"]: x for x in reversed(out)}.values())[::-1]
 
