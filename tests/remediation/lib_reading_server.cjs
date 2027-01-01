@@ -10,7 +10,7 @@ const T={type:'نوع المبنى',site:'الأرض والموقع',building:'�
 const many=(one,two,few,more)=>n=>n===1?one:n===2?two:n<=10?n+' '+few:n+' '+more;
 const beds=many('غرفة نوم واحدة','غرفتا نوم','غرف نوم','غرفة نوم');
 const HOME='أبغى فيلا من دورين على أرض 20 × 30 م. في الأرضي مجلس رجال وصالة ومطبخين، وفوق 4 غرف نوم ولكل غرفة حمام، وفيها مصعد. بدون قبو. ولا تنسون ركن القهوة.';
-// A line: its group, what it says (of its number), his words; count: [now, least, most]; not: how it reads refused.
+// A line: its group, what it says (of its number), his words; count: [now (null: he gave none), least, most]; not: how it reads refused.
 const home=()=>({type:'فيلا',lines:[
  {n:1,group:'building',say:many('دور واحد','دوران','أدوار','دورًا'),quote:'دورين',count:[2,1,10]},
  {n:2,group:'site',say:()=>'أرض 20 × 30 م',quote:'أرض 20 × 30 م'},
@@ -36,6 +36,8 @@ const again=(by=3,edit=()=>{})=>{
  const b=home();b.lines.forEach(l=>{l.n+=by;if(l.against)l.against={...l.against,n:l.against.n+by};});
  edit(n=>b.lines.find(l=>l.n===n+by));return b;
 };
+// The same with «محلات», and no word of how many.
+const shops=()=>{const b=home();b.lines.push({n:10,group:'rooms',say:n=>n===null?'محلات في الدور الأرضي':many('محل','محلان','محلات','محلًا')(n)+' في الدور الأرضي',quote:'محلات',count:[null,1,10000],not:'بلا محلات'});return b;};
 // A long description: 41 lines, two questions (one that only his own words answer).
 const LONG='أبغى قصرًا من ثلاثة أدوار على أرض 40 × 50 م '+Array.from({length:30},(_,i)=>'وغرفة رقم '+(i+1)+' بنافذة على الحوش').join('، ')+'، بدون مسبح ولا قبو. عرض الشارع 20.';
 const long=()=>({type:'فيلا',lines:[
@@ -86,7 +88,7 @@ function listed(book,{answers={},changes={}}={}){
   const value=change?.value??l.count?.[0],was=l.group==='refused',ruled=change?.state?change.state==='ruled_out':was;
   const group=l.pair?(answers[l.pair]?'building':'ask'):raised&&asking?'ask':asking?l.group:ruled?'refused':['refused','ask'].includes(l.group)?'rooms':l.group;
   groups[group].push({n:l.n,text:asking&&group==='ask'?l.quote:question?.then[code]||(l.group==='ask'?l.quote:ruled!==was?l.not:l.say(value)),quote:l.quote,
-   change:can,...(l.count?{value,min:l.count[1],max:l.count[2]}:{}),...(l.not?{state:ruled?'ruled_out':'asked'}:{})});
+   change:can,...(l.count?{...(value===null?{}:{value}),min:l.count[1],max:l.count[2]}:{}),...(l.not?{state:ruled?'ruled_out':'asked'}:{})});
  }
  for(const q of book.mentioned)groups.mentioned.push({n:null,text:q,quote:q});
  for(const q of book.aside)groups.aside.push({n:null,text:q+' (بيتك الحالي)',quote:q});
@@ -156,4 +158,4 @@ class Reader{
   return {...answer,reading_facts:true,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
  }
 }
-module.exports={HOME,LONG,BOXED,MORE,boxed,again,Reader,Refused,listed,home,long};
+module.exports={HOME,LONG,BOXED,MORE,boxed,again,shops,Reader,Refused,listed,home,long};

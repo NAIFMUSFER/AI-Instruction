@@ -46,13 +46,13 @@ export const TEXT={
   want:'أريده',
   drop:'لم أقصد هذا',
   undo:'أعده كما كان',
-  raised:'فتح تغييرك سؤالًا لك.',
+  raised:'تغييرك هذا يحتاج جوابًا منك.',
   toQuestion:'أجب عنه',
   mentionedNote:'تصل إلى المصمم كما كتبتها.',
   askNote:'إن تركتها يقرؤها المصمم في وصفك ويقررها.',
   asideNote:'تبقى في وصفك الذي يصل إلى المصمم.',
   fold:'اعرض أقل',
-  asked:'استخدمنا لقراءة وصفك طلبًا واحدًا صغيرًا إلى الذكاء الاصطناعي.',
+  asked:'قرأ الذكاء الاصطناعي وصفك مرة واحدة. لم يبدأ التصميم بعد.',
   failed:'تعذّرت قراءة وصفك آليًا الآن',
   failedNext:'يصل وصفك كله إلى المصمم كما كتبته. ابدأ به الآن، أو أعد المحاولة.',
   asWritten:'ابدأ بوصفي كما كتبته',
@@ -95,9 +95,10 @@ export function wholeNumber(text){
 // ── what the server sends ───────────────────────────────────────────────────
 // A description the server reads: from 20 to 20,000 letters (acs_brief_reader.read_command).
 export const readable=text=>{const n=[...String(text??'').trim()].length;return n>=20&&n<=20000;};
-// The groups that are no plain list of what was read, by the titles of acs_facts.json.
+// The groups that are no plain list of what was read, by the titles of acs_facts.json. The pages go live some minutes
+// before the server: a title that is changing is known by both its names.
 const KINDS={'نوع المبنى':'type','الأرض والموقع':'site','المبنى والأدوار':'building','الغرف والعناصر':'rooms','ما لا تريده':'refused',
-  'يصل إلى المصمم كما كتبتَه، ولا يقيسه ACS':'wishes','نحتاج تأكيدك':'ask','ذكرتَه ولم نضعه في بند':'mentioned','قرأناه ولم نعدّه طلبًا':'aside'};
+  'يصل إلى المصمم كما كتبتَه، ولا يقيسه ACS':'wishes','يصل إلى المصمم كما كتبتَه، ولا نفحصه آليًا':'wishes','نحتاج تأكيدك':'ask','ذكرتَه ولم نضعه في بند':'mentioned','قرأناه ولم نعدّه طلبًا':'aside'};
 export const kindOf=group=>KINDS[group?.title]||'other';
 const isText=v=>typeof v==='string'&&v.trim()!=='';
 // The list as it can be shown, or null: a reading that can not be read is a failed one.
@@ -107,11 +108,11 @@ export function groupsOf(facts){
 }
 export const questionsOf=list=>(Array.isArray(list)?list:[]).filter(q=>Number.isInteger(q?.n)&&isText(q.text))
   .map(q=>({...q,choices:(Array.isArray(q.choices)?q.choices:[]).filter(c=>isText(c?.code)&&isText(c.text))}));
-// What he may do with a line: {drop, state, value: {now, min, max} or null}.
+// What he may do with a line: {drop, state, value: {now, min, max} or null}. now: null where he gave no number («محلات»).
 export function changeOf(line){
   const can=Array.isArray(line?.change)&&Number.isInteger(line.n)?line.change:[];
-  const count=can.includes('value')&&[line.value,line.min,line.max].every(Number.isInteger)&&line.min<line.max;
-  return {drop:can.includes('drop'),state:can.includes('state'),value:count?{now:line.value,min:line.min,max:line.max}:null};
+  const count=can.includes('value')&&[line.value??line.min,line.min,line.max].every(Number.isInteger)&&line.min<line.max;
+  return {drop:can.includes('drop'),state:can.includes('state'),value:count?{now:line.value??null,min:line.min,max:line.max}:null};
 }
 // The reason of a failed reading. The server's sentence holds the title and the two ways on as
 // well, which stand here as a title and buttons; words that are its own are kept whole.
@@ -177,14 +178,17 @@ export const boxesNote=boxes=>{
   return [TEXT.clashesNote,held?TEXT.clashesHeld+held+'.':'',boxes.some(c=>!c.held)?TEXT.clashesOpen:''].filter(Boolean).join(' ');
 };
 // A long list opens with the lines that change the building most; the rest wait under one button
-// that says how many. A line he touched is never folded away.
-const SHOWN=10,FIRST={type:1,site:2,building:2,rooms:3,refused:2,ask:1,mentioned:1};
+// that says how many. Of each group first the lines with a number or a size, then what he asked for by name (a lift, a
+// pool: wanted or not, never counted). A line he touched is never folded away.
+const SHOWN=16,FIRST={type:1,site:2,building:2,rooms:10,refused:2,ask:1,mentioned:1};
+const weight=l=>/\d/.test(l.text)||l.can?.value?.now>1?0:l.can?.state&&!l.can.value?1:2;
 export function foldList(groups,all=false,keep=()=>false){
   const total=groups.reduce((n,g)=>n+g.lines.length,0),show=new Set();
   if(all||total<=SHOWN+2)return {groups:groups.map(g=>({...g,total:g.lines.length})),hidden:0,total};
-  for(const g of groups)g.lines.forEach((l,i)=>{if(i<(FIRST[g.kind]||0)||keep(l))show.add(l);});
+  const byWeight=g=>[0,1,2].flatMap(w=>g.lines.filter(l=>weight(l)===w));
+  for(const g of groups)byWeight(g).forEach((l,i)=>{if(i<(FIRST[g.kind]||0)||keep(l))show.add(l);});
   for(const kinds of [['type','site','building','rooms','refused','other'],['ask','mentioned','wishes','aside']])
-    for(const g of groups)if(kinds.includes(g.kind))for(const l of g.lines)if(show.size<SHOWN)show.add(l);
+    for(const g of groups)if(kinds.includes(g.kind))for(const l of byWeight(g))if(show.size<SHOWN)show.add(l);
   const hidden=total-show.size;
   if(hidden<3)return foldList(groups,true);
   return {groups:groups.map(g=>({...g,total:g.lines.length,lines:g.lines.filter(l=>show.has(l))})).filter(g=>g.lines.length),hidden,total};
@@ -620,14 +624,14 @@ export function openReading({clashes=[],note='',kind='',...asked}){
       const set=n=>{n=Math.min(max,Math.max(min,n));field.value=String(n);refusal(false);sure={value:n};put(l,sure,true);};
       const typed=()=>{const n=wholeNumber(field.value);return n!==null&&n>=min&&n<=max?n:null;};
       // What he typed, taken when it is a number the line can hold.
-      settle=()=>{const n=typed();refusal(n===null);if(n!==null&&n!==now(flow.view()))put(l,{value:n},true);return n!==null;};
+      settle=()=>{const n=typed();if(!field.value.trim()&&now(flow.view())===null){refusal(false);return true;}refusal(n===null);if(n!==null&&n!==now(flow.view()))put(l,{value:n},true);return n!==null;};
       // 4, 40, 400: a number he only passed on the way to one that is refused is not his.
       field.addEventListener('input',()=>{if(typed()!==null)settle();else if(JSON.stringify(flow.changeAt(l.n))!==JSON.stringify(sure))put(l,sure,true);});
       field.addEventListener('blur',()=>{if(field.isConnected&&field.value.trim()&&settle())sure=flow.changeAt(l.n);});
       field.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();if(settle())shut(true);}});
       refresh.push(view=>{
         field.setAttribute('aria-label',(lineIn(view,l.key)||l).text);
-        const n=now(view);if(document.activeElement!==field)field.value=String(n);less.setAttribute('aria-disabled',String(n<=min));more.setAttribute('aria-disabled',String(n>=max));
+        const n=now(view);if(document.activeElement!==field)field.value=String(n??'');less.setAttribute('aria-disabled',String(n<=min));more.setAttribute('aria-disabled',String(n>=max));
       });
     }
     const row=el('div','',to,'cw-reading-choices'),take=what=>{open=null;focused='change '+l.key;put(l,what);};

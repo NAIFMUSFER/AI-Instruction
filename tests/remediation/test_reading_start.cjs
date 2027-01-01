@@ -7,7 +7,7 @@
 // ACS_MEMBER_CASES: the names of the cases to run; ACS_MEMBER_OUTPUT: a folder for screenshots.
 const assert=require('node:assert/strict');
 const {cases,delay}=require('./lib_member_browser.cjs');
-const {HOME,LONG,BOXED,MORE,boxed,home,again,Reader}=require('./lib_reading_server.cjs');
+const {HOME,LONG,BOXED,MORE,boxed,home,again,shops,Reader}=require('./lib_reading_server.cjs');
 
 // The page of a signed-in customer whose server reads descriptions.
 async function reads(K,size,options){
@@ -134,7 +134,7 @@ async function phone(K){
 async function longList(K){
  const {server,context,page}=await reads(K,SMALL);
  await ask(page,LONG);await list(page);
- const seen=await lines(page);assert.ok(seen.length<=12,String(seen.length));
+ const seen=await lines(page);assert.ok(seen.length<=20,String(seen.length));
  for(const must of ['أرض 40 × 50 م','3 أدوار','بلا مسبح','بلا قبو'])assert.ok(seen.includes(must),must);
  const fold=page.locator('[data-key="fold"]'),count=Number((await fold.innerText()).match(/\d+/)[0]);
  assert.match(await page.locator('.cw-reading').innerText(),/^سؤالان قبل أن تبدأ$/m);
@@ -178,7 +178,7 @@ async function keyboard(K){
  await page.keyboard.press('Enter');await page.keyboard.press('Tab');await page.keyboard.press('Control+A');await page.keyboard.type('4');await page.keyboard.press('Enter');
  assert.equal(await at(),'change 5');await says(page,'4 مطابخ في الدور الأرضي');
  // A change that raises a question says so on its line, and the way to it is one press.
- await page.keyboard.press('Shift+Tab');await to('change 1');await page.keyboard.press('Enter');await page.keyboard.press('Enter');await says(page,'فتح تغييرك سؤالًا لك.');
+ await page.keyboard.press('Shift+Tab');await to('change 1');await page.keyboard.press('Enter');await page.keyboard.press('Enter');await says(page,'تغييرك هذا يحتاج جوابًا منك.');
  await to('to 6');await K.shot(page,'1280-3-raised');await page.keyboard.press('Enter');assert.equal(await at(),'answer 6 n6');
  await page.keyboard.press('Tab');await page.keyboard.press('Enter');await says(page,'سجّلنا جوابك: دور واحد.');
  await fits(page);await K.shot(page,'1280-4-answered');
@@ -264,6 +264,19 @@ async function refusedNumber(K){
  await press(page,'change 6');await box.fill('٦');const from=context.sent.length;
  await page.locator('#cwConfirmGenerate').click();await K.running(page);
  assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading.changes,{6:{value:6}},'a number it can hold goes with the start at once');
+ assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
+}
+// «محلات», and no word of how many: no number of ours stands in the box. He may give one, or leave it so.
+async function noNumber(K){
+ const {server,context,page}=await reads(K,PHONE,{books:{[HOME]:shops}}),box=page.locator('.cw-reading-box input'),line='محلات في الدور الأرضي';
+ await ask(page,HOME);await list(page);assert.ok((await lines(page)).includes(line));
+ await press(page,'change 10');assert.equal(await box.inputValue(),'');await fits(page);await K.shot(page,'393-15-no-number');
+ await press(page,'change 10');assert.equal(await box.count(),0,'nothing typed, nothing to refuse');
+ await press(page,'change 10');await press(page,'more 10');await says(page,'محل في الدور الأرضي');assert.equal(await box.inputValue(),'1');
+ await box.fill('3');await says(page,'3 محلات في الدور الأرضي');await press(page,'back 10');await says(page,line);assert.equal(await page.locator('.cw-reading-mark:visible').count(),0);
+ await press(page,'change 10');await box.focus();await box.fill('5');await box.fill('');
+ const from=context.sent.length;await page.locator('#cwConfirmGenerate').click();await K.running(page);
+ assert.deepEqual(context.sent.slice(from).find(x=>x.action==='design').reading.changes,{},'what he typed and took away again is no number of his');
  assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);
 }
 // What the list itself can not correct (the land, the type of building) has a way to be corrected, and the way back
@@ -404,6 +417,7 @@ cases('test_reading_start',Number(process.env.ACS_MEMBER_PORT||9120),[
  ['back','stopped, pressed again, words changed, the page loaded again: nothing is read twice',comingBack],
  ['offline','no connection: said, tried again, and what he changed is kept',offline],
  ['wrong-line','a line the list can not correct has a way to his words, and so has the whole list',wrongLine],
+ ['no-number','things he asked for with no number: none of ours stands there, and he may give his',noNumber],
  ['refused-number','a number the line can not hold starts nothing and is said',refusedNumber],
  ['carried','he completes his description and loads the page again: his corrections stay, or are named',carried],
  ['stale','a reading out of date is read again and shown again before anything starts',outOfDate],

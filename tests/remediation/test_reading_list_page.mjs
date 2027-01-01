@@ -80,7 +80,20 @@ const cases = [
     assert.equal(L.whyText('HTTP 500'), '');
     assert.equal(L.whyText(null), '');
   }],
+  ['What a reading cost and what a change opens are said in plain words', () => {
+    assert.equal(L.TEXT.asked, 'قرأ الذكاء الاصطناعي وصفك مرة واحدة. لم يبدأ التصميم بعد.');
+    assert.equal(L.TEXT.raised, 'تغييرك هذا يحتاج جوابًا منك.');
+  }],
   // ── the list ──
+  ['The list of what goes to the designer as he wrote it is known by its title of today and by the next one', () => {
+    for (const title of ['يصل إلى المصمم كما كتبتَه، ولا يقيسه ACS', 'يصل إلى المصمم كما كتبتَه، ولا نفحصه آليًا']) assert.equal(L.kindOf({title}), 'wishes', title);
+  }],
+  ['Things he asked for with no number are shown as they come, without a one that is not his', () => {
+    const facts = [{title: 'الغرف والعناصر', lines: [{n: 1, text: 'محلات في الدور الأرضي', quote: 'محلات', change: ['drop', 'state'], state: 'asked'}, {n: 2, text: 'مكاتب', quote: 'مكاتب', change: ['drop', 'value', 'state'], min: 1, max: 10000, state: 'asked'}]}];
+    const [shops, offices] = L.listView({base: {facts, questions: []}, facts}).groups[0].lines;
+    assert.deepEqual([shops.text, shops.can], ['محلات في الدور الأرضي', {drop: true, state: true, value: null}]);
+    assert.deepEqual([offices.text, offices.can], ['مكاتب', {drop: true, state: true, value: {now: null, min: 1, max: 10000}}], 'he may give the number himself');
+  }],
   ['A line offers only what the server says may be done with it', () => {
     assert.deepEqual(L.changeOf({n: 6, change: ['drop', 'value'], value: 4, min: 1, max: 40}), {drop: true, state: false, value: {now: 4, min: 1, max: 40}});
     assert.deepEqual(L.changeOf({n: 8, change: ['drop', 'state']}), {drop: true, state: true, value: null});
@@ -104,7 +117,7 @@ const cases = [
     const short = L.foldList(show(home()).groups);
     assert.equal(short.hidden, 0);
     const groups = show(long()).groups, folded = L.foldList(groups), seen = folded.groups.flatMap(g => g.lines);
-    assert.ok(seen.length <= 12 && seen.length >= 8, String(seen.length));
+    assert.ok(seen.length <= 20 && seen.length >= 8, String(seen.length));
     assert.equal(folded.hidden + seen.length, folded.total);
     assert.deepEqual(folded.groups.map(g => g.kind).slice(0, 5), ['type', 'site', 'building', 'rooms', 'refused']);
     assert.deepEqual(folded.groups.find(g => g.kind === 'refused').lines.map(l => l.text), ['بلا مسبح', 'بلا قبو'], 'a refusal is a requirement: never folded behind thirty rooms');
@@ -114,8 +127,17 @@ const cases = [
     const kept = L.foldList(groups, false, l => l.n === 30);
     assert.ok(kept.groups.flatMap(g => g.lines).some(l => l.n === 30), 'a line he touched stays in sight');
   }],
+  ['Of a long list he sees first what has a number or a size, then what he asked for by name, in his own order', () => {
+    const line = (n, text, more = {}) => ({n, text, quote: 'ق' + n, change: ['drop', 'state'], state: 'asked', ...more}), one = {change: ['drop', 'value', 'state'], value: 1, min: 1, max: 40};
+    const plain = ['صالة', 'مجلس رجال', 'مجلس نساء', 'مطبخ', 'غرفة غسيل', 'غرفة خادمة', 'غرفة سائق', 'مخزن', 'مكتب', 'مكتبة', 'مصلى', 'غرفة طعام', 'غرفة ملابس', 'بهو', 'مغاسل', 'ركن قهوة', 'غرفة حارس', 'غرفة ألعاب'].map((t, i) => line(i + 1, t, one));
+    const rooms = [...plain, line(30, 'حديقة'), line(31, 'غرفتا نوم في الدور الأول', {...one, value: 2}), line(32, 'غرفة نوم رئيسية: 5 × 6 م من الداخل', {change: ['drop'], state: undefined}), line(33, 'مصعد'), line(34, 'مواقف سيارات: 3', {...one, value: 3}), line(35, 'مسبح')];
+    const facts = [{title: 'الأرض والموقع', lines: [line(40, 'أرض 25 × 30 م')]}, {title: 'الغرف والعناصر', lines: rooms}];
+    const folded = L.foldList(L.listView({base: {facts, questions: []}, facts}).groups), shown = folded.groups.find(g => g.kind === 'rooms').lines.map(l => l.text);
+    assert.deepEqual(shown.filter(t => !plain.some(p => p.text === t)), ['حديقة', 'غرفتا نوم في الدور الأول', 'غرفة نوم رئيسية: 5 × 6 م من الداخل', 'مصعد', 'مواقف سيارات: 3', 'مسبح']);
+    assert.ok(shown.length <= 16 && folded.hidden >= 3, String(shown)); assert.equal(shown[0], 'صالة', 'and the rest as he told it');
+  }],
   ['No button hides one line or two', () => {
-    const groups = [{title: 'أ', kind: 'rooms', lines: Array.from({length: 13}, (_, i) => ({key: String(i)}))}];
+    const groups = [{title: 'أ', kind: 'rooms', lines: Array.from({length: 19}, (_, i) => ({key: String(i)}))}];
     assert.equal(L.foldList(groups).hidden, 3);
     groups[0].lines.pop(); assert.equal(L.foldList(groups).hidden, 0);
   }],
