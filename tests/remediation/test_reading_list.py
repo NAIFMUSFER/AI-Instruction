@@ -1017,6 +1017,40 @@ class AtLeast(Differences):
         self.assertEqual(self.lines(self.ws().get(head)), ["5 غرف نوم في كل شقة (ثم قُبل ما في التصميم: 2 في شقة واحدة، 3 في شقة واحدة، 4 في شقة واحدة)", "حمامان في كل شقة"])
         self.assertEqual(self.edit(head, "خل كل شقة غرفتين نوم", (1, 2, "غرفتين نوم"), change=self.beds(2)), (["غرفتا نوم في كل شقة", "حمامان في كل شقة"], []))
 
+    def test_an_edit_after_a_note_still_finds_every_line(self):
+        """2 January 2027: the next edit takes the note out of the brief, and every line written after it pointed at other
+        letters, so each later edit was asked for, paid for and lost (INVALID_PROVENANCE)."""
+        from acs_plan_projection import _requirements
+        def stands(revision):
+            rows, _ = _requirements(revision)              # what every saved version is held to
+            self.assertTrue([r for r in rows if r.get("source_span")])
+        painted = lambda colour: lambda model: next(iter(model["floors"].values()))["rooms"][0].update(finish=colour)
+        decided = lambda head: S.accept_design_value(self.store, PROJECT, ACTOR, {"action": "accept_design_value", "expected_head": head, "requirement_id": "read-1", "confirmed": True})["head"]
+        for first, decides in (("أضف غرفة نوم لكل شقة", True), ("أضف غرفة نوم لكل شقة وخل المجلس دائري", False), ("أضف غرفة نوم لكل شقة وخل المجلس دائري", True)):
+            with self.subTest(first=first, decides=decides):
+                rid = self.listed("4 غرف نوم في كل شقة\nمطبخين في كل شقة", self.BEDS, {"quote": "مطبخين", "kind": "rooms", "role": "kitchen", "value": 2, **self.IN_FLAT})
+                _, notes = self.edit(rid, first, (1, ("by", 1), "أضف غرفة نوم"))
+                self.assertIn("ولم نجد ذلك في التصميم الجديد", notes[0])
+                stands(self.after)
+                self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=rid)
+                head = decided(self.after.id) if decides else self.after.id
+                was = self.lines(self.ws().get(head))
+                self.assertEqual(self.edit(head, "غير لون المطبخ", change=painted("أزرق")), (was, []))
+                stands(self.after)
+                # The plan's own number is enough for him: the same plan, and his line follows.
+                self.assertEqual(self.edit(head, "مطبخ واحد يكفي", (2, 1, "مطبخ واحد يكفي"), change="none"), ([was[0], "مطبخ واحد في كل شقة"], []))
+                stands(self.after)
+
+    def test_a_line_read_from_a_note_keeps_no_place(self):
+        note = "\n" + BC.CHAT_UNCLEAR + "طلبتَ في تعديلك «بدون مسبح»، ولم يتضح."
+        brief = "فيلا فيها مجلس" + note + "\nطلبك في التعديل بالكتابة: المجلس دائري" + note + "\nمصعد"
+        row = lambda said, at=0: {"id": said, "evidence": said, "source_span": {"start": brief.index(said, at), "end": brief.index(said, at) + len(said)}}
+        rows, kept_brief = BC._without_notes([row("مجلس"), row("مسبح"), row("المجلس دائري"), row("مصعد"), {"id": "typed"}, "x"], brief)
+        self.assertEqual(kept_brief, "فيلا فيها مجلس\nطلبك في التعديل بالكتابة: المجلس دائري\nمصعد")
+        self.assertEqual([kept_brief[r["source_span"]["start"]:r["source_span"]["end"]] for r in rows if isinstance(r, dict) and "source_span" in r], ["مجلس", "المجلس دائري", "مصعد"])
+        self.assertEqual(rows[1], {"id": "مسبح", "evidence": "مسبح"})
+        self.assertEqual(rows[4:], [{"id": "typed"}, "x"])
+
     def test_two_lines_told_alike_are_shown_with_his_words(self):
         beds = lambda n, quote: {"quote": quote, "kind": "rooms", "role": "bedroom", "value": n}
         rid = self.listed("الشقة الشمالية 3 غرف نوم، والشقة الجنوبية 4 غرف نوم", beds(3, "3 غرف نوم"), beds(4, "4 غرف نوم"))

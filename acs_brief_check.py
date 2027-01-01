@@ -8237,6 +8237,24 @@ def _follow_told(rows, told, said, before, candidate, brief, changes):
     return brief, spoken, notes
 
 
+def _without_notes(rows, brief):
+    """(rows, brief) without the notes the edit before left in ``brief``, which belong to its version: a row whose words stand
+    after a note moves with them, or it would point at other letters and no version could be saved."""
+    gone = [m.span() for m in _CHAT_UNCLEAR_LINE.finditer(brief)] if isinstance(brief, str) else []
+    if not gone:
+        return rows, brief
+    def moved(row):
+        span = row.get("source_span") if isinstance(row, dict) else None
+        start, end = (span.get("start"), span.get("end")) if isinstance(span, dict) else (None, None)
+        if type(start) is not int or type(end) is not int:
+            return row
+        if any(a < end and start < b for a, b in gone):    # words of a note: no place of the brief is left to them
+            return {k: v for k, v in row.items() if k != "source_span"}
+        less = sum(b - a for a, b in gone if b <= start)
+        return dict(row, source_span={"start": start - less, "end": end - less})
+    return [moved(r) for r in rows], _CHAT_UNCLEAR_LINE.sub("", brief)
+
+
 def settles_as_drawn(model, brief, requirements, text, told):
     """(brief, requirements, changes) of an edit that asks for nothing the plan lacks and gives his lines the numbers the plan
     has («خلاص 3 تكفي»), or None: the plan stays, and his lines follow."""
@@ -8261,9 +8279,8 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     one row, a size for one of several rooms of a kind). ``told`` is what the edit's reply
     says he asks for the lines of a list the AI read (_follow_told)."""
     # The version is held to its brief as read now (current_rows), so the request meets that row.
-    rows = [dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)]
-    if isinstance(brief, str):
-        brief = _CHAT_UNCLEAR_LINE.sub("", brief)     # the notes of the edit before belong to its version
+    rows, brief = _without_notes(current_rows(requirements, brief), brief)
+    rows = [dict(r) if isinstance(r, dict) else r for r in rows]
     said = _FOLLOW_ID.sub(" ", text if isinstance(text, str) else "").strip()
     low = plain(said)
     if not said or _KEEP_ROWS.search(low):
