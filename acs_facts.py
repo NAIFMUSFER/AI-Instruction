@@ -760,10 +760,6 @@ def g2(text, fact):
     return any(_unsaid(fact["kind"], words, list(want.values())) for words, want in parts)
 
 
-_SIDE_WORD = r"(?:و\s?)?(?:ال)?(?:طول|عمق|عرض)(?:ها|ه)?(?!\w)"
-_THIS_SIDE, _OTHER_SIDE = re.compile(_SIDE_WORD), re.compile(r"\s*[،,]?\s*(?:متر|م)?\s*[،,]?\s*" + _SIDE_WORD + r"\s*[:=]?\s*")
-
-
 def _pairs(low):
     """The words of each «5 × 4», with the half that may follow: «5 في 7 متر ونص»."""
     return [low[m.start():max([m.end()] + [b for a, b, _ in numbers(low) if a < m.end()])] for m in _PAIR.finditer(low)]
@@ -1207,6 +1203,8 @@ _OF_A_HOME = {"room", "bedroom", "master_bedroom", "guest_bedroom", "bathroom", 
 _FLAT_HOLDS = re.compile(r"(?:[\s،,:(]|(?<!\w)(?:وحده|واحده|كامله|مستقله|كبيره|صغيره|واسعه|و?(?:فيها|فيه)|(?:و|ف)?(?:ال)?شقه(?!\w)(?<=الشقه)|من|تتكون|مكونه|عباره|عن|مع"
                          r"|(?:و|ب)*(?:غرف|غرفه|غرفتين|غرفتان|نوم|صاله|صالتين|معيشه|مجلس|مجلسين|مقلط|مطبخ|مطبخين|حمام|حمامين|حمامات|دوره|دورات|دورتين|مياه|بلكونه|ماستر|رئيسيه|غسيل|طعام))(?!\w))*")
 _FOR_OTHERS = re.compile(r"\s*(?:(?:و|في|من|علي|كل)\s+)*(?:(?:و|ف|ب|ل|ال)*(?:عمال|سكان|حارس|بواب|سواق|مشترك\w*|عماره|مبني|ارضي|سطح|سطوح|روف|حوش|جيران|كلها|كله|مجموع)(?!\w))")
+# «كل دور شقة كبيرة أربع غرف وشقة صغيرة غرفتين»: two flats, and the four rooms are of one of them
+_ANOTHER_FLAT = re.compile(r"(?<!\w)(?:و|او\s)\s?(?:ال)?(?:شقه|شقتين|ستوديو|استوديو|ثانيه|تانيه|صغيره)(?!\w)")
 
 
 def _unnumbered(low):
@@ -1220,7 +1218,7 @@ def _in_that_flat(text, fact):
     """«كل دور شقة وحدة أربع غرف وصالة», with no other place named between them or right after."""
     low = said(text).low
     return fact["kind"] == "rooms" and fact.get("role") in _OF_A_HOME and any(
-        m and _FLAT_HOLDS.fullmatch(_unnumbered(low[m.end():a])) and _FLAT_HOLDS.fullmatch(_unnumbered(low[a:b])) and not _FOR_OTHERS.match(low, b)
+        m and _FLAT_HOLDS.fullmatch(_unnumbered(low[m.end():a])) and _FLAT_HOLDS.fullmatch(_unnumbered(low[a:b])) and not _FOR_OTHERS.match(low, b) and not _ANOTHER_FLAT.search(low, b, BC._sentence_of(low, a)[1])
         for a, b in places(text, fact["quote"]) for m in [max((x for x in _ONE_FLAT_EACH.finditer(low, 0, a)), key=lambda x: x.end(), default=None)])
 
 
