@@ -319,9 +319,9 @@ def chat_outcome(candidate: dict) -> dict | None:
     candidate: it is the reply's message to the owner, never saved with a plan."""
     meta = candidate.get('meta') if isinstance(candidate, dict) else None
     said = meta.pop('chat_outcome', None) if isinstance(meta, dict) else None
-    if not isinstance(said, dict) or not isinstance(said.get('kind'), str):
+    if not isinstance(said, dict) or not isinstance(said.get('kind'), str) and not isinstance(said.get('lines'), list):
         return None
-    out = {'kind': said['kind'] if said['kind'] in OUTCOMES + ('proposed_size', 'done') else 'unclear'}
+    out = {'kind': said['kind'] if said['kind'] in OUTCOMES + ('proposed_size', 'done') else 'unclear'} if isinstance(said.get('kind'), str) else {}
     if isinstance(said.get('reason'), str) and said['reason'].strip():
         out['reason'] = said['reason'].strip()[:400]
     if isinstance(said.get('room_id'), str) and said['room_id'].strip():
@@ -331,10 +331,9 @@ def chat_outcome(candidate: dict) -> dict | None:
             type(v) in (int, float) and 0.5 <= v <= 200 for v in requested):
         out['requested'] = [float(requested[0]), float(requested[1])]
     # What it says he asks for the numbers of his list (acs_brief_check.his_lines): held to his words there.
-    lines = said.get('lines')
-    if isinstance(lines, list):
-        out['lines'] = [{k: one[k] for k in ('line', 'to', 'by', 'quote') if k in one} for one in lines[:80]
-                        if isinstance(one, dict) and type(one.get('line')) is int and isinstance(one.get('quote') or '', str)]
+    if isinstance(said.get('lines'), list):
+        import acs_brief_check
+        out['lines'] = acs_brief_check.answers_of(said['lines'])
     return out
 
 
@@ -427,6 +426,12 @@ class ChatEditProposedSize(PlanError):
     def __init__(self, building: dict, proposal: dict):
         PlanError.__init__(self, CHAT_PROPOSED_CODE, proposed_size_message(proposal))
         self.building, self.proposal = building, proposal
+
+    def answered(self, lines):
+        """The same, with what the reply says of the numbers of his list: they are his words whenever he takes the size."""
+        if lines:
+            self.building = dict(self.building, meta=dict(self.building.get('meta') or {}, chat_outcome={'kind': 'done', 'lines': lines}))
+        return self
 
     def checkpoint(self) -> dict:
         return {'kind': 'proposed_size', 'building': self.building, 'proposal': self.proposal}
@@ -1433,14 +1438,22 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # «هل الدور الأول على شارع؟»: a text that is the customer's answer and nothing more is kept, whatever the reply
     # did with it. An edit that asks for anything is not read for one, so an unchanged reply is refused as it was.
     acs_plot_rules.take_street_answer(before.model, detached_candidate, _JOB_LINE.sub('', said), before.brief)
+    told = (outcome or {}).get('lines')
+    requirements = json.loads(before.requirements_json)
+    as_drawn = None
     try:
         reject_unchanged_chat_candidate(before.model, detached_candidate, outcome, said)
+    except ChatEditProposedSize as offer:
+        raise offer.answered(told)
     except ChatEditUnchanged as same:
+        # «خلاص 3 تكفي» on a plan that has three: nothing to draw, and his line follows him.
+        as_drawn = acs_brief_check.settles_as_drawn(before.model, before.brief, requirements, said, told)
         from acs_residential_access import street_question
-        if type(same) is ChatEditUnchanged and (street_question(before.model) or any(
+        if as_drawn is None and type(same) is ChatEditUnchanged and (street_question(before.model) or any(
                 note.get('asks') for note in acs_plot_rules.fall_findings(before.model, before.brief))):
             raise ChatEditUnchanged(same.reason, same.outcome, asks=True) from None
-        raise
+        if as_drawn is None:
+            raise
     _state_new_seating_defaults(before.model, detached_candidate)
     manifest = getattr(before, 'semantic_lock_manifest', None) or {}
     _state_new_openings_and_cores(before.model, detached_candidate, {tuple(r) for r in before.locked_rooms}, {
@@ -1456,7 +1469,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         building, proposal = fitted
         _tell_unmet(proposal, unmet_parts(before.model, building, said,
                                           {(proposal['template'], proposal['room_id'])}))
-        raise ChatEditProposedSize(building, proposal)
+        raise ChatEditProposedSize(building, proposal).answered(told)
     # A room given the nearest size that fits, not the one asked: kept for the
     # owner to take («مقاس مقترح»), never saved before he does.
     if outcome and outcome.get('kind') == 'proposed_size':
@@ -1469,7 +1482,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
                                       + 'يمتد هذا المقاس بالغرفة خارج حدود المبنى الحالية').lstrip('. ')
             _tell_unmet(proposal, unmet_parts(before.model, detached_candidate, said,
                                               {(proposal['template'], proposal['room_id'])}))
-            raise ChatEditProposedSize(detached_candidate, proposal)
+            raise ChatEditProposedSize(detached_candidate, proposal).answered(told)
     # The rooms the request sized that the reply skipped or did in part: said
     # first in the version's notes, with the reply's reason (FA-2).
     unmet = unmet_sizes(before.model, detached_candidate, said, reason)
@@ -1480,10 +1493,8 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
     # Launch QA 2026-12-02 (W-3/V-3): a request that changes what the owner asked
     # for («أضف باب تحميل خامس», «كبّر المطبخ إلى 5 × 4 م») is his newer word: the
     # rows it names follow it, so the version is not blocked against his own request.
-    import acs_brief_check
-    brief, requirements, followed = acs_brief_check.follow_chat_request(
-        before.model, detached_candidate, before.brief, json.loads(before.requirements_json),
-        '\n'.join(n['text'] for n in parsed_notes), (outcome or {}).get('lines'))
+    brief, requirements, followed = as_drawn or acs_brief_check.follow_chat_request(
+        before.model, detached_candidate, before.brief, requirements, said, told)
     if followed:
         meta = detached_candidate.get('meta')
         if not isinstance(meta, dict):

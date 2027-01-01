@@ -7318,9 +7318,10 @@ def _rows_of_thing(rows, key, low, ruled):
     return out
 
 
-def _follow_absence(rows, read, low, brief, changes):
+def _follow_absence(rows, read, low, brief, changes, settled=()):
     """Applies an edit request's ruled-out and asked-for items to ``rows`` (in place),
-    each said in a line added to ``brief``; returns the brief."""
+    each said in a line added to ``brief``; returns the brief. A thing whose number the edit's own
+    reply ``settled`` (the rows' ids) is not read again: «شيل المجلس الثاني» leaves one."""
     ruled = {r["key"]: r for r in read if r.get("metric") == ABSENT_METRIC}
     asked = {}
     if _ADDS.search(low):
@@ -7338,6 +7339,8 @@ def _follow_absence(rows, read, low, brief, changes):
     ids = {r.get("id") for r in rows if isinstance(r, dict)}
     for key, request in list(ruled.items()) + list(asked.items()):
         places = _rows_of_thing(rows, key, low, key in ruled)
+        if any(id(rows[i]) in settled for i in places):
+            continue
         at = places[0] if places else None
         row = rows[at] if at is not None else None
         if key in ruled:
@@ -7529,6 +7532,10 @@ _EDIT_LEVEL_UNCLEAR = ("طلبتَ في تعديلك «%s»، ولم يتضح ه
 
 _EDIT_NUMBER_UNCLEAR = ("طلبتَ في تعديلك «%s»، ولم يتضح العدد الذي تريده؛ بقي طلبك «%s» كما هو في المراجعة. اكتب العدد وحده في "
                         "تعديل جديد. هذه ملاحظة لا تمنع الاعتماد.")
+_EDIT_NUMBER_APART = ("طلبتَ في تعديلك «%s»، والعدد يختلف في التصميم من مكان إلى آخر؛ بقي طلبك «%s» كما هو في المراجعة. اكتب العدد الذي "
+                      "تريده في تعديل جديد. هذه ملاحظة لا تمنع الاعتماد.")
+_EDIT_NUMBER_OF_NONE = ("طلبتَ في تعديلك «%s»، ولم يتضح أي طلب من طلباتك السابقة يقصده العدد؛ بقيت كلها كما هي في المراجعة. اكتب الشيء "
+                        "مع عدده في تعديل جديد. هذه ملاحظة لا تمنع الاعتماد.")
 _EDIT_NUMBER_NOT_DONE = ("طلبتَ في تعديلك «%s»، ولم نجد ذلك في التصميم الجديد؛ بقي طلبك «%s» كما هو في المراجعة. اكتب التعديل "
                          "مرة أخرى إن كنت ما زلت تريده. هذه ملاحظة لا تمنع الاعتماد.")
 
@@ -7655,15 +7662,14 @@ def _new_chat_rows(rows, asked, read, said, brief):
 
 
 NOW_ASKED = "كما طلبتَ في تعديلك"
-_PLACE_SAID = {"floor": "في كل دور", "upper": "في كل دور فوق الأرضي", "above": "فوق الأرضي بالمجموع", "flat": "في كل شقة", "basement": "في القبو", "annex": "في الملحق"}
 
 
 # What his written edit asks for the number of a line of his list is read by the AI that makes the edit: its request shows
 # it the lines, numbered (his_lines), and its reply says of each he speaks of what he settled on (meta.chat_outcome.lines:
 # {"line": 2, "to": 4, "quote": "لا خلوها 4"}; "by" for more or fewer; "same", "part" for some of what the line covers,
 # null where it is not clear). No rule here reads his sentence for its meaning: nine lists of words were each beaten by the
-# next ordinary wording (rv10a). The code holds the answer to his words (the quote and the number stand in them) and to the
-# plan; what does not hold leaves his line as it was, and a note says so.
+# next ordinary wording (rv10a). The code holds the answer to his words (the quote stands in them, the number in the quote,
+# and neither speaks of another line) and to the plan; what does not hold leaves his line as it was, and a note says so.
 def _counted_in_places(row):
     """(what a line of his list counts, its key in _ASK_COUNTS, his words for it) where the plan can be counted for it in the
     places the line names («4 غرف نوم في كل شقة»، «موقفان»), or None."""
@@ -7674,10 +7680,19 @@ def _counted_in_places(row):
     want = row.get("least")
     metric, family = (want.get("metric"), want.get("family")) if isinstance(want, dict) else (None, None)
     if metric == "stated_units_per_level" and not want.get("words"):
-        return want, "unit", re.compile(r"(?:ال|لل|ل)?شق(?:ه|ق|تين|تان)(?!\w)")
+        return want, "unit", re.compile(r"(?:ال|لل|ل)?(?:شق(?:ه|ق|تين|تان)|في?ل(?:ا|ه|ل|تين|تان))(?!\w)")
     if metric == "stated_room_count" and family in _ASK_COUNTS and family in FAMILIES:
-        return want, family, re.compile(FAMILIES[family][1])
+        return want, family, _thing_said(family)
     return None
+
+
+@functools.lru_cache(maxsize=None)
+def _thing_said(family):
+    """His words for the rooms of a family: as a plan names them, and as they are counted («مكاتب»، «مكتبين»)."""
+    import acs_facts as FACTS
+    forms = {re.sub(r"\s+واحده?$", "", FACTS.said(form).low) for form in _ASK_COUNTS[family]}
+    forms |= {re.sub(r"^(\w+?)(?:ا|ان)(?=\s|$)", r"\1ين", form) for form in [FACTS.said(_ASK_COUNTS[family][1]).low]}
+    return re.compile("|".join(map(re.escape, sorted(forms, key=len, reverse=True))) + "|" + FAMILIES[family][1])
 
 
 def _his_counts(rows):
@@ -7691,106 +7706,313 @@ def _his_counts(rows):
         if thing:
             out.append((at, row, *thing))
         elif row.get("metric") == "stated_room_count" and type(row.get("expected")) is int and row.get("family") in _ASK_COUNTS:
-            out.append((at, row, row, row["family"], re.compile(FAMILIES[row["family"]][1])))
+            out.append((at, row, row, row["family"], _thing_said(row["family"])))
     return out
+
+
+def _forms(n, kind):
+    """The ways a line of his list says ``n`` of a kind, the longest first: «غرفتا نوم رئيسيتان», «غرفتا نوم»."""
+    import acs_facts as FACTS
+    many = [_ASK_COUNTS[kind]] + [spec["forms"] for role, spec in {**FACTS.ROLES, **FACTS.KINDS}.items() if "forms" in spec
+                                  and (role in FACTS.SPEC["homes"]["roles"] + ["flats"] if kind == "unit" else (spec.get("as") or {}).get("family") == kind)]
+    out = [(text, forms) for forms in many for text in ([ar_count(n, *forms)] if n != 1 else [forms[0], re.sub(r"\s+واحده?ة?$", "", forms[0])]) if n]
+    return sorted(out, key=lambda one: -len(one[0]))
+
+
+def _said_as(text, n, kind):
+    """(from, to, the forms) of where ``text`` says ``n`` of the kind, or None."""
+    for said, forms in _forms(n, kind):
+        found = re.search(r"(?<!\w)" + re.escape(said) + r"(?!\w)", text)
+        if found:
+            return found.start(), found.end(), forms
+    return None
+
+
+def _words_after(row, kind, name, text):
+    """What his own words say after the thing and ``text`` leaves out: «للموظفين», «نساء»."""
+    import acs_facts as FACTS
+    his = str(row.get("evidence") or "").split() if row.get("taken") is None else []
+    low = [FACTS.said(word).low for word in his]
+    found = name.search(" ".join(low))
+    if not found:
+        return ""
+    bare = lambda word: re.sub(r"^(?:و?لل|و?ال|و)(?=\w{3})", "", word.strip("،,.؛:()"))
+    there, out = {bare(word)[:4] for word in FACTS.said(" ".join([text, *_ASK_COUNTS[kind]])).low.split()}, []
+    for word, plain_ in zip(his[" ".join(low)[:found.end()].count(" ") + 1:], low[" ".join(low)[:found.end()].count(" ") + 1:]):
+        if re.fullmatch(r"[ولبف]*كل", plain_) or len(out) == 4:
+            break
+        if len(bare(plain_)) > 2 and bare(plain_)[:4] not in there and plain_ not in ("علي", "ماستر") and not FACTS.numbers(plain_):
+            out.append(word.strip("،,.؛:"))
+    return " ".join(out)
+
+
+def his_line(row, want, kind, name):
+    """One line of his list with its thing named, in the list's words and with his own where they drop them: «6 مكاتب للموظفين»,
+    «مجلس نساء في كل شقة»، also where he took the design's number for it."""
+    text, turned = row["label"] if isinstance(row.get("taken"), str) else understood(row), str(row.get("evidence") or "")
+    if row.get("source_id") == CHAT_SOURCE and (_said_as(turned, want["expected"], kind) or turned.startswith("بلا ")):
+        return turned                                      # as an edit worded it, not ACS's «على الأقل» for a count it cannot hold alone
+    own, at = _words_after(row, kind, name, text), _said_as(text, want["expected"], kind)
+    return text[:at[1]] + " " + own + text[at[1]:] if own and at else text
+
+
+def _line_texts(counts, brief):
+    """[(each line of _his_counts, his words around it)]: the words only where two lines of one thing are told alike
+    («الشقة الشمالية 3 غرف نوم والجنوبية غرفتين»), else ""."""
+    def around(row):
+        start, end = ((row.get("source_span") or {}).get(key) for key in ("start", "end"))
+        if not isinstance(brief, str) or type(start) is not int or type(end) is not int or brief[start:end] != row.get("evidence"):
+            return ""
+        stops = [at for at in (brief.find(c, end) for c in "،,؛.\n") if at >= 0]
+        said = _cut_words(brief[max(brief.rfind(c, 0, start) for c in "،,؛.\n") + 1:min(stops, default=len(brief))], 120)
+        return said if plain(said) != plain(row["evidence"]) and "«" not in said else ""
+    lines = [his_line(row, want, kind, name) for _, row, want, kind, name in counts]
+    alike = []
+    for text, (_, _, want, kind, _) in zip(lines, counts):
+        at = _said_as(text, want["expected"], kind)
+        alike.append((kind, text[:at[0]] + text[at[1]:] if at else text))
+    return [(text, around(row) if alike.count(same) > 1 else "") for text, same, (_, row, *_) in zip(lines, alike, counts)]
+
+
+def _shown_line(row, text, around):
+    if isinstance(row.get("taken"), str):
+        return "%s (ثم قُبل ما في التصميم: %s)" % (text, row["taken"])
+    return text + " («%s»)" % around * bool(around)
 
 
 def his_lines(requirements, brief):
     """The lines an edit's request shows the AI, in his list's words; none for a version whose brief no AI read."""
     if not read_by_ai(requirements):
         return []
-    return [row["shown"] if row.get("source_id") == "review:owner" or isinstance(row.get("taken"), str) else understood(row)
-            for _, row, *_ in _his_counts([dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)])]
+    counts = _his_counts([dict(r) if isinstance(r, dict) else r for r in current_rows(requirements, brief)])
+    return [_shown_line(row, *said) for (_, row, *_), said in zip(counts, _line_texts(counts, brief))]
+
+
+def with_answers_named(reply, notes):
+    """An edit's reply with what it says of his lines as answers_of has it, for the lines that ``notes`` showed the AI."""
+    lines = [line for note in notes for line in note.get("his_lines") or ()]
+    meta = reply.get("meta") if isinstance(reply, dict) else None
+    said = meta.get("chat_outcome") if isinstance(meta, dict) else None
+    if lines and isinstance(said, dict) and isinstance(said.get("lines"), list):
+        said["lines"] = answers_of(said["lines"], lines)
+    return reply
+
+
+def answers_of(told, lines=()):
+    """What an edit's reply says of his lines, made safe to keep: whole numbers and his words, a thing that is neither as an
+    answer that is not clear. ``lines``: each gets the line it was given for («of»), since a kept result may be saved on a
+    newer list, whose lines have other numbers."""
+    def whole(value):
+        value = int(value) if isinstance(value, str) and re.fullmatch(r"\d{1,3}", value) else value
+        return value if type(value) is int and abs(value) < 10 ** 6 else None
+    out = []
+    for one in told[:80]:
+        one = one if isinstance(one, dict) else {}
+        line, of = whole(one.get("line")) or 0, one.get("of")
+        of = lines[line - 1] if 1 <= line <= len(lines) else of if not lines and isinstance(of, str) else None
+        out.append({"line": line, "quote": one["quote"] if isinstance(one.get("quote"), str) else "",
+                    **{k: one[k] if one[k] in ("same", "part") else whole(one[k]) if type(one[k]) is int else None for k in ("to", "by") if k in one},
+                    **({"of": of} if of else {})})
+    return out
 
 
 _NONE_LEFT = re.compile(r"(?<!\w)(?:بدون|بلا|من\s+غير|ما|مو|لا|ولا|[وف]?(?:احذف|شيل|شل|ازل|الغ|امسح|فك|استغن)\w*)(?!\w)")
+_MORE_OF = re.compile(r"(?<!\w)(?:[وف]?(?:س?[اتني])?(?:ضف|ضيف|زيد|زود|زد)\w*|[وف]?اضاف\w*|زياده|زايده?|كمان)(?!\w)")
+_LESS_OF = re.compile(r"(?<!\w)[وف]?(?:احذف|شيل|شل|ازل|الغ|امسح|فك|استغن|قلل|انقص|نقص)\w*(?!\w)")
+_IN_EACH = re.compile(r"(?<!\w)[ولبف]*كل\s+(?:شقه|فيلا|فله|دور|طابق)(?!\w)")
+_OWN_LINE = re.compile(r"\n[^\n]*\btask:\S+\s*$")           # the line ACS writes under his words
 
 
-def _he_asks(told, number, said):
-    """What the reply ``told`` says he asks for the line ``number``: ("to", 4), ("by", -1), "same" (also for a part of the
-    line alone); None where it does not name the line; False where it is not clear, or his words do not hold what it says."""
+def _flat(text):
+    """His words as they are compared: plain letters, one blank between, no quotation marks."""
     import acs_facts as FACTS
+    return " ".join(re.sub(r"[«»\"“”'‘’]", " ", FACTS.said(text or "").low).split())
+
+
+def _numbers_in(low):
+    """Every number ``low`` says, «خمسًا» too."""
+    import acs_facts as FACTS
+    return {v for text in (low, re.sub(r"ا(?!\w)", "", low)) for _, _, values in FACTS.numbers(text) for v in values}
+
+
+def _said_of_another(low, n, kind, name, others):
+    """Do the words ``low`` give the number ``n`` to a thing of another line of his list, and not to this one's?"""
+    import acs_facts as FACTS
+    thing = _IN_EACH.sub(lambda m: " " * len(m.group()), low) if kind != "unit" else low
+    others = [other for key, other in others if key != kind and other.search(thing if key == "unit" else low)]
+    if not others:
+        return False
+    if not name.search(low):
+        return True
+    beside = lambda what, a, b: what.match(low, a) or what.match(low, b + len(low[b:]) - len(low[b:].lstrip()))
+    stands = [(a, b) for a, b, values in FACTS.numbers(low) if n in values]
+    return bool(stands) and not any(beside(name, a, b) for a, b in stands) and any(beside(other, a, b) for a, b in stands for other in others)
+
+
+def _he_asks(told, number, said, things=()):
+    """What the reply ``told`` says he asks for the line ``number``: ("to", 4), ("by", -1), "same" (also for a part of the
+    line alone); None where it does not name the line; False where it is not clear, or his words do not hold what it says.
+    ``things``: the kind and his words of each line, in their order."""
     mine = [one for one in told if one.get("line") == number]
     if not mine:
         return None
-    low = FACTS.said(said).low
-    numbers = {v for text in (low, re.sub(r"ا(?!\w)", "", low)) for _, _, values in FACTS.numbers(text) for v in values}  # «خمسًا» too
-    asks = set()
+    low, asks = _flat(said), set()
     for one in mine:
-        quote, to, by = FACTS.said(one.get("quote") or "").low.strip(), one.get("to"), one.get("by")
+        quote, to, by = _flat(one.get("quote")), one.get("to"), one.get("by")
         if to in ("same", "part"):
             asks.add("same")
-        elif not quote or quote not in low:
+            continue
+        parts = [part.strip() for part in re.split(r"…|\.{2,}", quote) if part.strip()]
+        if not parts or any(part not in low for part in parts):
             return False
-        elif type(by) is int and "to" not in one and (abs(by) in numbers or abs(by) in (1, 2)) and by:
-            asks.add(("by", by))
-        elif type(to) is int and "by" not in one and (to in numbers or to == 1 or to == 0 and _NONE_LEFT.search(low)):
+        numbers, n = _numbers_in(quote), to if type(to) is int and "by" not in one else abs(by) if type(by) is int and "to" not in one else None
+        if n is None or things and _said_of_another(quote, n, *things[number - 1], things):
+            return False
+        if "to" in one:
+            if not (to in numbers or to == 1 and not numbers or to == 0 and _NONE_LEFT.search(low)):
+                return False
             asks.add(("to", to))
+        elif by and (n in numbers or n in (1, 2)):
+            asks.add(("by", by))
         else:
             return False
     return asks.pop() if len(asks) == 1 else False
 
 
-def _numbers_it(name, said, near):
-    """Does he put a number to what ``name`` names («3 غرف نوم», «غرفتين نوم»)? Not ``near``: does he name it and say one at all."""
+def _a_step(told, number, said, old, was, have):
+    """Did the reply write a number to add or take away as a total? «أضف غرفة نوم لكل شقة» answered by "to": 1."""
+    low, slips = _flat(said), False
+    for quote, n in ((_flat(one.get("quote")), one.get("to")) for one in told if one.get("line") == number and type(one.get("to")) is int):
+        lead = "" if quote.startswith("و") else re.split(r"[،,.؛]|(?<!\w)و", low[:max(0, low.find(quote))])[-1]
+        more, less = _MORE_OF.search(lead + quote), _LESS_OF.search(lead + quote)
+        steps = [abs(b - a) for a, b in zip(was, have)]
+        slips = slips or bool(more and n < min(old) or less and n > max(old) or (more or less) and steps and set(have) != {n} and set(steps) == {n})
+    return slips
+
+
+def _numbers_it(name, said, answered):
+    """Does he put a number to what ``name`` names («3 غرف نوم», «غرفتين نوم»)? Where the reply ``answered`` for no line at all,
+    also after it («غرف النوم 3»), and never the size of one («وسّع الحمام 50 سم»)."""
     import acs_facts as FACTS
     low = FACTS.said(said).low
-    numbers = FACTS.numbers(low)
-    return bool(numbers and name.search(low)) if not near else any(
-        name.match(low, a) or name.match(low, b + len(low[b:]) - len(low[b:].lstrip())) for a, b, _ in numbers)
+    after = lambda b: b + len(low[b:]) - len(low[b:].lstrip())
+    return any(name.match(low, a) or name.match(low, after(b)) or not answered and any(after(m.end()) == a for m in name.finditer(low))
+               for a, b, _ in FACTS.numbers(low) if answered or not _A_SIZE.match(low, b) and not _A_SIZE_ENDS.search(low, 0, a))
+
+
+_A_SIZE = re.compile(r"\s*(?:م(?:تر\w*|2|²)?|سم|سنتي?\w*|في|[×x*]|ضرب|%|بالميه)(?!\w)")
+_A_SIZE_ENDS = re.compile(r"(?:[×x*]|\d\s*في)\s*$")
 
 
 def _follow_told(rows, told, said, before, candidate, brief, changes):
     """A line of his list that is a number of rooms, flats or stalls follows his written edit, as the AI that made the edit
     read it (_he_asks). A total he gives is his newer word whatever the plan has, and the review compares again; what he
-    pressed or typed holds until the plan does it, and so does a number to add or take away. Returns the brief, the lines
-    that are settled here, and the notes on the ones that stay where he spoke of their number."""
-    settled_here, notes, counts, rest = [], [], _his_counts(rows), said
-    for one in told or ():                                 # his words that the reply gives to one line speak of no other
-        if 1 <= one["line"] <= len(counts):
-            rest = rest.replace(one.get("quote") or "\n", "، ")
-    for number, (at, row, want, kind, name) in enumerate(counts, 1):
-        asked = _he_asks(told or (), number, said)
-        whole, flats = want is row and kind != "stall", want["metric"] == "stated_units_per_level"
+    pressed or typed holds until the plan does it, and so does a number to add or take away. The line keeps what bounds it
+    («رئيسية»، «على الأقل»، «للموظفين»). Returns the brief, [(row, what it counts, is it settled)] of the lines his edit
+    speaks of, and [(the note, his line, the row)] of the ones that stay where he spoke of their number."""
+    counts, notes, spoken = _his_counts(rows), [], []
+    if not counts:
+        return brief, spoken, notes
+    import acs_facts as FACTS
+    said, worded, things = _OWN_LINE.sub("", said), _line_texts(counts, brief), [(kind, name) for *_, kind, name in counts]
+    texts = [_shown_line(row, *words) for (_, row, *_), words in zip(counts, worded)]
+    given, strays = [], 0
+    for one in told or ():                                 # on the list the reply was given, whatever number the line has now
+        at = [n for n, text in enumerate(texts, 1) if text == one["of"]] if isinstance(one.get("of"), str) else [one.get("line")]
+        at = one.get("line") if one.get("line") in at else at[0] if len(at) == 1 else 0
+        given.append(dict(one, line=at if type(at) is int and 1 <= at <= len(counts) else 0))
+        strays += given[-1]["line"] == 0 and one.get("to") not in ("same", "part")
+    asks = [_he_asks(given, number, said, things) for number in range(1, len(counts) + 1)]
+    rest = _flat(said)                                     # his words that the reply gives to one line speak of no other
+    for one in given:
+        if one["line"] and asks[one["line"] - 1] is not False:
+            rest = rest.replace(_flat(one.get("quote")) or "\n", "، ")
+    for number, ((at, row, want, kind, name), asked, mine, (text, around)) in enumerate(zip(counts, asks, texts, worded), 1):
+        whole, flats, old = want is row and kind != "stall", want["metric"] == "stated_units_per_level", want["expected"]
         if asked is None:                                  # the reply passes over a thing he puts a number to, or answers for no line at all
             if not _numbers_it(name, rest, told is not None):
                 continue
             asked = False
-        settled_here.append((row, want))
+        spoken.append((row, want, asked is not False))
         if asked == "same":
             continue
-        taken = row.get("source_id") == "review:owner" if kind == "stall" else isinstance(row.get("taken"), str)
-        mine = row["shown"] if taken else understood(row)
         if asked is False:
-            notes.append(_EDIT_NUMBER_UNCLEAR % (_cut_words(said), mine))
+            notes.append((_EDIT_NUMBER_UNCLEAR, mine, row))
             continue
-        was, have = ([_stalls(model)[1]] if kind == "stall" else [_design_count(model, row)] if whole else
-                     [max(homes * flats, len(_of_kind(rooms, want))) for _, rooms, homes in _places(model, want) or []]
-                     for model in (before, candidate))
+        about = row.get("about") if isinstance(row.get("about"), dict) else {}
+        some = about.get("part") is True or about.get("master") is True or row.get("master") is True      # «رئيسية», «الشقق الكبيرة»: the plan is not counted for these alone
+        taken = row.get("source_id") == "review:owner" if kind == "stall" else isinstance(row.get("taken"), str)
+        try:
+            was, have = ([_stalls(model)[1]] if kind == "stall" else [_design_count(model, row)] if whole else
+                         [max(homes * flats, len(_of_kind(rooms, want))) for _, rooms, homes in _places(model, want) or []]
+                         for model in (before, candidate))
+        except (KeyError, TypeError, ValueError, IndexError):     # a storey of the plan names no floor: nothing is counted
+            was, have = [], []
+        steps = [b - a for a, b in zip(was, have)] if len(was) == len(have) and all(type(v) is int for v in was + have) else []
+        own = bool(_words_after(row, kind, name, understood(row)))
+        bound = want.get("bound") == "min" and (some or own or old > 1 or BOUND_SHOWN["min"] in text)
+        alone = not (some or bound and own)                # «مجلس نساء»: counted in the plan with every other majlis
         how, n = asked
         if how == "by":
-            n = was[0] + n if len(set(was)) == 1 and type(was[0]) is int else None
-        if n is None or n < 0:
-            notes.append(_EDIT_NUMBER_UNCLEAR % (_cut_words(said), mine))
+            if not (some or bound) and len(set(was)) > 1:
+                notes.append((_EDIT_NUMBER_APART if steps and set(steps) == {n} else _EDIT_NUMBER_NOT_DONE, mine, row))
+                continue
+            n, done = (old if some or bound else was[0] if was and type(was[0]) is int else old) + n, some or bool(steps) and set(steps) == {n}
+            if n < 0:                                      # one less than none: he was clear, and the plan has none to take away
+                notes.append((_EDIT_NUMBER_NOT_DONE, mine, row))
+                continue
+        else:
+            if _a_step(given, number, said, [old] if some or bound else was or [old], was if steps else [], have if steps else []):
+                n = -1
+            done = some or not n and not alone or bool(have) and (set(have) == {n} or bound and (n >= old and min(have) >= n or bool(steps) and set(steps) == {n - old}))
+        if n < 0:
+            notes.append((_EDIT_NUMBER_UNCLEAR, mine, row))
             continue
-        if n == want["expected"] and not taken:
+        if n == old and not taken:
             continue
-        if (not have or set(have) != {n}) and (not n or not taken and (how == "by" or row.get("source_id") in ("brief:form", CONFIRMED_ID))):
-            notes.append(_EDIT_NUMBER_NOT_DONE % (_cut_words(said), mine))
+        if not done and (not n or not taken and (how == "by" or bound and n < old or row.get("source_id") in ("brief:form", CONFIRMED_ID))):
+            notes.append((_EDIT_NUMBER_NOT_DONE, mine, row))
             continue
-        place = "" if kind == "stall" or whole else "في " + floor_name(want["level"]) if type(want.get("level")) is int else _PLACE_SAID.get(want.get("scope"), "")
-        now = ((counted(n, kind) if n else "بلا " + re.sub(r"\s+واحده?ة?$", "", counted(1, kind))) + " " + place).strip()
+        place = _said_as(text, old, kind)
+        if place:
+            now = text[:place[0]] + (ar_count(n, *place[2]) if n else "بلا " + place[2][2]) + text[place[1]:]
+        else:                                              # «بلا مجالس في كل شقة», or a thing its text does not count
+            none = counted(0, kind)
+            now = counted(n, kind) + text[len(none):] if not old and text.startswith(none) else "%s، والعدد الآن %d" % (text, n)
+        if not (bound and n):
+            now = now.replace(BOUND_SHOWN.get(want.get("bound"), "\n"), "")
+        now += " (بدل «%s»)" % around * bool(around)
         brief = brief + "\n" + "%s (بدل %s): %s" % (CHAT_LEAD, mine, now)
         new = {k: v for k, v in row.items() if k not in ("bound", "open", "unmeasured", "taken", "proposed", "proposed_reason", "proposed_also", "accepted", "max")}
         new.update(source="requested", source_id=CHAT_SOURCE, confirmed=True, evidence=now, source_span={"start": len(brief) - len(now), "end": len(brief)})
-        new.update({"expected": n, "shown": str(n)} if kind == "stall" or whole else
-                   {"least": {**{k: v for k, v in want.items() if k != "bound"}, "expected": n}, "label": now, "shown": NOW_ASKED})
+        keeps_min = {"bound": "min"} if bound and n else {}
+        new.update({"expected": n, "shown": counted(n, kind) if keeps_min and BOUND_SHOWN["min"] not in text else str(n) + BOUND_SHOWN["min"] * bool(keeps_min), **keeps_min} if kind == "stall" or whole else
+                   {"least": {**{k: v for k, v in want.items() if k != "bound"}, "expected": n, **keeps_min}, "label": now, "shown": NOW_ASKED})
         if row.get("metric") == want["metric"]:
             new["expected"] = n
+        if not alone and not n:                            # «بلا غرف نوم رئيسية»: the plan's other bedrooms say nothing of it
+            new = {**{k: v for k, v in new.items() if k not in ("least", "family")}, "metric": "stated_capacity", "expected": 1, "told": True, "label": now, "shown": FACTS.UNTOLD}
         rows[at] = new
-        settled_here[-1] = (new, want)
-        changes.append((now, mine, now))
-    return brief, settled_here, notes
+        spoken[-1] = (new, want, True)
+        changes.append(("العدد", "«%s»" % mine, "«%s»" % now))
+    if strays and not notes and not spoken:
+        notes.append((_EDIT_NUMBER_OF_NONE, "", None))
+    return brief, spoken, notes
+
+
+def settles_as_drawn(model, brief, requirements, text, told):
+    """(brief, requirements, changes) of an edit that asks for nothing the plan lacks and gives his lines the numbers the plan
+    has («خلاص 3 تكفي»), or None: the plan stays, and his lines follow."""
+    if not told or not his_lines(requirements, brief):
+        return None
+    was = [_row_text(r) for r in current_rows(requirements, brief)]
+    after = follow_chat_request(model, model, brief, requirements, text, told)
+    new = [r for r in after[1] if _row_text(r) not in was]
+    return after if after[2] and new and not any(check(model, [r], after[0], absent=False)[0] for r in new) else None
+
+
+def _row_text(row):
+    return json.dumps({k: v for k, v in row.items() if k != "read_by"} if isinstance(row, dict) else row, sort_keys=True, ensure_ascii=False)
 
 
 def follow_chat_request(before, candidate, brief, requirements, text, told=None):
@@ -7846,9 +8068,9 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
     asked = [r for r in asked if _subject(r) not in uncertain]
     changes, beside = [], []
     # A line of his list that his edit gives its number is done here: the same words make no second change, and no row beside it.
-    brief, settled, notes = _follow_told(rows, told, said, before, candidate, brief, changes)
-    done = {id(row) for row, _ in settled}
-    counted_now = {(want["metric"], want.get("family")) for _, want in settled}
+    brief, spoken, notes = _follow_told(rows, told, said, before, candidate, brief, changes)
+    done = {id(row) for row, *_ in spoken}
+    counted_now = {(want["metric"], want.get("family")) for _, want, _ in spoken}
     asked = [r for r in asked if (r.get("metric"), r.get("family")) not in counted_now]
     # A line the edit before left beside a value he typed (below) gives way to his newer word.
     rows = [r for r in rows if not (isinstance(r, dict) and r.get("source_id") == CHAT_SOURCE
@@ -7933,7 +8155,7 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
         changes.append((label, was_shown, shown_now))
     rows += beside
     brief = _follow_land(rows, asked, brief, changes)
-    brief = _follow_absence(rows, read, low, brief, changes)
+    brief = _follow_absence(rows, read, low, brief, changes, {id(row) for row, _, settled in spoken if settled})
     brief = _follow_level_cap(rows, said, low, read, brief, changes)
     brief = _new_chat_rows(rows, asked, read, said, brief)
     # A line of his list that was only told gives way to his newer word of the same thing.
@@ -7942,7 +8164,11 @@ def follow_chat_request(before, candidate, brief, requirements, text, told=None)
         (thing_of(r) == thing_of(a) is not None if r["about"]["metric"] not in _FOLLOWED else _subject(r["about"]) == _subject(a))
         and r["about"]["metric"] != ABSENT_METRIC and a.get("level") in (None, r["about"].get("level"))
         and not (r["about"].get("scope") and "scope" not in a) for a in newer))]
-    for note in list(dict.fromkeys(notes))[:2] + _edit_unclear(said, low, {want.get("family") for _, want in settled}):
+    still = {id(r) for r in rows}                          # a line that an older reader took out needs no note
+    notes = [(note, mine) for note, mine, row in notes if row is None or id(row) in still]
+    notes = [note % (_cut_words(_OWN_LINE.sub("", said)), "»، «".join(dict.fromkeys(mine for which, mine in notes if which == note)))
+             if note != _EDIT_NUMBER_OF_NONE else note % _cut_words(_OWN_LINE.sub("", said)) for note in dict.fromkeys(note for note, _ in notes)]
+    for note in notes + _edit_unclear(said, low, {want.get("family") for _, want, _ in spoken}):
         brief = brief + "\n" + CHAT_UNCLEAR + note
     # «اجعل المجلس دائري»، «أضف قبة للمجلس»: a shape or an element ACS does not draw yet the
     # request states is a row of its own, in his words, so the new version's review says

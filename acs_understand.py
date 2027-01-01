@@ -1814,7 +1814,7 @@ def _his_lines_rule(lines):
     return (
         "هذه طلبات العميل القائمة على هذا المخطط، مرقّمة:\n"
         + "\n".join("%d. %s" % (n, line) for n, line in enumerate(lines, 1)) +
-        "\nأضف إلى chat_outcome مفتاح lines: قائمة بكل طلب من هذه يتكلم تعديله عن عدده، نفّذته أو لم تنفّذه: "
+        "\nأضف إلى chat_outcome مفتاح lines دائمًا، و[] إن لم يتكلم تعديله عن عدد أي منها: قائمة بكل طلب من هذه يتكلم تعديله عن عدده، نفّذته أو لم تنفّذه: "
         "{\"line\": <رقم الطلب>, \"to\": <العدد الذي استقر عليه>, \"quote\": \"<كلماته عن هذا العدد كما كتبها>\"}.\n"
         "- خذ العدد من كلامه لا من المخطط. وإن طلب زيادة أو إنقاصًا فاكتب \"by\" بدل to: 1 لواحدة أكثر، و-1 لواحدة أقل.\n"
         "- إن غيّر رأيه داخل التعديل نفسه فخذ آخر ما استقر عليه، وإن رجع إلى ما كان فاكتب \"to\": \"same\".\n"
@@ -1926,7 +1926,8 @@ def apply_notes(building, notes, model=None):
     # request followed, and the job hit its 14-minute deadline with no edit.
     raw = extract_json(call_llm(prompt, model=model, max_tokens=mt, truncate=False,
                                btype=bt, user_msg="", stage="edit"))
-    return edited(building, inherited, shown, raw)
+    from acs_brief_check import with_answers_named
+    return with_answers_named(edited(building, inherited, shown, raw), notes)
 
 
 def edited(building, inherited, shown, raw):
