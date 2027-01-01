@@ -1600,9 +1600,9 @@ def _question(text, line, other, levels):
         return out(words[ask].format(quote=quote, scope=names[0], one=names[0], other=names[-1]), [{"code": c, "text": name} for c, name in zip(found, names)])
     if why == "G4" and "state" in KINDS[fact["kind"]].get("codes", ()):
         name = _several(fact) or _name(text, fact)
+        if _a_sentence(fact):                              # «هل تطلب هذا؟» of it can be answered two ways
+            return None
         whole = len(name.split()) > 3                      # «هل تريد النساء ما لهم قسم حاليًا أم لا؟» asks nothing
-        if whole and refused(fact) and said(name).low == said(fact["quote"]).low:
-            return None                                    # nor does «هل تطلب هذا؟» of a whole sentence taken for what he refuses
         return out(words["wanted" if whole or not name else "refused"].format(quote=quote, name=name), _choices("asked", "ruled_out"))
     if why == "G7":
         both = [_cut(x["fact"]["scope_quote"] if y["fact"]["kind"] == "storeys" != x["fact"]["kind"] else x["quote"])
@@ -1613,6 +1613,11 @@ def _question(text, line, other, levels):
     if why == "G6" or not his:
         return out(words["not_said"].format(text=line["text"]), yes_no, quote if his else "")
     return out(words["understood"].format(quote=quote, text=line["text"]), yes_no)
+
+
+def _a_sentence(fact):
+    """Is the thing he is said to refuse his whole sentence («النساء ما لهم قسم حاليًا»)?"""
+    return refused(fact) and len(fact.get("name", "").split()) > 3 and said(fact["name"]).low == said(fact["quote"]).low
 
 
 def _says_no_more(text, line, quote):
@@ -2226,7 +2231,7 @@ def lines(reading):
         if invented and line["text"] == KINDS[fact["kind"]]["ar"]:
             continue                                       # no word of his and nothing understood: there is nothing to show
         group = "ask" if line["state"] == "ask" else "refused" if refused(fact) else KINDS[fact["kind"]]["group"]
-        his = group == "ask" and not invented and (line["n"] in asked or "shape" in line["why"])
+        his = group == "ask" and not invented and (line["n"] in asked or "shape" in line["why"] or _a_sentence(fact))
         groups[group].append({"n": line["n"], "text": line["quote"] if his else line["text"],
                               "quote": "" if invented else line["quote"], **_possible(line)})
     for x in reading["mentioned"]:

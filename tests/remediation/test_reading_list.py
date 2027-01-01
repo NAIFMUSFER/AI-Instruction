@@ -1142,6 +1142,8 @@ class WorthAsking(Differences):
         text = "كل دور شقة مساحتها 200 متر ومجلس"
         _, lines, _ = list_of(text, dict(quote="ومجلس", kind="rooms", role="majlis", scope={"quote": "كل دور شقة", "is": "flat"}))
         self.assertEqual((lines[1]["text"], lines[1]["quote"]), ("مجلس في كل شقة", "ومجلس"))
+        whole = "الضيوف مالهم مدخل لحالهم حاليا"
+        self.assertEqual(list_of(whole, dict(quote=whole, name=whole, kind="element", role="other", state="ruled_out"))[1][1]["text"], whole, "never «بلا» before a sentence")
 
     def test_nobody_is_told_that_he_did_not_answer_what_he_was_not_asked(self):
         words = "محتارين بين مكتب وغرفة ضيوف"
