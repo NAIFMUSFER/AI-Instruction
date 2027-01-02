@@ -275,13 +275,13 @@ def _states_stalls(item) -> bool:
     return bool(_stall_list(item)) or any(_js_finite(item.get(k)) and item[k] > 0 for k in PARKING_BAY_KEYS)
 
 
-def _parking_reference(item):
+def _parking_reference(item, key=""):
     """A canopy above parked cars or a walk to them is not a stall itself.
     Preserve any explicit stall geometry or stated bay count for review."""
     own = next((item[k].strip().lower() for k in OWN_KEYS
                 if isinstance(item.get(k), str) and item[k].strip()), "")
-    if _kind(item, "", True) == OUTLINE:
-        return True  # The parking lot's light pole is not another parking bay.
+    if key.lower() == "gates" or _kind(item, "", True) in (OUTLINE, "gate"):
+        return True  # A parking gate is an opening, not a bay; neither is a light pole.
     if _PAVED_ACCESS.search(own):
         return True  # Never label a traffic lane as a bay (also excluded by NOT_CAR_WORDS).
     if _states_stalls(item):
@@ -835,7 +835,7 @@ def _car_surface(item: dict, key: str):
     between the stalls) and it has a usable rect or stall. ``stalls`` are the stalls drawn in
     it; ``bays`` the number it states (bays, stalls, spaces or count), else None."""
     tag = _words(item, key)
-    if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag) or _parking_reference(item):
+    if not PARKING_WORDS.search(tag) or NOT_CAR_WORDS.search(tag) or _parking_reference(item, key):
         return None
     rect = _rect(item.get("rect"))
     stalls = [list(r) for r in (_stall_rect(s) for s in _stall_list(item)) if r]

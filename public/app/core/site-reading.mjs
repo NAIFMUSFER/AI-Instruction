@@ -213,7 +213,7 @@ export function siteFeatures(site,industrial){
 export function carSurface(f,key=''){
   const tag=[f.kind,f.type,f.role,f.use,f.name,f.id,key].filter(v=>typeof v==='string').join(' ').toLowerCase().replace(/[أإآٱ]/g,'ا').replace(/ـ/g,'');
   if(!PARKING_WORDS.test(tag)||NOT_CAR_WORDS.test(tag))return null;
-  if(siteItemKind(f,false,true)==='area')return null;  // a parking light is not a bay
+  if(key.toLowerCase()==='gates'||['area','gate'].includes(siteItemKind(f,false,true)))return null;  // a gate or parking light is not a bay
   const kind=(ownWords(f).find(v=>v.trim())||'').trim();
   if(PAVED_ACCESS.test(kind))return null;
   const declared=statesStalls(f)||ownWords(f).some(w=>PARKING_WORDS.test(w));

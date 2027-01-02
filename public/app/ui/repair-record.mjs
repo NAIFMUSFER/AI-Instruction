@@ -66,11 +66,12 @@ export function fillRepairs(anchor,rows,onAccept){
 
 // His request item by item, as the AI read the whole description against the design
 // (acs_brief_judge.view): what is missing first, each with why, then what was corrected
-// and not read again, then what a plan does not show, then what is there, folded.
+// and not read again, then what has not been verified, then what is there, folded.
 // ``stale``: the drawing changed since it was read.
 export const REQUEST_TITLE='طلبك بندًا بندًا';
-export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',recheck:'تأكد منه بنفسك',unseen:'لا يظهر في المخطط',met:'موجود'};
+export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',recheck:'تأكد منه بنفسك',unseen:'لم يُتحقَّق منه',met:'موجود'};
 export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. ما يمنع الاعتماد مذكور في ملاحظات المراجعة.';
+export const REQUEST_UNVERIFIED='البنود التي لم يُتحقَّق منها ليست مثبتة ولا يعني ذلك أنها مفقودة؛ راجعها في المخطط والمجسّم مع المهندس.';
 export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل على التصميم.';
 
 export function requestLead(judged){
@@ -78,7 +79,7 @@ export function requestLead(judged){
   const intro=judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
     'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
   return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
-    missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
+    missing?REQUEST_MISSING:'',n('unseen')?REQUEST_UNVERIFIED:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
 }
 
 // Fill (or hide) the card, made once after ``anchor``. Returns the items shown.

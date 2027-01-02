@@ -156,6 +156,21 @@ def house():
 
 
 class TheOwnerStatesASide(unittest.TestCase):
+    def test_service_entrance_is_a_distinct_direction_on_both_readers(self):
+        brief = "مدخل رئيسي شمالي، ومدخل خدمة شرقي مستقل"
+        rows = rows_of(brief)
+        self.assertEqual([(r["role"], r["expected"]) for r in rows], [("main","N"),("service","E")])
+        page = node(PAGE, {"briefs":[brief],"form":{"brief":brief,"type":"residential","width":"20","depth":"25","levels":"2","rows":[]}})
+        self.assertEqual([(r["role"],r["expected"]) for r in page["rows"][0]], [("main","N"),("service","E")])
+        model = house()
+        room_ = room("service","ردهة الخدمة","corridor",[12,0,2,3],[("E",1.5,.9)])
+        model["floors"]["level_0"]["rooms"].append(room_)
+        self.assertEqual(BC.entrance_sides(model,"main"), {"N"})
+        self.assertEqual(BC.entrance_sides(model,"service"), {"E"})
+        self.assertEqual(BC.stated_side(rows,brief,"service"),"E")
+        room_["doors"]=[]
+        self.assertIsNone(BC.entrance_sides(model,"service"))
+
     def test_a_stated_main_side_is_a_row_quoting_his_words(self):
         for brief, side, words in STATED:
             with self.subTest(brief=brief):
@@ -182,7 +197,7 @@ class TheOwnerStatesASide(unittest.TestCase):
         # The live corner duplex brief says both.
         duplex = (FIXTURES / "brief_reader" / "corner_duplex_brief.txt").read_text(encoding="utf-8")
         self.assertEqual([(r["role"], r["expected"], r["evidence"]) for r in rows_of(duplex)],
-                         [("main", "N", "تدخل الأسرة من الشمال"), ("guest", "E", "ضيف المجلس من الشرق")])
+                         [("main", "N", "تدخل الأسرة من الشمال"), ("service", "W", "باب خدمة غربي"), ("guest", "E", "ضيف المجلس من الشرق")])
         print("PASS: «يدخل ضيف المجلس من الشرق» is the guests' row beside the family's")
 
     def test_the_guests_side_is_read_from_their_own_words(self):
@@ -304,16 +319,17 @@ class TheReviewMeasuresIt(unittest.TestCase):
         # The live corner duplex: a lobby for the upper flat beside the duplex's own family entrance.
         model = json.loads((FIXTURES / "floor_program" / "corner_duplex_layout.unrepaired").read_text(encoding="utf-8"))
         brief = (FIXTURES / "brief_reader" / "corner_duplex_brief.txt").read_text(encoding="utf-8")
-        self.assertEqual([c for c, _, _ in checked(model, brief)], ["BRIEF_NOT_COMPARED"] * 2,
+        self.assertEqual([c for c, _, _ in checked(model, brief)], ["BRIEF_NOT_COMPARED"] * 3,
                          "its layout before the openings: no door to measure yet")
         rooms = {r["id"]: r for r in model["floors"]["level_0"]["rooms"]}
         rooms["level_0_entrance_1"]["doors"] = [{"id": "d_family", "edge": "N", "offset": 1.95, "width": 1.1, "height": 2.1}]
         rooms["level_0_majlis_1"]["doors"] = [{"id": "d_guests", "edge": "E", "offset": 2.4, "width": 1.1, "height": 2.1}]
+        rooms["level_0_kitchen_1"]["doors"] = [{"id": "d_service", "name": "باب خدمة", "edge": "W", "offset": 2.1, "width": 1.1, "height": 2.1}]
         self.assertEqual((BC.entrance_sides(model, "main", brief), BC.entrance_sides(model, "guest", brief)), ({"N"}, {"E"}))
         self.assertEqual(checked(model, brief), [])
         rooms["level_0_majlis_1"]["doors"][0]["edge"] = "N"
         self.assertEqual(checked(model, brief),
-                         [("REQUIREMENT_MISMATCH", MAIN + "-2", "مدخل الضيوف: طلبتَ الشرق، وفي التصميم الشمال." + SUFFIX)])
+                         [("REQUIREMENT_MISMATCH", MAIN + "-3", "مدخل الضيوف: طلبتَ الشرق، وفي التصميم الشمال." + SUFFIX)])
         print("PASS: the duplex's family door is its main entrance, the majlis door its guests'")
 
     def test_the_side_is_read_against_the_north_of_a_read_plan(self):

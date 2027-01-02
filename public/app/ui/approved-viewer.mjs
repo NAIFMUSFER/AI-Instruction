@@ -2096,7 +2096,8 @@ function dressDesignerModel(root,surfaces,presentation,bounds,clippingPlanes=nul
   for(const mesh of meshes){
     if(Array.isArray(mesh.material)||!mesh.material)continue;
     const box=new THREE.Box3().setFromObject(mesh),d=box.getSize(new THREE.Vector3());
-    const flat=d.y<.6&&Math.max(d.x,d.z)>1,{kind,keepColor,reason}=classifyDesignerPart(names(mesh),{color:mesh.material.color,vertexColors:Boolean(mesh.geometry.attributes.color),flat,industrial});
+    const flat=d.y<.6&&Math.max(d.x,d.z)>1,{kind,keepColor,reason}=classifyDesignerPart(names(mesh),{color:mesh.material.color,vertexColors:Boolean(mesh.geometry.attributes.color),flat,industrial,
+      visualAppearance:mesh.material.userData});
     // A stair (by its name, whatever its finish) is walked on: never a wall.
     if(names(mesh).some(name=>DESIGNER_STAIR.test(name||''))&&!names(mesh).some(name=>DESIGNER_RAIL.test(name||''))){stairs.push(mesh);walkable.push(mesh);if(kind)surfaces.assign(mesh,kind,{keepColor,group:'model'});continue;}
     // A flat, wide part with no telling name (a slab the designer left unnamed) is a floor too.

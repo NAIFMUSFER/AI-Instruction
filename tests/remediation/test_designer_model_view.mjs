@@ -39,7 +39,7 @@ const body=source.slice(start+"$('cwShow3D').addEventListener('click',()=>run(as
 // holds where it cannot (studio false).
 async function press({error,origin,studio=false,canPreview=true,approved=true}){
   const drafts=[],shown=[],exported=[],said=[],complete={hidden:true},focused=[];
-  const context=vm.createContext({state:{revision_id:'R1'},memberStudio:{ready:async()=>studio},
+  const context=vm.createContext({state:{revision_id:'R1'},ownDraft:()=>!origin?.direct,memberStudio:{ready:async()=>studio},
     stepsDone:()=>[true,true,true,approved],showDraft:async id=>{drafts.push(id);},
     exportFile:async(format,display)=>{exported.push(display);if(error)throw error;},designOrigin:()=>origin,
     designerInStudio:async(id,o)=>{if(canPreview)shown.push(['studio',id,o.direct]);return canPreview;},
@@ -59,6 +59,10 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   // Owner 2026-12-24: a draft opens from its own saved plan; its approved file is not asked for.
   const own=await press({error:null,origin:null,studio:true,approved:false});
   assert.deepEqual([own.drafts,own.shown,own.displays,own.thrown],[['R1'],[],[],null],'a draft opens from its own saved plan');
+  const directDraft={error:null,origin:{job:'job-1',direct:true,version:3},approved:false};
+  assert.deepEqual((await press(directDraft)).shown,[['studio','job-1',true]],'a direct designer draft opens without approval');
+  const draftFallback=await press({...directDraft,canPreview:false});
+  assert.deepEqual([draftFallback.shown,draftFallback.exported],[[['job-1',true]],0],'the direct designer draft falls back to the original file only, never approved artifacts');
   assert.deepEqual(direct.drafts,[],'an approved one from its file');
   const studio=await press({error:null,origin:{job:'job-1',direct:true,version:3},studio:true});
   assert.deepEqual([studio.shown,studio.displays,studio.thrown],[[],['studio'],null],'with the studio, its approved version opens there');
@@ -108,7 +112,7 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   assert.ok(fStart>0&&fEnd>fStart,'showDesignerModel3D is found');
   async function show(origin){
     const kids=[],said=[],synced=[],scrolled=[];
-    const host={hidden:true,dataset:{},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;},
+    const host={hidden:true,dataset:{},setAttribute(){},prepend(n){kids.unshift(n);},append(n){kids.push(n);},replaceChildren(){kids.length=0;},
       scrollIntoView(options){scrolled.push(options);}};
     const nodes={cwViewer:host,cwShow3D:{hidden:false},cwShowApproved3D:{hidden:true}};
     const ctx=vm.createContext({state:{revision_id:'R5',history:[{revision_id:'R5',state:'APPROVED',version:5}]},revisionEpoch:0,viewerEpoch:0,activeStep:4,viewerDispose:null,
@@ -159,7 +163,7 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   assert.ok(fStart>0&&fEnd>fStart,'approvedOffer is found');
   const offer=({viewer,history,revision='R2',head='R2',baseline})=>{
     const ctx=vm.createContext({state:{revision_id:revision,head,baseline,history},packet:{},
-      loadedRevisionSelected:()=>true,$:id=>id==='cwViewer'?viewer:null,Array,Number});
+      loadedRevisionSelected:()=>true,designOrigin:()=>null,ownDraft:()=>true,$:id=>id==='cwViewer'?viewer:null,Array,Number});
     return JSON.parse(JSON.stringify(vm.runInContext('('+source.slice(fStart,fEnd)+')',ctx)()));
   };
   const both=[{revision_id:'R1',version:1,state:'APPROVED'},{revision_id:'R2',version:2,state:'DRAFT'}];
@@ -169,7 +173,7 @@ async function press({error,origin,studio=false,canPreview=true,approved=true}){
   assert.ok(!shown.note.includes('مقفلة'),'the note does not call the model on screen locked');
   assert.equal(shown.button,'افتح النسخة 1 المعتمدة');
   const alone=offer({viewer:{dataset:{designerModel:'shown',revision:'R2'}},history:[both[1]]});
-  assert.ok(alone.note.endsWith('يُتاحان بعد اعتمادها.')&&!alone.button,alone.note);
+  assert.ok(alone.note.endsWith('تُتاح بعد اعتمادها.')&&!alone.button,alone.note);
   const other=offer({viewer:{dataset:{designerModel:'shown',revision:'R9'}},history:both});
   assert.ok(other.note.includes('مقفلة'),'a model of another version does not change the draft note');
   const none=offer({viewer:{dataset:{}},history:both});

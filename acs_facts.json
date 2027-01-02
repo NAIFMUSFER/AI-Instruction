@@ -7,7 +7,7 @@
     "building": {"ar": "المبنى", "group": "building", "measures": {"w": [1, 2000], "d": [1, 2000], "area": [1, 5000000]}, "codes": {"what": ["footprint", "total"]}, "needs": [["w", "d", "area"]]},
     "coverage": {"ar": "نسبة البناء", "group": "site", "measures": {"value": [1, 100]}, "needs": [["value"]]},
     "street": {"ar": "الشارع", "group": "site", "measures": {"width": [1, 200]}, "codes": {"side": ["N", "S", "E", "W"]}, "needs": [["side", "width"]]},
-    "entrance": {"ar": "المدخل", "group": "site", "codes": {"side": ["N", "S", "E", "W"], "role": ["main", "guest"]}, "needs": [["side"]]},
+    "entrance": {"ar": "المدخل", "group": "site", "codes": {"side": ["N", "S", "E", "W"], "role": ["main", "guest", "service"]}, "needs": [["side"]]},
     "setback": {"ar": "ارتداد", "group": "site", "measures": {"value": [0, 500]}, "codes": {"state": ["asked", "ruled_out"], "side": ["front", "back", "sides", "all", "N", "S", "E", "W"]}, "needs": [["side"]]},
     "storeys": {"ar": "عدد الأدوار", "group": "building", "counts": {"total": [1, 200], "ground": [1, 1], "above": [1, 199]}, "needs": [["total", "ground", "above"]]},
     "basement": {"ar": "قبو", "forms": ["قبو واحد", "قبوان", "أقبية", "قبوًا"], "as": {"key": "basement"}, "group": "building", "counts": {"value": [0, 20]}, "codes": {"state": ["asked", "ruled_out"]}},

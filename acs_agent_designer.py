@@ -711,6 +711,16 @@ script that builds building.json, report.md, program.json, checks.json alike).
    "basis": "clear|centreline", "proposed": null or [w, d] (clear), "reason": "why it cannot fit"}]}}
 meta.room_sizes lists every room whose size the owner stated, one entry per
 room; "proposed" is null when the stated size is kept.
+If the owner explicitly requests or confirms an exterior appearance, record
+it in building.meta.acs_facade_appearance, using only these optional values:
+{"primary": "stone_light|stone_beige|plaster_white|panel_gray", "glass": "clear|tinted"}.
+For example «الحجر الفاتح والزجاج المظلل» is primary=stone_light, glass=tinted.
+Choose a single supported explicit value per key; omit keys that are unspecified,
+unsupported, mixed or uncertain. This is a conceptual visual appearance only:
+not a physical material specification or engineering approval. Never interpret
+colour alone as stone, and never claim a style, texture, performance or material
+that the drawing kit cannot show. State the unsupported appearance in Arabic
+in meta.assumptions and the report, preserving the owner's own wording.
 x runs west to east, z runs north to south; rect is the room's north-west corner
 plus its width (x) and depth (z). Rooms of a floor never overlap. An outer wall is
 centred on its rooms' edges and a setback ends at the wall's outer face: the outermost
@@ -899,14 +909,15 @@ DRAW_KIT_STEP = """6. Draw: ACS draws for you. Run
    It reads %(out)s/building.json (the single source of truth) and in under a
    minute writes every drawing and the model:
    - plans.pdf: A3 sheets at a stated scale - the site plan, one plan a floor
-     and two building sections, then the four façades - with walls, door swings, windows, stairs,
+     and two building sections, then the four façades, and an opening schedule when openings exist -
+     with walls, door swings, windows, stairs,
      Arabic room names with their clear sizes and areas, overall dimensions
      and, beside them, a string of each room's clear size along two faces,
      a north arrow, a scale bar, a title block and the stamp
      «%(stamp_ar)s» and "%(stamp_en)s";
    - plans.dxf (R2018, metres): one block a floor laid side by side, on the
      layers A-WALL, A-DOOR, A-GLAZ, A-STAIR, A-AREA-IDEN, A-ANNO-DIMS,
-     A-ANNO-TEXT, A-FURN, A-EQPM and A-SITE, each block stamped;
+     A-ANNO-TEXT, A-FURN, A-EQPM, A-COLS (concept columns) and A-SITE, each block stamped;
    - model.glb: walls with their door and window openings, slabs, the roof,
      the stairs and the site, in the nodes L0, L1, L2 ... (B1 for a basement),
      ROOF and SITE, with the named cameras the owner walks from: CAM_01_من أعلى,

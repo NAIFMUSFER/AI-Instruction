@@ -272,6 +272,55 @@ class ApprovedIfcExportTests(unittest.TestCase):
                 changed["ifc_manifest_hash"] = X.digest(changed["ifc_manifest"])
                 self.assertCode("ARTIFACT_CHANGED", lambda: X.verify_ifc_export(out, changed))
 
+    def test_independent_ifc_reader_matches_columns_and_dxf_in_two_building_types(self):
+        try:
+            import ifcopenshell
+            import ifcopenshell.geom
+            import ifcopenshell.validate
+            import ezdxf
+        except ImportError as missing:
+            self.skipTest("Independent CAD/IFC readers not installed: %s" % missing)
+        import acs_designer_draw as kit
+        settings = ifcopenshell.geom.settings()
+        settings.set("use-world-coords", True)
+        for factory in (measured_site_model, warehouse_model):
+            with self.subTest(building=factory.__name__), tempfile.TemporaryDirectory() as td:
+                model = factory()
+                model["meta"]["acs_item_anchor"] = "centre"
+                room = model["floors"]["ground"]["rooms"][0]
+                room["objects"] = [{"id": "concept-column", "kind": "column", "x": 1, "z": 1,
+                                    "w": .4, "d": .5, "h": 2.9, "count": 2, "pitch": 2, "dir": "x"}]
+                ws, rev = approved_workspace(model)
+                path = Path(td, "test.ifc")
+                receipt = X.export_approved_ifc(ws, rev.id, path)
+                self.assertTrue(X.verify_ifc_export(path, receipt)["ok"])
+                file = ifcopenshell.open(str(path))
+                self.assertEqual(file.schema, "IFC4")
+                log = ifcopenshell.validate.json_logger()
+                ifcopenshell.validate.validate(file, log)
+                self.assertEqual(log.statements, [])
+                solids = file.by_type("IfcColumn")
+                self.assertEqual(len(solids), 2)
+                # IFC axes x east, y north, z up -> designer x east, y up, z south.
+                def bounds(element):
+                    v = ifcopenshell.geom.create_shape(settings, element).geometry.verts
+                    p = [(v[i], v[i + 2], -v[i + 1]) for i in range(0, len(v), 3)]
+                    return tuple(round(f(a[k] for a in p), 5) for f in (min, max) for k in range(3))
+                design = kit.Design(model)
+                expected = sorted(tuple(round(n, 5) for n in box[2:]) for box in kit.build_model(design).boxes
+                                  if box[1] == "column")
+                self.assertEqual(sorted(map(bounds, solids)), expected)
+                dxf_path = Path(td, "test.dxf")
+                kit.write_dxf(design, str(dxf_path))
+                dxf = ezdxf.readfile(str(dxf_path))
+                self.assertFalse(dxf.audit().errors)
+                self.assertEqual(dxf.header["$INSUNITS"], 6)
+                cols = [e for e in dxf.blocks["FLOOR_L0"] if e.dxf.layer == "A-COLS"]
+                self.assertEqual(len(cols), len(solids))
+                for entity in file.by_type("IfcWall") + file.by_type("IfcSlab") + file.by_type("IfcDoor"):
+                    if entity.Representation:
+                        self.assertTrue(ifcopenshell.geom.create_shape(settings, entity).geometry.verts)
+
     def test_measured_stalls_are_marked_and_a_legacy_height_never_draws_a_wall(self):
         model = measured_site_model()
         model["site"]["features"] = model["site"]["features"][-1:]

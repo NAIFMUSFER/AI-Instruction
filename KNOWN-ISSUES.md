@@ -3166,11 +3166,11 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **67,310 B** |
-| first-party JavaScript, all modules | **6,113,212 B in 149 modules** |
-| account/sign-in entry (static modules + boot) | **2,016,652 B** |
-|   of which core modules | **1,889,125 B in 61 modules** |
-| additional when the local guest studio is entered | **3,213,620 B in 67 modules** |
-| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **712,930 B in 19 modules** |
+| first-party JavaScript, all modules | **6,117,804 B in 149 modules** |
+| account/sign-in entry (static modules + boot) | **2,020,426 B** |
+|   of which core modules | **1,892,899 B in 61 modules** |
+| additional when the local guest studio is entered | **3,214,391 B in 67 modules** |
+| 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **713,748 B in 19 modules** |
 | what ACS understood from a description, where the server reads it | **49,384 B in 1 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **67.0 %** |

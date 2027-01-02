@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
-import {ownDraft} from '../../public/app/ui/design-status.mjs';
+import {ownDraft,designOrigin} from '../../public/app/ui/design-status.mjs';
 import {deckOutline} from '../../public/app/ui/site-drawing.mjs';
 
 // Execute the shipped control guards and roof event handler. In CI the actual
@@ -23,9 +23,9 @@ function setup(){
   };
   const mutationIds=['cwApprove','cwChatSubmit','cwRestore','cwSaveGeometry','cwLock','cwRoof'];
   $('cwRevision').value='R2';$('cwApproveConfirm').checked=true;$('cwEditApprovalNotice').hidden=true;$('cwCompareRevision').value='R1';
-  const context=vm.createContext({$,root:{setAttribute(){},querySelectorAll(selector){return selector==='[data-mutate]'?mutationIds.map($):[$('cwShow3D'),$('exportGLTF')];},querySelector(){return $('exportReview');}},
+  const context=vm.createContext({$,root:{setAttribute(){},querySelectorAll(selector){return selector==='[data-mutate]'?mutationIds.map($):[$('exportGLTF'),$('exportIFC'),$('exportDXF')];},querySelector(){return $('exportReview');}},
     state:{head:'R2',revision_id:'R2',authority:{can_approve_concept:true},history:[{revision_id:'R1',state:'APPROVED'},{revision_id:'R2',state:'DRAFT'}]},
-    packet:{locks:{rooms:[]}},selected:{source:{template:'floor',room_id:'room'}},objectSelection:null,busy:false,pendingJob:null,planUpload:{sync(){}},memberStudio:{sync(){}},examples:{sync(){}},ownDraft,
+    packet:{locks:{rooms:[]}},selected:{source:{template:'floor',room_id:'room'}},objectSelection:null,busy:false,pendingJob:null,planUpload:{sync(){}},memberStudio:{sync(){}},examples:{sync(){}},ownDraft,designOrigin,
     el:()=>$('cwRoof'),safeError:e=>errors.push(e.message),status(){},api:async body=>{requests.push(body);return {};},renderState:async()=>{}});
   vm.runInContext(controlSource,context);
   return {context,$,requests,errors};
@@ -95,7 +95,7 @@ function setup(){
   assert.equal(offer.textContent,'افتح النسخة 1 المعتمدة');
   assert.equal(offer.dataset.revision,'R1');
   assert.equal(offer.disabled,false);
-  assert.equal(test.$('cwExportNote').textContent,'النسخة 2 المعروضة مسودة لم تُعتمد بعد، فملفاتها مقفلة. النسخة 1 المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها، أو اعتمد المسودة أولًا.');
+  assert.equal(test.$('cwExportNote').textContent,'النسخة 2 المعروضة مسودة لم تُعتمد بعد. يمكنك معاينة مجسّم المسودة دون اعتماد. ملفات ACS المرجعية (ومنها DXF وIFC4) مقفلة حتى اعتمادها. النسخة 1 المعتمدة محفوظة وجاهزة: افتحها لعرض مجسّمها وتنزيل ملفاتها.');
   assert.equal(test.$('cwShow3D').disabled,false,'a draft is seen in 3D from its own saved plan; its files stay locked');
   test.context.setBusy(true);assert.equal(offer.disabled,true,'not while work runs');
   // Several approved versions: the latest approved (the workspace baseline) is offered.
@@ -114,7 +114,18 @@ function setup(){
   test.$('cwRevision').value='R2';test.context.setBusy(false);
   assert.equal(offer.hidden,true);assert.equal(test.$('cwExportNote').textContent,'اعتمد المخطط أولًا لتنزيل الملفات.');
   const bare=setup();bare.context.state.history[0].state='DRAFT';bare.context.setBusy(false);
-  assert.equal(bare.$('cwOpenApproved').hidden,true);assert.equal(bare.$('cwExportNote').textContent,'اعتمد المخطط أولًا لتنزيل الملفات.');
+  assert.equal(bare.$('cwOpenApproved').hidden,true);assert.match(bare.$('cwExportNote').textContent,/معاينة مجسّم المسودة دون اعتماد/);
+  // Direct designer draft, unlike ownDraft: the preview is still offered, and CAD
+  // exports stay locked until real concept approval.
+  bare.context.state.history[1].note='تصميم ACS Designer · task:01234567-0123-aaaa-bbbb-0123456789ab';
+  bare.context.setBusy(false);
+  assert.equal(ownDraft(bare.context.state),false);
+  assert.equal(bare.$('cwShow3D').disabled,false);
+  assert.match(bare.$('cwShow3D').textContent,/المسودة/);
+  for(const fmt of ['exportGLTF','exportIFC','exportDXF'])assert.equal(bare.$(fmt).disabled,true,fmt+' locked');
+  assert.equal(bare.$('exportReview').disabled,false);
+  bare.context.setBusy(true);assert.equal(bare.$('cwShow3D').disabled,true);
+  bare.context.setBusy(false);
   bare.context.state.history[1].state='APPROVED';bare.context.setBusy(false);
   assert.equal(bare.$('cwExportNote').textContent,'اعرض مجسّم النسخة وأدواته، أو نزّل ملفاتها.','the approved head keeps its line');
   const click=between("openApproved.addEventListener('click'","resumeReview.addEventListener");

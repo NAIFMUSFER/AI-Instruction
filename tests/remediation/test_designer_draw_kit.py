@@ -108,6 +108,96 @@ def glb(path):
     return doc, raw[28 + size:]
 
 
+class ConceptColumnsAndOpeningSchedule(unittest.TestCase):
+    def test_columns_use_actual_boxes_in_sections_facades_cad_and_ifc(self):
+        import acs_plan_ifc_elements as IFC
+        room = {"id": "covered", "role": "terrace", "walls": "none", "rect": [2, 2, 7, 6],
+                "objects": [{"id": "c", "kind": "column", "x": 1, "z": 3, "w": .4, "d": .5, "h": 3.0,
+                             "count": 3, "pitch": 2, "dir": "x"}]}
+        b = tiny([room], wall_h=3.0)
+        b["meta"]["acs_item_anchor"] = "centre"
+        design = K.Design(b)
+        model = K.build_model(design)
+        columns = [box for box in model.boxes if box[1] == "column"]
+        self.assertEqual(len(columns), 3)
+        self.assertEqual(len([f for f in K.facade_faces(design, model, "S") if f[1] == "wall"]), 3)
+        self.assertTrue(any(any(box[2 if c["line"] == "x" else 4] <= c["at"] <= box[5 if c["line"] == "x" else 7]
+                                for box in columns) for c in K.section_cuts(design)))
+        ifc = IFC._columns([room], "bld.flr_0", {}, 3.0, b["meta"])
+        self.assertEqual(len(ifc), 3)
+        losses = []
+        unmeasured = dict(room, objects=[{"id": "missing-position", "kind": "column"}])
+        self.assertEqual(IFC._columns([unmeasured], "bld.flr_0", {}, 3.0, b["meta"], losses), [])
+        self.assertIn("missing-position", losses[0]["message"])
+        for geom, col in zip(columns, ifc):
+            self.assertAlmostEqual(col["cx"], (geom[2] + geom[5]) / 2)
+            self.assertAlmostEqual(col["cz"], (geom[4] + geom[7]) / 2)
+            self.assertEqual((col["base"], col["h"]), (0.0, 3.0))
+        if not ABSENT:
+            self.assertEqual(kinds(block_of(b), "A-COLS")["LWPOLYLINE"], 3)
+            from unittest.mock import patch
+            original = K.Sheet.box
+            calls = []
+            def spy(sheet, *args, **kw):
+                calls.append((args, kw))
+                return original(sheet, *args, **kw)
+            with patch.object(K.Sheet, "box", spy):
+                sheet = K.section_sheet(design, {"line": "z", "at": 5, "letter": "أ"}, "A-201")
+            cuts = [v for v, style in calls if style.get("fill") == K.POCHE and abs(v[3] - v[1] - 3) < 1e-6]
+            self.assertEqual(len(cuts), 3)
+            sheet.fig.clear()
+
+    @drawn
+    def test_declared_facade_appearance_preserves_geometry_and_old_defaults(self):
+        import copy
+        b = tiny(pair(windows=[{"id": "outside", "edge": "N", "offset": 2, "width": 1.5},
+                               {"id": "inside", "edge": "E", "offset": 2, "width": 1.0}]))
+        # A name or unsupported declaration is not authority to change material.
+        b["meta"]["name"] = "اختبار واجهة حجر فاتح وزجاج مظلل"
+        plain = K.Design(copy.deepcopy(b))
+        unknown = copy.deepcopy(b)
+        unknown["meta"][K.FACADE_APPEARANCE_KEY] = {"primary": "invented", "glass": ["tinted"]}
+        unknown = K.Design(unknown)
+        self.assertEqual(plain.appearance, unknown.appearance)
+        b["meta"][K.FACADE_APPEARANCE_KEY] = {"primary": "stone_light", "glass": "tinted"}
+        stated = K.Design(b)
+        base, model = K.build_model(plain), K.build_model(stated)
+        self.assertEqual([(a, {"facade_glass": "glass", "facade_wall": "wall_ext"}.get(m, m), *rest) for a,m,*rest in model.boxes], base.boxes)
+        self.assertEqual(model.color("facade_wall"), K.FACADE_PRIMARY["stone_light"][0])
+        self.assertEqual(model.color("wall_int"), base.color("wall_int"))
+        self.assertEqual(len([box for box in model.boxes if box[1] == "facade_glass"]), 1)
+        self.assertEqual(len([box for box in model.boxes if box[1] == "glass"]), 1)
+        faces = K.facade_faces(stated, model, "N")
+        self.assertIn("facade_wall", {f[1] for f in faces})
+        self.assertIn("facade_glass", {f[1] for f in faces})
+        sheet = K.facade_sheet(stated, model, "N", "A-301")
+        self.assertTrue(any("مظهر عرضي معلن" in note and "حجر فاتح" in note and "زجاج مظلل" in note for note in sheet.notes))
+        sheet.fig.clear()
+        with tempfile.TemporaryDirectory() as td:
+            paths = [Path(td, n + ".glb") for n in ("base", "unknown", "declared")]
+            for d, mod, path in zip((plain, unknown, stated), (base, K.build_model(unknown), model), paths):
+                K.write_glb(d, mod, str(path))
+            self.assertEqual(paths[0].read_bytes(), paths[1].read_bytes(), "invalid declaration cannot change GLB")
+            doc, _ = glb(paths[2])
+            mats = {m["name"]: m for m in doc["materials"]}
+            self.assertEqual(mats["facade_wall"]["pbrMetallicRoughness"]["baseColorFactor"], list(model.color("facade_wall")))
+            self.assertEqual(mats["facade_glass"]["pbrMetallicRoughness"]["baseColorFactor"], list(model.color("facade_glass")))
+            self.assertEqual(mats["facade_glass"]["extras"], {"acs_visual_only": True, "acs_facade_appearance": "tinted"})
+            self.assertNotIn("extras", mats["wall_int"])
+
+    def test_opening_schedule_uses_drawn_twins_once_and_marks_defaults(self):
+        b = tiny(pair(doors=[{"id": "d", "edge": "E", "offset": 2, "width": 1, "height": 2.2}],
+                      windows=[{"id": "w", "edge": "N", "offset": 2, "width": 1.5}],
+                      other=[{"id": "d_twin", "edge": "W", "offset": 2, "width": 1, "height": 2.2}]))
+        rows = K.opening_schedule(K.Design(b))
+        self.assertEqual(len(rows), 2)
+        door, window = rows
+        self.assertEqual((door["kind"], door["width"], door["height"], door["sill"]), ("door", 1, 2.2, 0))
+        self.assertFalse(door["assumed_height"])
+        self.assertAlmostEqual(window["height"], 1.4)
+        self.assertTrue(window["assumed_height"] and window["assumed_sill"])
+
+
 class RoomLocalItems(unittest.TestCase):
     def setUp(self):
         rooms = pair()
@@ -250,6 +340,7 @@ class TheVilla(Drawn):
             "plans.pdf", "plans.dxf", "model.glb", "renders/site_plan.png", "renders/plan_L0.png",
             "renders/plan_L1.png", "renders/plan_L2.png", "renders/section_1.png", "renders/section_2.png",
             "renders/elevation_N.png", "renders/elevation_E.png", "renders/elevation_S.png", "renders/elevation_W.png",
+            "renders/opening_schedule_1.png", "renders/opening_schedule_2.png", "renders/opening_schedule_3.png",
             "renders/view_1.png", "renders/view_2.png", "renders/view_3.png"])
         for name in self.result["files"]:
             self.assertGreater(os.path.getsize(self.path(name)), 2000, name)
@@ -264,7 +355,8 @@ class TheVilla(Drawn):
         from pypdf import PdfReader
         pages = PdfReader(self.path("plans.pdf")).pages
         self.assertEqual(self.result["sheets"], ["site_plan", "plan_L0", "plan_L1", "plan_L2", "section_1", "section_2",
-                                                 "elevation_N", "elevation_E", "elevation_S", "elevation_W"])
+                                                 "elevation_N", "elevation_E", "elevation_S", "elevation_W",
+                                                 "opening_schedule_1", "opening_schedule_2", "opening_schedule_3"])
         self.assertEqual(len(pages), len(self.result["sheets"]))
         for page in pages:
             self.assertAlmostEqual(float(page.mediabox.width), A3_PT[0], delta=0.5)

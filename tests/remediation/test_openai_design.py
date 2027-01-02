@@ -83,6 +83,16 @@ class Transport(unittest.TestCase):
             self.assertIn("a building of flats, alone or above shops, of four storeys or more (the street storey counted)", words)
             self.assertIn("Preserve uploaded plans and flag unresolved routes", words)
 
+    def test_both_designers_preserve_only_explicit_supported_facade_appearance(self):
+        prompts = [OD.request("واجهة بحجر فاتح وزجاج مظلل")["instructions"]]
+        prompts.extend(OD.D.system_prompt(kit) for kit in (True, False))
+        for prompt in prompts:
+            words = " ".join(prompt.split())
+            for expected in ("meta.acs_facade_appearance", "stone_light|stone_beige|plaster_white|panel_gray",
+                             "clear|tinted", "only these optional values", "unsupported, mixed or uncertain",
+                             "conceptual visual appearance only", "not a physical material specification"):
+                self.assertIn(expected, words)
+
     def test_production_default_and_rollback(self):
         with patch.dict("os.environ", {"ACS_ENV": "production", "OPENAI_API_KEY": "fake"}, clear=True):
             self.assertTrue(OA.enabled())
@@ -120,10 +130,13 @@ class Transport(unittest.TestCase):
         for rule in ("5.5 m perpendicular", "unit_id", "clear landings", "shoe storage", "counted equipment",
                      "toilet_staff", "docks list"):
             self.assertIn(rule, instructions)
-        # 58, not 53: the villa sizes and layout habits, then heights and setbacks, then the land,
-        # cars and stair room the review measures, made the instructions about 2 cents longer.
-        limited = OD.request(brief, max_cents=58)
-        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 580000)
+        # The supported design facts and explicit conceptual facade instructions
+        # stand inside the same cap. For this short brief the minimum is now 59
+        # cents, rather than 58; a smaller cap must refuse, never spend more.
+        limited = OD.request(brief, max_cents=59)
+        self.assertLessEqual((len(OA.encode(limited)) + 2048)*8 + limited["max_output_tokens"]*40, 590000)
+        with self.assertRaises(OD.PlanError):
+            OD.request(brief, max_cents=58)
         self.assertLess(limited["max_output_tokens"], OD.request(brief)["max_output_tokens"])
         with self.assertRaises(OD.PlanError):
             OD.request(brief, max_cents=2)

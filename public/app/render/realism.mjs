@@ -525,7 +525,16 @@ function plantColour(kind,color){
   return kind==='foliage'?s>.15&&h>.13&&h<.47&&l>.08&&l<.75:s>.12&&h<.14&&l<.6;
 }
 export function hsl(color){const out={};new THREE.Color(color).getHSL(out,THREE.SRGBColorSpace);return out;}
-export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=false,industrial=false}={}){
+export function classifyDesignerPart(names,{color=null,vertexColors=false,flat=false,industrial=false,visualAppearance=null}={}){
+  // The designer kit's optional, explicit GLB material extras. Keep declared
+  // appearance colours instead of replacing them with generic realism defaults.
+  const material=String(names?.[0]||'');
+  const appearance=visualAppearance?.acs_visual_only===true?visualAppearance.acs_facade_appearance:null;
+  const primary={stone_light:'stone',stone_beige:'stone',plaster_white:'plaster',panel_gray:'metal_cladding'};
+  const glass={clear:'glass_clear',tinted:'glass_tinted'};
+  const declared=material==='facade_wall'&&Object.hasOwn(primary,appearance)?primary[appearance]:
+    material==='facade_glass'&&Object.hasOwn(glass,appearance)?glass[appearance]:null;
+  if(declared)return {kind:declared,keepColor:true,reason:'declared visual appearance'};
   let kind=null;
   for(const name of names){
     const text=String(name||'').toLowerCase();if(!text)continue;

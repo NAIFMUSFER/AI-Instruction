@@ -170,6 +170,10 @@ def _fact(item):
         item = {**item, "side": None}                      # «رصيفين من الخلف»: no compass side, and his quote keeps the words
     if known and item["kind"] == "entrance" and item.get("side") is None and item.get("value") == _doors_of(said(_words(item.get("quote"))).low) != None:
         item = {**item, "value": None}                     # «المداخل اثنين»: _door takes the number from his words
+    # A direction belongs to the entrance named in the owner's own quotation.
+    # Older readers only knew main/guest and mislabeled a service entrance as main.
+    if known and item["kind"] == "entrance" and BC._SERVICE_LABEL.search(BC.plain(_words(item.get("quote")))):
+        item = {**item, "role": "service"}
     fact, bad = {"kind": item["kind"] if known else "unclear", "quote": _words(item.get("quote"))}, not known
     for name, value in item.items() if known else ():
         value = None if name in fact or value is None else _field(fact["kind"], name, value)

@@ -148,7 +148,7 @@ NEGATION = (r"[وف]?(?:" + _NOT_DOUBLE + r"(?:بدون|بلاش|بلا|من\s+�
             r"|نحتاج|احتاج|يحتاج|تحتاج|ودي|ودنا|بدي|بدنا|طلبت|طلبنا|يلزم)"
             r"|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)"
             r"|(?:لا|ما)\s*(?:نحتاج|احتاج|يحتاج|تحتاج)\s+الي"
-            r"|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?"
+            r"|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تضف|تفترض|تفترضون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?"
             r"|(?:مو|مب|مش|ماني|مانيب|مانا|ما\s*احنا)\s+(?:لازم|ضروري|مطلوب|عايز|عاوز|محتاج(?:ين)?|بحاجه)|مش|ممنوع"
             r"|غير\s+مطلوب(?:ه)?|(?:لا|ما)\s*(?:يوجد|توجد)"
             r"|الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله"
@@ -375,7 +375,7 @@ _SIZE_NAMES = (
     ("dressing", r"(?:غرفه\s+)?(?:ال)?(?:ملابس|دريسنج|دريسينج)", False),
     # Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «مكتب مشرف 4 × 4»، «غرفة استراحة 5 × 4»،
     # «دورتا مياه كل واحدة 3 × 2»، «غرفة ضيف 4 × 4»، «مستودع 2 × 2».
-    ("office", r"(?:غرفه\s+)?(?:ال)?مكتب(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس", False),
+    ("office", r"(?:غرفه\s+)?(?:ال)?(?:مكتب(?:ان|ين)?|مكاتب)(?:\s+(?:ال)?(?:استقبال|مشرف|مدير|اداره|اداري(?:ان|ين|ه)?|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس", False),
     ("rest_room", r"غرفه\s+(?:ال)?استراحه(?:\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراحه\s+(?:ال)?(?:موظفين|عمال|سائقين)", False),
     # Study corpus 2026-12-10: «حمام عائلي 3.5 × 2.5 م»، «وحمامها 2.2 × 2 م»، «4 حمامات كل حمام
     # 2.5 × 2.5 م»; «حمام سباحة» is a pool.
@@ -385,9 +385,9 @@ _SIZE_NAMES = (
     ("store", r"(?:غرفه\s+)?(?:ال)?(?:مستودع|مخزن)", False),
     ("pool", r"(?:ال)?مسبح|(?:ال)?حمام\s+(?:ال)?سباحه", False),
 )
-_DUAL = re.compile(r"^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s")
+_DUAL = re.compile(r"^(?:ال)?(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين|مكتبان|مكتبين)\s")
 # A size said for several rooms named in the plural: «ثلاث غرف نوم 4 × 4»، «ثلاث دورات مياه 2 × 1.5».
-_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s|^حمامات(?![\w])")
+_PLURAL_NAME = re.compile(r"^(?:غرف|دورات)\s|^(?:ال)?(?:حمامات|مكاتب)(?![\w])")
 # «مكتب إداري من دورين 10 × 7 م» is the office block's footprint, not one room's size: a
 # size said with its storeys is a building part's (the food store example).
 _STOREYS = re.compile(r"(?:^|\s)(?:من|ب)\s*(?:" + _WORD + r"|\d{1,2})?\s*(?:دور|طابق)(?:ين|ان)?(?:\s|$)"
@@ -3917,8 +3917,8 @@ def _capacity(reader):
 # (entranceSides) reads the same words alike (test_entrance_side).
 SIDE_NAME = {"N": "الشمال", "E": "الشرق", "S": "الجنوب", "W": "الغرب"}
 _SIDE_KEY = {"شمال": "N", "شرق": "E", "جنوب": "S", "غرب": "W"}
-ENTRANCE_ROLES = ("main", "guest")
-ENTRANCE_LABEL = {"main": "المدخل الرئيسي", "guest": "مدخل الضيوف"}
+ENTRANCE_ROLES = ("main", "guest", "service")
+ENTRANCE_LABEL = {"main": "المدخل الرئيسي", "guest": "مدخل الضيوف", "service": "مدخل الخدمة"}
 _TO_PLACE = r"(?:(?:جهه|واجهه|ناحيه|طرف|شارع|اتجاه|جانب)\s+(?:ال)?)?"
 _SIDE_WORD = (r"(?P<side>شمال|شرق|جنوب|غرب)(?:ي|يه)?(?![\w])"
               r"(?!\s+(?:ال)?(?:شرق|غرب)(?:ي|يه)?(?![\w]))")          # «الشمال الشرقي»: a corner, not a side
@@ -3935,6 +3935,13 @@ _MAIN_ENTRANCE = re.compile(
 # clause («بمجلس رجال، يدخل ضيف المجلس من الشرق» is read from «ضيف»; «مجلس يطل من الشمال،
 # وباب خاص للضيوف من الشرق» is the east); a reading that differs from the guest door's is no row.
 # A chat request for the guests' door («انقل مدخل الضيوف إلى الشرق»).
+# Service access is a distinct entrance; never let its direction certify the main entrance.
+_SERVICE_ENTRY_WORD = r"(?:ال)?(?:مدخل|باب|بوابه)\s+(?:خاص\s+)?(?:لل|ل|ال)?خدم(?:ه|ات)(?!\w)"
+_SERVICE_ENTRANCE = re.compile(r"(?<!\w)[وف]?(?P<entry>" + _SERVICE_ENTRY_WORD
+    + r")(?:\s+(?:ال)?مستقل)?\s+(?:(?:من|علي|في|جهه|ناحيه|الي|باتجاه)\s+)?(?:ال)?" + _SIDE_WORD)
+_SERVICE_LABEL = re.compile(r"(?<!\w)[وف]?(?:" + _SERVICE_ENTRY_WORD
+    + r"|(?:ال)?(?:ردهه|بهو|ممر)\s+(?:ال)?خدم(?:ه|ات)|service (?:entrance|entry|door|lobby))(?!\w)")
+_MAIN_DIRECTION = re.compile(r"(?<!\w)[وف]?(?P<entry>(?:ال)?مدخل\s+(?:ال)?رئيسي)\s+(?:ال)?" + _SIDE_WORD)
 _GUEST_REQUEST = re.compile(r"(?<![\w])[وف]?(?P<entry>(?:ال)?(?:مدخل|باب))\s+(?:خاص\s+)?(?:لل|ال)?(?:ضيف|ضيوف|مجلس)" + _AT_SIDE)
 # «من الشمال إلى الشرق»: in an edit request the side after «إلى» is the new one.
 _TO_SIDE = re.compile(r"\s*(?:(?:الي|نحو|باتجاه)\s+(?:ال)?|لل)" + _TO_PLACE + _SIDE_WORD)
@@ -3947,10 +3954,14 @@ def _entrance_row(reader, role, start, end, side):
 def _entrances(reader):
     """One row for the main entrance's side, one for the guests', when the brief states it
     in words; none where its words name two sides (unclear) or rule it out."""
-    found = [(m, _SIDE_KEY[m.group("side")]) for m in _MAIN_ENTRANCE.finditer(reader.low)
+    found = [(m, _SIDE_KEY[m.group("side")]) for pattern in (_MAIN_ENTRANCE, _MAIN_DIRECTION) for m in pattern.finditer(reader.low)
              if not reader.negated(m.start("entry"), m.end())]
     if found and len({side for _, side in found}) == 1:
         _entrance_row(reader, "main", found[0][0].start("entry"), found[0][0].end(), found[0][1])
+    service = [(m, _SIDE_KEY[m.group("side")]) for m in _SERVICE_ENTRANCE.finditer(reader.low)
+               if not reader.negated(m.start("entry"), m.end())]
+    if service and len({side for _, side in service}) == 1:
+        _entrance_row(reader, "service", service[0][0].start("entry"), service[0][0].end(), service[0][1])
     import acs_plot_rules as P
     side = P.guest_entrance_side(reader.brief)
     found = P.guest_side_reading(reader.low) if side else None
@@ -5259,13 +5270,21 @@ def entrance_sides(model, role, brief=""):
 
     if role == "guest":
         return sides([d for r in rooms if guests(r) for d in outward(r)])
-    marked = [d for r in rooms if not guests(r) for d in outward(r) if d.get("main") is True or d.get("entrance") is True]
+    def service(room, door):
+        # A door is service access only if its own label says so or it opens from
+        # a service vestibule/corridor. A direction in a label is not evidence.
+        return bool(_SERVICE_LABEL.search(plain(str(door.get("name") or ""))) or
+                    (_role(room) in ("entrance", "lobby", "corridor") and
+                     _SERVICE_LABEL.search(plain(_name(room)))))
+    if role == "service":
+        return sides([d for r in rooms for d in outward(r) if service(r, d)])
+    marked = [d for r in rooms if not guests(r) for d in outward(r) if not service(r, d) and (d.get("main") is True or d.get("entrance") is True)]
     if marked:
         return sides(marked)
     single = dwelling_kind(model, brief if isinstance(brief, str) else None) == SINGLE_DWELLING
     for kind in ("entrance", "lobby"):
         doors = [d for r in rooms if _role(r) == kind and (single or kind == "entrance" or not r.get("unit_id"))
-                 and not guests(r) for d in outward(r)]
+                 and not guests(r) for d in outward(r) if not service(r, d)]
         if doors:
             return sides(doors)
     return None
@@ -6024,6 +6043,56 @@ def _single_bed_furniture(model, row, brief, level):
     return "mismatch", msg, n, _told(row, str(n), meant="عدد الأسرّة المفردة %s" % expected)
 
 
+# A combined function is not a second room. Recognise only a drawn, furnished
+# shared use that the owner actually described, never infer one from a room's title.
+_SHARED_USES = (
+    (("lobby", "entrance", "reception"), r"(?:ال)?بهو (?:ال)?استقبال مع (?:ال)?انتظار",
+     ({"chair", "sofa", "bench", "seat"},)),
+    (("pantry", "break_room", "rest_room", "staff_room", "kitchen"),
+     r"(?:ال)?استراحه (?:ال)?موظفين مع (?:ال)?مطبخ تحضيري",
+     ({"table"}, {"chair", "sofa", "bench", "seat"}, {"counter"}, {"sink"})),
+)
+
+
+def shared_use(room, model):
+    """A plain name with «مع» is evidence only for explicitly supported, furnished
+    combinations. Uses have their own furniture, not merely text in a label."""
+    if not _rect(room):
+        return None
+    from acs_designer_draw import room_item_boxes
+    name = " ".join(plain(_name(room)).split())
+    for roles, pattern, requirements in _SHARED_USES:
+        if _role(room) not in roles or not re.fullmatch(pattern, name):
+            continue
+        rx, rz, rw, rd = _rect(room)
+        kinds = {item.get("kind") for key in ("objects", "furniture")
+                 for item, (x, z, w, d) in room_item_boxes(model.get("meta") or {}, room, key)
+                 if isinstance(item.get("kind"), str) and min(w, d) > 0
+                 and x >= rx - .001 and z >= rz - .001 and x + w <= rx + rw + .001 and z + d <= rz + rd + .001}
+        if all(kinds & group for group in requirements):
+            return name
+    return None
+
+
+def _shared_count(model, row, brief, room):
+    """Satisfy only a one-of-kind request that is a fragment of the same explicitly
+    combined staff room and pantry. Distinct kitchens/rest rooms stay distinct."""
+    family, evidence = row.get("family"), row.get("evidence")
+    if family not in ("kitchen", "rest_room") or row.get("expected") != 1 or not isinstance(evidence, str):
+        return False
+    combined = shared_use(room, model)
+    if not combined or "تحضيري" not in combined:
+        return False
+    words = " ".join(plain(evidence).split()).removeprefix("و")
+    phrase = combined.split(" مع ")[family == "kitchen"]
+    if words != phrase:         # no count, distinctness or other qualifier is swallowed
+        return False
+    low = " ".join(plain(brief).split())
+    # If the same words are separately requested elsewhere the room cannot
+    # meet both counts; leave the ambiguity in the review.
+    return low.count(combined) == 1 and low.count(phrase) == 1
+
+
 def _of_kind(rooms, row):
     """Which of ``rooms`` the count ``row`` counts."""
     if row.get("family") in FAMILIES:
@@ -6240,7 +6309,10 @@ def _measured(model, row, used, brief):
             strong = True
         else:
             strong = False
-        rooms = _of_kind([r for _, r in _rooms(model, level)], row)
+        candidates = [r for _, r in _rooms(model, level)]
+        rooms = _of_kind(candidates, row)
+        if not rooms:
+            rooms = [r for r in candidates if _shared_count(model, row, brief, r)]
         where = " في " + floor_name(level) if level is not None else ""
         # FV-1: a count said as a minimum, or whose words leave the total open, is kept by
         # more rooms; an approximate one is noted, never blocking (_totals).
@@ -6469,7 +6541,7 @@ def _measured(model, row, used, brief):
             return "note", "تعذّر على ACS قراءة الجهة في %s." % _quote(row), None
         found = entrance_sides(model, role, brief)
         if not found:
-            where = "باب خارجي للمجلس أو لمدخل الضيوف" if role == "guest" else "باب مدخل خارجي في الدور الأرضي"
+            where = {"guest": "باب خارجي للمجلس أو لمدخل الضيوف", "service": "باب خدمة خارجي في الدور الأرضي"}.get(role, "باب مدخل خارجي في الدور الأرضي")
             return "note", "%s: طلبتَ %s، ولم يجد ACS في التصميم %s ليقارن جهته؛ تحقّق منه." % (
                 label, SIDE_NAME[expected], where), None
         value = next(iter(found)) if len(found) == 1 else None
