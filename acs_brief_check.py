@@ -8260,15 +8260,15 @@ def settles_as_drawn(model, brief, requirements, text, told):
     has («خلاص 3 تكفي»), or None: the plan stays, and his lines follow."""
     if not told or not his_lines(requirements, brief):
         return None
-    was = [_row_text(r) for r in current_rows(requirements, brief)]
+    # As the request meets them: a line of his that only moved up, where the note of the edit before stood, is no new one.
+    was = [_row_text(r) for r in _without_notes(current_rows(requirements, brief), brief)[0]]
     after = follow_chat_request(model, model, brief, requirements, text, told)
     new = [r for r in after[1] if _row_text(r) not in was]
     return after if after[2] and new and not any(check(model, [r], after[0], absent=False)[0] for r in new) else None
 
 
 def _row_text(row):
-    """What ``row`` says, whoever read it and wherever its words stand: a row that only moved in the brief is no new one."""
-    return json.dumps({k: v for k, v in row.items() if k not in ("read_by", "source_span")} if isinstance(row, dict) else row, sort_keys=True, ensure_ascii=False)
+    return json.dumps({k: v for k, v in row.items() if k != "read_by"} if isinstance(row, dict) else row, sort_keys=True, ensure_ascii=False)
 
 
 def follow_chat_request(before, candidate, brief, requirements, text, told=None):

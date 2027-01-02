@@ -1056,6 +1056,33 @@ class AtLeast(Differences):
                 self.assertIsNotNone(after)
                 self.assertEqual(BC.his_lines(after[1], after[0]), ["4 غرف نوم", lines[1]])
 
+    def test_what_he_refused_once_more_is_a_new_line(self):
+        """«بدون مجلس», then «أبي 4 مجالس», then «بدون مجلس» on a plan that comes back unchanged: saved where none is drawn,
+        and no done edit where one is (the independent look of 2 January 2027)."""
+        from acs_plan_bridge import ChatEditUnchanged
+        painted = lambda model: next(iter(model["floors"].values()))["rooms"][0].update(finish="أزرق")
+        for drawn in (False, True):
+            with self.subTest(drawn=drawn):
+                villa = copy.deepcopy(VILLA)
+                for floor in villa["floors"].values():
+                    floor["rooms"] = [r for r in floor["rooms"] if drawn or not BC.in_family(r, "majlis")]
+                n = 6 if drawn else 4
+                head = self.listed("%d غرف نوم\n3 مجالس" % n, {"quote": "%d غرف نوم" % n, "kind": "rooms", "role": "bedroom", "value": n},
+                                   {"quote": "3 مجالس", "kind": "rooms", "role": "majlis", "value": 3}, building=villa)
+                for text, change in (("بدون مجلس", None), ("أبي 4 مجالس", painted)):
+                    self.edit(head, text, (1, "same", "%d غرف نوم" % n), change=change)
+                    self.store.save_revision(PROJECT, actor_id=ACTOR, revision=self.after, expected_head=head)
+                    head = self.after.id
+                last = lambda: self.edit(head, "بدون مجلس، و4 غرف نوم تكفي", (1, 4, "4 غرف نوم تكفي"), change="none")
+                if drawn:
+                    self.assertRaises(ChatEditUnchanged, last)
+                else:
+                    last()
+                    self.assertEqual(self.lines(self.after), ["4 غرف نوم"])
+                    note = next(a for a in self.after.model["meta"]["assumptions"] if a.startswith("غيّر تعديلك بالكتابة طلبك: "))
+                    self.assertIn("بدون المجلس", note)
+                    self.assertNotIn("لا يُرسم", note)
+
     def test_a_line_read_from_a_note_keeps_no_place(self):
         note = "\n" + BC.CHAT_UNCLEAR + "طلبتَ في تعديلك «بدون مسبح»، ولم يتضح."
         brief = "فيلا فيها مجلس" + note + "\nطلبك في التعديل بالكتابة: المجلس دائري" + note + "\nمصعد"

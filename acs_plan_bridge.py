@@ -1501,7 +1501,7 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
         meta = detached_candidate.get('meta')
         if not isinstance(meta, dict):
             meta = detached_candidate['meta'] = {}
-        said = '، '.join('%s من %s إلى %s' % change for change in followed)
+        said = '، '.join(_followed_words(*change) for change in followed)
         prior = meta.get('assumptions') if isinstance(meta.get('assumptions'), list) else []
         meta['assumptions'] = [CHAT_FOLLOWED_LEAD + said + '. تُراجع هذه النسخة على طلبك الجديد.'] + [
             a for a in prior if not (isinstance(a, str) and a.startswith(CHAT_FOLLOWED_LEAD))]
@@ -1521,6 +1521,14 @@ def admit_bound_chat_edit_candidate(workspace, notes: list[dict], *,
 
 
 CHAT_FOLLOWED_LEAD = 'غيّر تعديلك بالكتابة طلبك: '
+
+
+def _followed_words(label, was, now):
+    """One change of his request, after the lead: «العدد من «6 غرف نوم» إلى «4 غرف نوم»», «بدون مسبح», «مع مسبح»."""
+    from acs_brief_check import ABSENT_ASKED
+    if now == ABSENT_ASKED:
+        return 'بدون ' + label
+    return 'مع ' + label if now == 'موجود' else '%s من %s إلى %s' % (label, was, now)
 
 
 def with_his_lines(notes, revision):

@@ -660,7 +660,7 @@ def read_command(command):
         import acs_facts_read
         facts = acs_facts_read
         if not facts.enabled():                              # a page opened while the list was on
-            raise PlanError("INVALID_PLAN_COMMAND", facts.CLOSED)
+            raise PlanError("INVALID_PLAN_COMMAND", facts.NOT_READ)
     out = checked_command(command, fields | ({"facts"} if facts else set()))
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد القراءة المدفوعة قبل إرسال الوصف.")

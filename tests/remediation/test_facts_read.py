@@ -645,8 +645,8 @@ class Journey(Worked):
         for switch in (None, "", "0", "2", "true", "01", " 1"):
             with self.subTest(switch):
                 status, body = await self.ask(switch)
-                # His page was opened while the list was on: what to do is said, and nothing else differs.
-                self.assertEqual((status, body["error"]["message"]), (400, FR.CLOSED))
+                # His page was opened while the list was on: that it is off is said, and nothing else differs.
+                self.assertEqual((status, body["error"]["message"]), (400, FR.NOT_READ))
                 self.assertEqual({**answer(body)["error"], "message": ""}, {**unknown[1]["error"], "message": ""})
         for value in (False, None, "true", 1, [True]):
             with self.subTest("on, but " + repr(value)):

@@ -71,10 +71,13 @@ class CafeEdit(unittest.TestCase):
         rev, data = self.change(follows)
         self.assertEqual((data['edit_preview']['asked'], data['edit_preview']['additions']), (told, 0))
         # The line stays in the version's notes: the next edit, which changes no line of his, does not say it again.
+        # Written back by the reply with its full stop changed, it is still that edit's.
+        drawn = furnish(copy.deepcopy(rev.model))
+        drawn['meta']['assumptions'] = [told[:-1] + '।' if a == told else a for a in drawn['meta']['assumptions']]
         later = admit_bound_chat_edit_candidate(service.workspace(self.store, PROJECT, ACTOR), [{'text': 'أضف طاولتين وأربعة كراسي'}],
-                                                expected_head=rev.id, candidate=furnish(copy.deepcopy(rev.model)))
+                                                expected_head=rev.id, candidate=drawn)
         self.store.save_revision(PROJECT, actor_id=ACTOR, revision=later, expected_head=rev.id)
-        self.assertIn(told, later.model['meta']['assumptions'])
+        self.assertTrue([a for a in later.model['meta']['assumptions'] if a.startswith(CHAT_FOLLOWED_LEAD)])
         preview = service.view(self.store, PROJECT, ACTOR)['edit_preview']
         self.assertNotIn('asked', preview)
         self.assertEqual(preview['additions'], 6)
