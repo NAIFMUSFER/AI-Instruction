@@ -567,8 +567,11 @@ async function openGuestWorkspace() {
   // After a refused change the box holds the change alone: his description goes with it (changeSteps).
   let refusedText = '';
   $('descText')?.addEventListener('input', () => { refusedText = ''; });
-  document.addEventListener('click', event => carryGuestBrief(event, refusedText ? { value: refusedText } : $('descText'),
-    text => feedbackMessage(text, copySteps(refusedText || $('descText').value, writeAgain))), true);
+  document.addEventListener('click', event => {
+    if (event.target?.closest?.('#guestIntro') && $('guestIntroBrief').value.trim()) return;   // the first page's words: boot/landing.js
+    carryGuestBrief(event, refusedText ? { value: refusedText } : $('descText'),
+      text => feedbackMessage(text, copySteps(refusedText || $('descText').value, writeAgain)));
+  }, true);
   const upload = $('impFile');
   upload.addEventListener('change', () => { if (upload.files?.length) journey('brief_started', { surface: 'visitor' }); });
   upload.accept = '.json,.dxf,application/json';
@@ -605,8 +608,45 @@ async function openGuestWorkspace() {
     $('descText').focus();
   };
   $('guestCreate').addEventListener('click', writeBrief);
-  // Back from the sign-up card without an account: his description is here, not lost.
-  const broughtBack = returnGuestBrief($('descText')) && !document.documentElement.classList.contains('acs-landing');
+  // What he wrote on the first page, in the description's own box, drawn when he asked for that.
+  // It waits for his saved project to come back first: that fills the same box, and words put there
+  // before it would leave the project closed. A saved description stays above words he did not send.
+  // Until then boot/landing.js keeps them, for a reload or a link pressed meanwhile.
+  takeWords = (words, draw, show = draw) => {
+    const early = window.ACS_LANDING, soon = 'وصلنا وصفك، نفتحه الآن…';
+    // Back on a page whose words a later page has used: the description's text, only where it has none.
+    if (early?.old) return whenRestored(() => {
+      const box = $('descText');
+      early.old = false; early.words = ''; early.keep('');
+      if (!box.value.trim()) { box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+    journey('brief_started', { surface: 'visitor' });
+    if (early) { early.words = words; early.keep?.(words, draw ? 'try' : show ? 'close' : 'sample'); }
+    const before = $('acsGuestStatus').textContent;
+    if (draw) notice(soon);   // the example behind the card is not the answer to his press
+    whenRestored(() => {
+      if ($('acsGuestStatus').textContent === soon) notice(before);
+      if (early) early.words = '';
+      const box = $('descText'), kept = draw ? '' : box.value.trim();
+      box.value = kept && kept !== words ? kept + '\n' + words : words;
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+      early?.used?.();
+      if (show) { closeStart(); openPanel('acsTabMake'); }
+      if (!draw) return;
+      decisions.render();   // now, not a moment after the words: it says whether the device draws this
+      if (local.getClientRects().length) { local.focus({ preventScroll: true }); local.click(); }
+      else {   // a villa, or a use the device does not draw: the way on is the panel's own link
+        review.scrollIntoView({ block: 'start' });
+        review.querySelector('a[href^="/?signin=1"]')?.focus({ preventScroll: true });
+      }
+    });
+  };
+  // Back from the sign-up card without an account: his description is here, not lost, in the first
+  // page's box when that is the page he came back to.
+  const firstPage = document.documentElement.classList.contains('acs-landing') ? $('guestIntroBrief') : null;
+  // (Words this page kept itself are on their way: the copy a link took stays for Forward.)
+  const own = window.ACS_LANDING?.words && !window.ACS_LANDING.old;
+  const broughtBack = !own && returnGuestBrief(firstPage || $('descText')) && !firstPage;
   if (broughtBack) openPanel('acsTabMake');
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');
@@ -1007,8 +1047,8 @@ const leave = () => { store(INTRO_KEY, '1'); try { sessionStorage.setItem(INTRO_
 // The open card: {project()} turns «تجوّل في الفيلا التجريبية» into «متابعة مشروعي» when the
 // visitor's own project is restored behind it.
 let intro = null;
-// Opens the description to write in (set up with the page's own panels).
-let writeBrief = null;
+// Opens the description to write in, and takes the first page's words there (set up with the page's own panels).
+let writeBrief = null, takeWords = null;
 function hasProject(yes) {
   // A draft of before the launch, opened from the list, says nothing about the launch's page.
   if (window.ACS_AUTH.savedBeforeLaunch) return;
@@ -1030,8 +1070,10 @@ function introCard() {
   // Left before the studio opened: what the visitor chose there is done now.
   if (early?.pending) {
     card?.remove(); shown(false);
-    if (early.pending === 'try') setTimeout(() => { if (writeBrief) writeBrief(); else $('descText')?.focus(); });
-    else if (early.pending === 'sample') walkTheExample(() => stored(PROJECT_HINT) !== '1');
+    const { words, pending } = early;
+    if (words) setTimeout(() => takeWords?.(words, pending === 'try', pending !== 'sample'));
+    else if (early.pending === 'try') setTimeout(() => { if (writeBrief) writeBrief(); else $('descText')?.focus(); });
+    if (early.pending === 'sample') walkTheExample(() => stored(PROJECT_HINT) !== '1');
     return;
   }
   // A visitor lands on «/»; our own links (?guest=1, examples, projects) do not
@@ -1041,15 +1083,23 @@ function introCard() {
   const away = !preview && ((early?.hasRoute ?? [...query.keys()].length) || leftThisVisit() || (stored(INTRO_KEY) && stored(PROJECT_HINT) !== '0'));
   if (!card || away) { card?.remove(); shown(false); return; }
   shown(true);
+  const brief = card.querySelector('#guestIntroBrief');
+  const begun = () => { if (brief.value.trim()) journey('brief_started', { surface: 'visitor' }); };
+  begun();   // written before the studio opened
+  brief.addEventListener('input', () => { early?.say?.(''); begun(); });
   // Closed from inside the card (✕, the second button, Escape), focus goes on to
   // the project bar's first action instead of falling back to the top of the page.
-  const close = (fromCard = false) => {
+  // Whichever way it closes, what he wrote in it goes to the description's box.
+  const close = (fromCard = false, asked = '') => {
+    const words = brief.value.trim();
     const refocus = fromCard && card.contains(document.activeElement);
     card.remove(); document.removeEventListener('pointerdown', outside, true);
     shown(false);
     intro = null;
     leave();
+    if (words) takeWords?.(words, asked === 'try', asked !== 'sample');
     if (refocus) $('guestStart')?.focus();
+    return words;
   };
   // Touching the model or any control means the visitor has begun: the card goes.
   const outside = e => { if (!card.contains(e.target)) close(); };
@@ -1060,13 +1110,13 @@ function introCard() {
   // visitor's own project behind the card, the same button only opens the project.
   const second = card.querySelector('#guestIntroSample');
   let own = false;
-  second.addEventListener('click', () => { close(true); if (!own) walkTheExample(); });
+  second.addEventListener('click', () => { close(true, 'sample'); if (!own) walkTheExample(); });
   intro = { project() { own = true; second.textContent = 'متابعة مشروعي'; } };
-  card.querySelector('#guestIntroStart').addEventListener('click', leave);
-  // Round 4, G: the way in without an account, beside «ابدأ مجانًا»: the card goes and
-  // the visitor's own description field takes the focus, as «اكتب وصف مبناك» does.
+  // Round 4, G: the way in without an account. What he wrote is drawn, after the same questions
+  // as in the studio; with nothing written, the description field takes the focus, as
+  // «اكتب وصف مبناك» does.
   card.querySelector('#guestIntroTry').addEventListener('click', () => {
-    close();
+    if (close(false, 'try')) return;
     if (writeBrief) writeBrief(); else $('descText')?.focus();
   });
   card.addEventListener('keydown', e => {
@@ -1087,10 +1137,21 @@ function introCard() {
     image.addEventListener('error', () => { gallery.hidden = true; });
     if (image.complete && image.currentSrc && !image.naturalWidth) gallery.hidden = true;
   }
-  // Review 2026-11-30 (#28): appended last, «ابدأ مجانًا» was the 49th Tab stop
+  // Review 2026-11-30 (#28): appended last, its first action was the 49th Tab stop
   // on a desktop and the 11th on a phone. The card is fixed in place, so where it
   // sits in the page sets only the order: index.html writes it right after the skip
   // links, the first thing the keyboard reaches. It opens by itself, so it takes no focus.
+}
+// Once the visitor's own project is back, or known not to come (a device store that never answers
+// does not hold his words for ever).
+function whenRestored(run) {
+  const banner = $('acsGuestBanner');
+  if (!banner || banner.dataset.recovery === 'complete') { run(); return; }
+  let timer;
+  const observer = new MutationObserver(() => { if (banner.dataset.recovery === 'complete') go(); });
+  const go = () => { observer.disconnect(); clearTimeout(timer); run(); };
+  observer.observe(banner, { attributes: true, attributeFilter: ['data-recovery'] });
+  timer = setTimeout(go, 15000);
 }
 // still: asked before the studio opened (boot/landing.js), the walk waits for the example
 // to be drawn and is taken only if the visitor's own project is not what came back.

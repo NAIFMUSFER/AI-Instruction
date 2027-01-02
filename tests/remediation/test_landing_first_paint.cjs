@@ -1,12 +1,12 @@
 'use strict';
 // Final QA 2026-12-08 (FM-5): on a slow phone the visitor's page drew the sign-in card
 // (~2 s), then nothing for 4–5 s, then a loading card; the landing (the villa, what ACS
-// does, «جرّب بدون حساب») came only with the 3D studio, 18–20 s in. Served like
+// does, «ارسم مسودتي») came only with the 3D studio, 18–20 s in. Served like
 // production (real CSP, every backend request aborted), with the studio's module entry
 // held back DELAY_MS, as a slow link holds it:
 //  - a first visit to «/» draws the landing before the studio exists, never the sign-in
 //    card, and nothing blank between the first paint and the studio;
-//  - its buttons work before the studio: «جرّب بدون حساب» closes it at once, the loading
+//  - its buttons work before the studio: «ارسم مسودتي» closes it at once, the loading
 //    card shows, and when the studio opens the description takes the focus;
 //  - a returning visitor gets the loading card, never the sign-in card or a blank page,
 //    and the landing is gone from the page once the studio opens;
@@ -124,7 +124,7 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
       await context.close();
       console.log('PASS a first visit draws the landing first, never the sign-in card or a blank page');
     }
-    // Its buttons work before the studio: «جرّب بدون حساب» now, the description when it opens.
+    // Its buttons work before the studio: «ارسم مسودتي» now, the description when it opens.
     {
       const {context,page,errors}=await open(browser,'');
       await page.locator('#guestIntroTry').waitFor({state:'visible'});
@@ -138,7 +138,7 @@ const studioReady=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady
       assert.ok(log.every(s=>!s.login)&&log.every(s=>s.landing||s.loading||s.studio),'no sign-in card and nothing blank after it closed: '+JSON.stringify(log));
       assert.deepEqual(errors,[]);
       await context.close();
-      console.log('PASS «جرّب بدون حساب» works before the studio opens, and the description takes the focus when it does');
+      console.log('PASS «ارسم مسودتي» works before the studio opens, and the description takes the focus when it does');
     }
     // A returning visitor: the loading card, then the studio; the landing is not in the page.
     {

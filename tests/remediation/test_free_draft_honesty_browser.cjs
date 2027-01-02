@@ -10,7 +10,7 @@
 //  - the 2D fallback names its two ways on and what each needs, never says generation is
 //    unavailable, and titles its warehouse «مخطط مناطق مبسّط»;
 //  - without WebGL the first page keeps its word (outside check, December 2026): the sample
-//    villa is its full plan, «جرّب بدون حساب» leads to the description, and a warehouse is
+//    villa is its full plan, «ارسم مسودتي» with nothing written leads to the description, and a warehouse is
 //    drawn from its description, the very model the 3D page draws;
 //  - a zoomed 2D plan scrolls inside its own box: the page and the dialog do not.
 // The parser side is test_free_draft_honesty.mjs.
@@ -325,7 +325,7 @@ async function withoutWebgl(browser,size,expected){
   assert.match(await page.locator('.guest-fallback-note').textContent(),/عمارتك السكنية أو مستودعك/,size.name+': the simplified draft names both buildings');
   assert.deepEqual(backend,[]);await context.close();
  }
- // 2. «جرّب بدون حساب»: the description, not a list of examples; a warehouse is drawn from it.
+ // 2. «ارسم مسودتي» with nothing written: the description, not a list of examples; a warehouse is drawn from it.
  {
   const {context,backend}=await G.guestContext(browser,size,ORIGIN);await context.addInitScript(noGl);
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));page.setDefaultTimeout(60000);

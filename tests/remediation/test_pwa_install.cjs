@@ -101,8 +101,8 @@ function watch(page){
    // studio, so they join the Tab order once it is there, ahead of the card.
    await page.waitForFunction(()=>document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:60000});
    const stops=[];
-   for(let i=0;i<5;i++){await page.keyboard.press('Tab');stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));}
-   assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart','guestIntroTry'],'the landing keeps its first Tab stops');
+   for(let i=0;i<6;i++){await page.keyboard.press('Tab');stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));}
+   assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroBrief','guestIntroTry','guestIntroStart'],'the landing keeps its first Tab stops');
    await link.tap();
    await page.waitForURL(ORIGIN+'/install/');
    await page.locator('h1').waitFor();

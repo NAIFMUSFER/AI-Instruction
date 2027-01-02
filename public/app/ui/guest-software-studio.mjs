@@ -19,6 +19,9 @@ import { flatsWords, floorsWords } from '../core/plot-rules.mjs';
 import { statedFeatures, statedShapes } from '../core/brief-program.mjs';
 // The planners need no WebGL, and render/guest-software-view.mjs has this module already.
 import { attachObjects, normDigits, objCoverage, objectsFromText, requestedFloorsFromText, stampMeta, truthify, warehouseClearHeight, warehouseFromText } from '../core/viewer.js';
+// Why a description was not drawn, as the full studio says it (workspace-ui-wiring.js localFailureCode): the refusal's own
+// code, never its words.
+const refusalCode=error=>/^[A-Z][A-Z0-9_]{1,63}$/.test(error?.code)?error.code:'LOCAL_GENERATION_FAILED';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -144,7 +147,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   document.body.classList.add('acs-guest-software');
   // FM-5: the landing index.html draws on a first visit gives way to the visitor's own
   // design here, as before it was drawn with the page (this studio never showed it).
-  window.ACS_LANDING?.adopt?.();
+  // What he wrote on it goes to the description's box here.
+  const landing=window.ACS_LANDING, written=(!landing?.old&&landing?.words)||$('guestIntroBrief')?.value.trim()||'';
+  landing?.adopt?.();
   $('guestIntro')?.remove();
   document.documentElement.classList.remove('acs-landing');
   // Avoid re-showing the classic boot fallback after software recovery.
@@ -248,7 +253,11 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   review.id='guestClarifications';
   $('guestSoftwareSubmit').before(review);
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
-  returnGuestBrief(description);
+  if(written){
+    description.value=written;description.dispatchEvent(new Event('input',{bubbles:true}));
+    if(landing){landing.words='';landing.used?.();}
+  }
+  if(written||returnGuestBrief(description))journey('brief_started',{surface:'visitor'});
   decisions.render();
   studio.addEventListener('click',event=>carryGuestBrief(event,refusedText?{value:refusedText}:description,message=>{
     const error=$(revision.open?'guestRevisionError':'guestSoftwareError');
@@ -329,7 +338,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
       const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer&&!decisions.showPreviewRoute()) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
-      if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
+      if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':refusalCode(error)});
       // No refusal without something to press (visitor check 2026-12-29). A change is given its ways on (changeSteps),
       // and one with nothing to do the box to write another in; the dialog is that box, still open.
       const nothing=/لم يتغيّر شيء/.test(error.message);
@@ -354,7 +363,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
     } catch(error){
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       if(!editing)showSteps($('guestSoftwareNext'),[editStep]);
-      journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
+      journey('failed',{surface:'visitor',code:refusalCode(error)});
       result={ok:false,message:error.message};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));
@@ -394,6 +403,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   window.ACS.exportModel=()=>model;
   try {
     storage=await openGuestDraft(draftScope);
+    // What he wrote on the first page is another building: the saved one stays as it is, and his words
+    // open a project of their own, where he sees them.
+    if(storage.model&&written&&landing?.carry?.(description.value.trim())){location.assign('/?guest=1&new=1');return;}
     if(storage.model){present(storage.model);journey('preview_shown',{surface:'visitor'});}
     saveStatus.textContent=storage.model?'استُعيد المشروع من هذا الجهاز':'مسودة محلية جديدة';
   } catch{saveStatus.textContent='تعذّرت قراءة التخزين المحلي. يمكنك التصميم وتنزيل النتيجة.';}

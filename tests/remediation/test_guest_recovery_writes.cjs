@@ -33,6 +33,7 @@ async function guest(recovery, interact, scope = 'acs_guest_project_v2', device 
   }
   const document = {
     readyState: 'loading',
+    documentElement: { classList: { contains: () => false } },   // not the first page
     createTreeWalker: () => ({ nextNode: () => null }), // No text nodes in this DOM.
     body: { classList: { add() {} }, append(banner) { nodes.set(banner.id, banner); }, prepend(banner) { nodes.set(banner.id, banner); } },
     // Each created element is its own node (the guest card and building fields are created too).

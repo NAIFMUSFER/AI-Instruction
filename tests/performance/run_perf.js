@@ -32,6 +32,7 @@
    ========================================================================== */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
+const steady = require('./steady.js');
 
 const HERE = __dirname, ROOT = path.resolve(HERE, '..', '..');
 const PUB = path.join(ROOT, 'public');
@@ -278,6 +279,8 @@ async function navigationTiming(page) {
 }
 
 /* ═══════════════════════════════════ برهان اللاعقامة (يعمل دائماً هنا) ════ */
+/* A quarter fewer frames a second: far more than the readings differ by chance. */
+const slower = (light, heavy) => heavy.fps_average < 0.75 * light.fps_average;
 async function vacuityProof(browser) {
   const srv = await serve(HERE);
   const url = 'http://127.0.0.1:' + srv.address().port + '/vacuity_page.html';
@@ -304,10 +307,16 @@ async function vacuityProof(browser) {
   const light = await sampleFrames(pg, 2500);
   const glLight = await gpuStats(pg);
   const heapBefore = await heap(pg);
-  await pg.evaluate(() => { window.__VACUITY__.quadsPerFrame = 2400; });
-  await pg.waitForTimeout(400);
-  const heavy = await sampleFrames(pg, 2500);
-  const glHeavy = await gpuStats(pg);
+  /* A load the machine draws at the screen's own pace proves nothing: with 2400 quads the two readings were 60.46 and
+     60.64, and which was lower was chance (2 January 2027). So the load grows until the frames really slow down. */
+  let heavyQuads, heavy, glHeavy;
+  for (heavyQuads of [2400, 9600, 38400, 153600]) {
+    await pg.evaluate(n => { window.__VACUITY__.quadsPerFrame = n; }, heavyQuads);
+    await pg.waitForTimeout(400);
+    heavy = await sampleFrames(pg, 2500);
+    glHeavy = await gpuStats(pg);
+    if (light.measured && heavy.measured && slower(light, heavy)) break;
+  }
   /* الكومة: تُقاس، ثم يُخصَّص 64 ميغابايت، ثم تُقاس ثانية. */
   const allocated = await pg.evaluate(() => window.__VACUITY_ALLOC__(64));
   await pg.waitForTimeout(300);
@@ -319,8 +328,7 @@ async function vacuityProof(browser) {
 
   const heapMoved = !!(heapBefore && heapAfterAlloc
     && heapAfterAlloc.used_js_heap_bytes > heapBefore.used_js_heap_bytes);
-  const fpsMoved = !!(light.measured && heavy.measured
-    && heavy.fps_average < light.fps_average);
+  const fpsMoved = !!(light.measured && heavy.measured && slower(light, heavy));
   return {
     proved: light.measured && heavy.measured
       && light.fps_average > 0 && counters.webgl_context_count === 1,
@@ -333,7 +341,7 @@ async function vacuityProof(browser) {
     navigation_timing: nav,
     light_load: { quads_per_frame: 64, frames: light,
       gpu: glLight },
-    heavy_load: { quads_per_frame: 2400, frames: heavy, gpu: glHeavy },
+    heavy_load: { quads_per_frame: heavyQuads, frames: heavy, gpu: glHeavy },
     heap_before_alloc: heapBefore,
     heap_after_alloc_64mb: heapAfterAlloc,
     heap_alloc_blocks: allocated,
@@ -736,7 +744,7 @@ function printVacuity(v) {
   console.log('  light load (64 quads/frame) : ' + L.frames + ' frames, '
     + L.fps_average + ' fps avg, frame time p5=' + L.frame_time_p5_ms
     + ' ms p50=' + L.frame_time_p50_ms + ' ms p95=' + L.frame_time_p95_ms + ' ms');
-  console.log('  heavy load (2400 quads/frm) : ' + H.frames + ' frames, '
+  console.log('  heavy load (' + v.heavy_load.quads_per_frame + ' quads/frm) : ' + H.frames + ' frames, '
     + H.fps_average + ' fps avg, frame time p5=' + H.frame_time_p5_ms
     + ' ms p50=' + H.frame_time_p50_ms + ' ms p95=' + H.frame_time_p95_ms + ' ms');
   console.log('  draw calls (cumulative)     : light=' + v.light_load.gpu.draw_calls
@@ -817,7 +825,7 @@ function notVerified(why, vacuity, extra) {
   /* برهان اللاعقامة يجري دائماً وأوّلاً: بلا وجود آلة قياس مثبتة، الإعلان عن
      «غير متحقَّق» لا قيمة له. */
   let vacuity = null;
-  try { vacuity = await vacuityProof(browser); }
+  try { vacuity = await steady(() => vacuityProof(browser)); }
   catch (e) { vacuity = { proved: false, reason: String(e && e.message) }; }
   printVacuity(vacuity);
 

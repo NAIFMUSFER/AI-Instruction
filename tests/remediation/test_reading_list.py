@@ -1083,6 +1083,13 @@ class AtLeast(Differences):
                     self.assertIn("بدون المجلس", note)
                     self.assertNotIn("لا يُرسم", note)
 
+    def test_a_change_of_his_request_is_said_as_he_would(self):
+        from acs_plan_bridge import _followed_words
+        self.assertEqual([_followed_words(*change) for change in (
+            ("المسبح", "موجود", BC.ABSENT_ASKED), ("المسبح", BC.ABSENT_ASKED, "موجود"),
+            ("غرفة طعام", BC.ABSENT_ASKED, "موجود — 4 × 5 م (افتراض — عدّله)"), ("العدد", "«6 غرف نوم»", "«4 غرف نوم»"))],
+            ["بدون المسبح", "مع المسبح", "مع غرفة طعام — 4 × 5 م (افتراض — عدّله)", "العدد من «6 غرف نوم» إلى «4 غرف نوم»"])
+
     def test_a_line_read_from_a_note_keeps_no_place(self):
         note = "\n" + BC.CHAT_UNCLEAR + "طلبتَ في تعديلك «بدون مسبح»، ولم يتضح."
         brief = "فيلا فيها مجلس" + note + "\nطلبك في التعديل بالكتابة: المجلس دائري" + note + "\nمصعد"

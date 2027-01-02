@@ -66,10 +66,10 @@
      html.acs-landing); its buttons work from boot/landing.js until the studio
      (ui/guest-workspace.js introCard) takes it over. Its pictures load lazily, so a page
      that does not show it fetches neither.
-     The text comes first, so the keyboard reaches «ابدأ مجانًا» before the pictures; the
+     The text comes first, so the keyboard reaches the box to write in before the pictures; the
      stylesheet shows the pictures first on a phone. Review 2026-12-08 (FM-6): the card sells
      a villa; what the no-account trial draws (and that a villa needs a free account) is said
-     under «جرّب بدون حساب», before it is pressed. -->
+     under «ارسم مسودتي», before it is pressed. -->
 <main id="guestIntro" class="guest-intro" aria-labelledby="guestIntroTitle">
   <button id="guestIntroClose" class="guest-intro-close" type="button" aria-label="إغلاق المقدمة والذهاب إلى الاستوديو" title="الانتقال إلى الاستوديو"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5"/></svg><span>الاستوديو</span></button>
   <div class="guest-intro-brand"><span class="cube-wordmark" lang="en" dir="ltr">ACS Cube</span><span>استوديو البناء</span></div>
@@ -83,11 +83,16 @@
         <li><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8" cy="9" r="1.5"/><path d="m3 18 5-5 3 3 5-6 5 6"/></svg>صور للتنزيل</li>
       </ul>
       <nav aria-label="خيارات بدء المشروع">
-        <div class="guest-intro-actions">
-          <a id="guestIntroStart" class="guest-intro-primary" href="/?signin=1&amp;signup=1">ابدأ مجانًا<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></a>
-          <button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب</button>
+        <div class="guest-intro-words">
+          <label for="guestIntroBrief">اكتب وصف مبناك</label>
+          <textarea id="guestIntroBrief" rows="2" autocomplete="off" aria-describedby="guestIntroTrial" placeholder="مثال: عمارة سكنية 20&nbsp;×&nbsp;25&nbsp;م، ثلاثة أدوار، كل دور شقتين"></textarea>
+          <p id="guestIntroSaid" role="alert" hidden></p>
         </div>
-        <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.</p>
+        <div class="guest-intro-actions">
+          <button id="guestIntroTry" class="guest-intro-primary" type="button" aria-describedby="guestIntroTrial">ارسم مسودتي<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+          <a id="guestIntroStart" href="/?signin=1&amp;signup=1">أنشئ حسابًا</a>
+        </div>
+        <p id="guestIntroTrial" class="guest-intro-note guest-intro-trial">نرسم عمارة سكنية أو مستودعًا على جهازك بدون حساب. للبيت أو الفيلا أنشئ حسابًا مجانيًا، وينتقل وصفك معك.</p>
         <button id="guestIntroSample" class="guest-intro-tour" type="button"><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m10 8 6 4-6 4z" fill="currentColor" stroke="none"/></svg>تجوّل في الفيلا التجريبية</button>
       </nav>
     </div>

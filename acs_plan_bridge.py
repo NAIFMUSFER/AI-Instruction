@@ -1526,9 +1526,11 @@ CHAT_FOLLOWED_LEAD = 'غيّر تعديلك بالكتابة طلبك: '
 def _followed_words(label, was, now):
     """One change of his request, after the lead: «العدد من «6 غرف نوم» إلى «4 غرف نوم»», «بدون مسبح», «مع مسبح»."""
     from acs_brief_check import ABSENT_ASKED
+    now = str(now)
     if now == ABSENT_ASKED:
         return 'بدون ' + label
-    return 'مع ' + label if now == 'موجود' else '%s من %s إلى %s' % (label, was, now)
+    # A thing with a usual size says it: «مع غرفة طعام — 4 × 5 م (افتراض — عدّله)».
+    return 'مع ' + label + now[len('موجود'):] if now.startswith('موجود') else '%s من %s إلى %s' % (label, was, now)
 
 
 def with_his_lines(notes, revision):

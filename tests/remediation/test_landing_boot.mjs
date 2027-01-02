@@ -75,7 +75,7 @@ assert.ok(headPart.includes('<script src="/app/boot/landing.js"></script>'));
 assert.ok(headPart.indexOf('/app/boot/landing.js') < headPart.indexOf('/app/styles/app.css'), 'before the stylesheet: it waits for nothing');
 assert.match(shell, /<a class="acs-skip" href="#acsA11yOpen">[^<]*<\/a>\n<!-- ===== THE VISITOR'S LANDING[\s\S]*?-->\n<main id="guestIntro" class="guest-intro" aria-labelledby="guestIntroTitle">/);
 const hero = shell.slice(shell.indexOf('<main id="guestIntro"'), shell.indexOf('<!-- ===== END THE VISITOR\'S LANDING'));
-assert.match(hero, /<nav aria-label="خيارات بدء المشروع">[\s\S]*?guestIntroStart[\s\S]*?guestIntroTry[\s\S]*?guestIntroSample[\s\S]*?<\/nav>/);
+assert.match(hero, /<nav aria-label="خيارات بدء المشروع">[\s\S]*?guestIntroBrief[\s\S]*?guestIntroTry[\s\S]*?guestIntroStart[\s\S]*?guestIntroSample[\s\S]*?<\/nav>/);
 assert.match(shell, /id="login" role="main" aria-labelledby="acsAuthTitle"/);
 assert.match(shell, /<nav class="auth-privacy" aria-label="[^"]+">[\s\S]*?href="\/privacy.html#contact"/);
 const images = hero.match(/<img\b[^>]*>/g);

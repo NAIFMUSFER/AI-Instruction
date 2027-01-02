@@ -131,6 +131,11 @@ function loadLocalStudio(){
       const scope=window.ACS_AUTH?.storageScope?.();
       if(!project&&await store.guestDraftSaved(scope))saved=scope;
     }catch(failure){if(project){window.ACS?.guestBootFailure?.(notArrived(failure));throw failure;}}
+    // He is writing on the first page: his saved design opens when he has left it, not under his hands.
+    const box=(project||saved)&&document.getElementById('guestIntroBrief'), first=window.ACS_LANDING;
+    if(box&&first&&(box.value.trim()||document.activeElement===box))await new Promise(go=>{
+      const then=first.left;first.left=()=>{first.left=then;go();};
+    });
     if(project||saved)try{
       await import('../render/guest-software-view.mjs');
       const software = await import('../ui/guest-software-studio.mjs');
