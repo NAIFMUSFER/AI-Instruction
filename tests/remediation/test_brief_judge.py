@@ -540,6 +540,33 @@ class LongReviews(unittest.TestCase):
             self.assertTrue(all(d["state"] == "met" for d in JUDGE.of(model)["demands"]))
             self.assertEqual(JUDGE.owner_view(JUDGE.stamped({}, reading), brief), JUDGE.view(JUDGE.stamped({}, reading)))
 
+    def test_what_the_ai_found_is_never_called_not_shown(self):
+        # The owner's first design by the new reading (2 January 2027): 35 of 42 requests found by
+        # the AI were shown to him as «لا يظهر في المخطط», four offices of the asked size among them.
+        brief = "فيلا دورين، الدور الأرضي: مجلس رجال واسع، درج ومصعد متجاوران، واجهة حجر. الدور الأول: 3 غرف نوم هادئة"
+        rows = [{"words": "مجلس رجال واسع", "state": "met"}, {"words": "درج ومصعد", "state": "met"},
+                {"words": "ومصعد متجاوران", "state": "met"},
+                {"words": "واجهة حجر", "state": "unseen", "why": "لا تظهر المادة في القياسات."}]
+        checked = JUDGE.require_match(JUDGE.stamped(LIVABLE, JUDGE.result(reply(rows, []), brief, [])), brief, [])
+        self.assertEqual(JUDGE.match_open(checked, brief, []), "pending")       # he still approves with his own word
+        self.assertEqual({d["state"] for d in JUDGE.of(checked)["demands"]}, {"unseen"})
+        shown = JUDGE.owner_view(checked, brief)["demands"]
+        self.assertEqual([(d["words"], d.get("found", False), d.get("unread", False)) for d in shown], [
+            ("مجلس رجال واسع", True, False), ("درج ومصعد", True, False), ("ومصعد متجاوران", True, False),
+            ("واجهة حجر", False, False), ("فيلا دورين", False, True), ("الدور الأول: 3 غرف نوم هادئة", False, True)])
+        self.assertEqual({d["why"] for d in shown[:3]}, {JUDGE.FOUND})
+        self.assertEqual(shown[3]["why"], "لا تظهر المادة في القياسات.")
+
+    def test_a_storey_title_is_left_out_only_when_it_is_nothing_else(self):
+        seen = lambda brief: [d["words"] for d in JUDGE.owner_view(
+            JUDGE.stamped({}, {"demands": [{"words": "مجلس", "state": "met"}], "match": {"pending": True}}), brief)["demands"][1:]]
+        for title in ("الدور الأرضي:", "في الدور الأول:", "الطابق الثاني :", "الدور الأرضي والأول:"):
+            self.assertEqual(seen(title + "\nمجلس"), [], title)
+        for asked in ("الدور الأرضي", "الدور الأرضي 3 غرف:", "دورين:", "ملحق علوي:", "الدور الأرضي مفتوح على الحديقة:"):
+            self.assertEqual(seen(asked + "\nمجلس"), [asked], asked)
+        # One quote takes one place of its words, never the next request that holds them too.
+        self.assertEqual(seen("مجلس، مجلس صغير"), ["مجلس صغير"])
+
     def test_repeated_readings_and_unjudged_sections_keep_the_end(self):
         rows = self.clauses(125)
         brief = "، ".join(d["words"] for d in rows)

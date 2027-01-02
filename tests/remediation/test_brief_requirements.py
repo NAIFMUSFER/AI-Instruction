@@ -309,6 +309,44 @@ class OwnerVilla(unittest.TestCase):
         self.assertEqual(B.clear_room_size(kitchen, model), (5.7, 5.35))
 
 
+class SaidOnce(unittest.TestCase):
+    """What no measure holds yet is one note that names every line, not the same note over and over."""
+
+    def told(self, *labels):
+        return [dict(id="read-%d" % n, metric="stated_capacity", expected=1, shown="-", label=label, told=True, confirmed=True,
+                     source="requested", source_id="brief:read", read_by="brief:read", evidence=label) for n, label in enumerate(labels)]
+
+    def notes(self, *labels):
+        return [B._note(row, B._measured({}, row, None, "")[1]) for row in self.told(*labels)]
+
+    def test_every_line_is_named_once_where_the_first_stood(self):
+        other = {"code": "SITE_BOUNDARY_ASSUMPTION", "severity": "advisory", "message": "سور"}
+        last = {"code": "BRIEF_NOT_COMPARED", "severity": "advisory", "message": "«مسبح» اختياري"}
+        notes = self.notes("بهو في الدور الأرضي", "حديقة من الجنوب", "درج")
+        said = B.unmeasured_once([other, notes[0], last, *notes[1:]])
+        self.assertEqual([said[0], said[2]], [other, last])
+        self.assertEqual(len(said), 3)
+        self.assertEqual(said[1]["message"], "لا يقيس ACS هذه البنود من وصفك في المخطط بعد؛ راجعها بنفسك: "
+                                             "«بهو في الدور الأرضي»، «حديقة من الجنوب»، «درج».")
+        self.assertEqual((said[1]["code"], said[1]["severity"]), ("BRIEF_NOT_COMPARED", "advisory"))
+
+    def test_one_line_keeps_its_own_note_and_a_long_list_loses_none(self):
+        alone = self.notes("درج")
+        self.assertEqual(B.unmeasured_once(alone), alone)
+        self.assertIn("طلبتَ «درج». لا يقيس ACS هذا البند", alone[0]["message"])
+        self.assertEqual(B.unmeasured_once([]), [])
+        names = ["%s رقم %d" % ("بند طويل من الوصف " * 6, n) for n in range(40)]
+        said = B.unmeasured_once(self.notes(*names))
+        self.assertGreater(len(said), 1)
+        self.assertTrue(all(len(n["message"]) <= 1000 for n in said))
+        together = " ".join(n["message"] for n in said)
+        self.assertTrue(all(together.count("«" + name + "»") == 1 for name in names))
+
+    def test_a_line_he_left_open_is_not_one_of_them(self):
+        row = dict(self.told("جلسة")[0], open=True)
+        self.assertNotIn("unmeasured", B._note(row, B._measured({}, row, None, "")[1]))
+
+
 class Baiti(unittest.TestCase):
     """Four docks at 4, 10, 39 and 46 m, thirteen zones with their areas."""
 

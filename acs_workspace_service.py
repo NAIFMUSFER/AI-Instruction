@@ -655,7 +655,7 @@ def view(store, project_id, actor_id, revision_id=None):
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],
                   "requirement_id": None, "room_ref": item.get("room_ref")}
-                 for item in (report.get("advisories") or [])[:128]]
+                 for item in BRIEF.unmeasured_once(report.get("advisories") or [])[:128]]
     result.update({"schema": SCHEMA, "ok": True, "brief": revision.brief,
                    "openings":openings,
                    "planning_assumptions":assumptions,

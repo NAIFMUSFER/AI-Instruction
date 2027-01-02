@@ -504,6 +504,10 @@ def findings(judgement):
             for d in missing(judgement) if not d.get("review_only")][:MAX_SENT]
 
 
+# The AI found it in the plan and the code could not prove the whole sentence (require_match).
+LOWERED = "لم نجد في القياسات أو الفتحات ما يثبت هذا الطلب كاملًا."
+FOUND = "وجدته المراجعة الآلية في التصميم، ولم يقسه ACS بنفسه."
+
 _RANK = {"met": 0, "unseen": 0, RECHECK: 0, "part": 1, "unmet": 2}
 
 
@@ -521,13 +525,20 @@ def fewer(before, after):
 
 def view(model):
     """The review page's rows: his request item by item, or None. ``stale``: the drawing has
-    changed since (an edit), so the page says it is an earlier one's."""
+    changed since (an edit), so the page says it is an earlier one's. ``found``: still to be
+    proved, yet the AI did find it there, so he is never told that the plan does not show it."""
     kept = of(model)
     if kept is None:
         return None
-    rows = [{"words": _text(d.get("words"), 200), "state": d.get("state"), "why": _text(d.get("why"), 300)}
+    found = lambda d: d["state"] == "unseen" and d.get("why") == LOWERED
+    rows = [{"words": _text(d.get("words"), 200), "state": d.get("state"),
+             **({"why": FOUND, "found": True} if found(d) else {"why": _text(d.get("why"), 300)})}
             for d in kept["demands"] if isinstance(d, dict) and d.get("state") in _RANK and d.get("words")]
     return {"demands": _review_window(rows), "stale": kept.get("layout") != _drawn(model)} if rows else None
+
+
+# «الدور الأرضي:» above a storey's rooms is a title, not a thing he asked for.
+_STOREY_TITLE = re.compile(r"(?:في )?ال(?:دور|طابق)(?: [ء-ي]{2,12}){1,2} ?:")
 
 
 def owner_view(model, brief):
@@ -541,16 +552,22 @@ def owner_view(model, brief):
         return page
     from textwrap import wrap
     rows = (page or {}).get("demands", [])
-    remainder = brief
+    rest = brief
     for item in sorted(rows, key=lambda d: len(d["words"]), reverse=True):
-        remainder = remainder.replace(item["words"], "\n", 1)
+        # Two quotes may share words («درج ومصعد» and «ومصعد متجاوران»): what either one took is taken.
+        at = rest.find(item["words"])
+        at = brief.find(item["words"]) if at < 0 else at
+        if at >= 0:
+            rest = rest[:at] + "\n" * len(item["words"]) + rest[at + len(item["words"]):]
     known = {_words_for_match(d["words"]) for d in rows}
     extra = []
-    for fragment in re.split(r"[،,؛;!?؟\n]|(?<!\d)\.(?!\d)", remainder):
+    for fragment in re.split(r"[،,؛;!?؟\n]|(?<!\d)\.(?!\d)", rest):
+        if _STOREY_TITLE.fullmatch(fragment.strip()):
+            continue
         key = _words_for_match(fragment)
         if not key or key in known or key in {"مع", "و", "في", "اريد", "ابي", "ابغي", "and", "with"}:
             continue
-        extra.extend({"words": chunk, "state": "unseen",
+        extra.extend({"words": chunk, "state": "unseen", "unread": True,      # nobody looked for it in the plan
                       "why": "لم نجد تحققًا مستقلًا من هذا الجزء من وصفك."}
                      for chunk in wrap(" ".join(fragment.split()), 200, break_on_hyphens=False))
     if not extra:
@@ -795,7 +812,7 @@ def require_match(model, brief, rows, *, managed=False):
         kept["demands"] = [{"state": "met", "words": brief}]
     for d in kept["demands"]:
         if d["state"] == "met" and not _covered(d["words"], d.get("evidence"), rooms, measures, types):
-            d.update(state="unseen", why="لم نجد في القياسات أو الفتحات ما يثبت هذا الطلب كاملًا.")
+            d.update(state="unseen", why=LOWERED)
     # A quote may leave out a symbol, so check the original brief too.
     pending = bool(kept.get("limited") or len(kept["demands"]) > MAX_DEMANDS
                    or _UNPROVED_OPERATOR.search(brief) or blocking or DW.grader_state(model)
