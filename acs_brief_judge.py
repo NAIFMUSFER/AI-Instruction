@@ -405,7 +405,14 @@ def result(text, brief, findings):
             continue
         words, why = _text(item.get("words"), 200), _plain_why(item.get("why"))
         at = " ".join(BRIEF.plain(words).split())
-        if not at or at in seen or at not in original:
+        if not at or at not in original:
+            continue
+        if at in seen:
+            # The same words for two storeys: the one that is missing is never dropped for the one that is there.
+            first = next(d for d in kept if " ".join(BRIEF.plain(d["words"]).split()) == at)
+            if _RANK[item["state"]] > _RANK[first["state"]]:
+                first.pop("evidence", None)
+                first.update(state=item["state"], **({"why": why} if why else {}))
             continue
         seen.add(at)
         proof = _evidence(item)
@@ -504,6 +511,11 @@ def findings(judgement):
             for d in missing(judgement) if not d.get("review_only")][:MAX_SENT]
 
 
+# The AI found it in the plan and the code could not prove the whole sentence (require_match).
+LOWERED = "لم نجد في القياسات أو الفتحات ما يثبت هذا الطلب كاملًا."
+UNREAD = "لم نجد تحققًا مستقلًا من هذا الجزء من وصفك."
+DIFFERS = "قياسات ACS تخالف هذا البند، والاختلاف مذكور في هذه الصفحة."
+
 _RANK = {"met": 0, "unseen": 0, RECHECK: 0, "part": 1, "unmet": 2}
 
 
@@ -521,37 +533,65 @@ def fewer(before, after):
 
 def view(model):
     """The review page's rows: his request item by item, or None. ``stale``: the drawing has
-    changed since (an edit), so the page says it is an earlier one's."""
+    changed since (an edit), so the page says it is an earlier one's. ``found``: still to be
+    proved, yet the AI did find it there, so he is never told that the plan does not show it.
+    ``recheck``: nobody looked for it in the plan; he looks for himself."""
     kept = of(model)
     if kept is None:
         return None
-    rows = [{"words": _text(d.get("words"), 200), "state": d.get("state"), "why": _text(d.get("why"), 300)}
+    # A managed design has no reading of its own: its one line is the brief, which nobody reported on.
+    read = any(name in kept for name in VERDICTS)
+    told = lambda d: {"why": _text(d.get("why"), 300)} if d["state"] != "unseen" or d.get("why") != LOWERED else \
+        {"why": LOWERED, "found": True} if read else {"why": UNREAD, "recheck": True}
+    rows = [{"words": _text(d.get("words"), 200), "state": d.get("state"), **told(d)}
             for d in kept["demands"] if isinstance(d, dict) and d.get("state") in _RANK and d.get("words")]
     return {"demands": _review_window(rows), "stale": kept.get("layout") != _drawn(model)} if rows else None
 
 
-def owner_view(model, brief):
+def _differing(rows, phrases):
+    """``rows`` where what ACS measured another way (``phrases``, his words for it) is not said as found."""
+    plain = lambda words: re.sub(r"^و(?=\w{3})", "", _words_for_match(words))
+    phrases = [p for p in map(plain, phrases) if p]
+    about = lambda words: any(re.search(r"(?<!\w)و?" + re.escape(p) + r"(?!\w)", words)
+                              or words in p and len(words) >= len(p) * .6 for p in phrases)
+    return [{"words": d["words"], "state": d["state"], "why": DIFFERS, "recheck": True}
+            if d.get("found") and about(plain(d["words"])) else d for d in rows]
+
+
+def owner_view(model, brief, differing=()):
     """Show omissions in the owner's words without manufacturing a positive finding.
+    ``differing``: his words for what the review measured and found another way.
     This projection is never fed back into the decision or a provider request.
     """
     page = view(model)
+    if page:
+        page["demands"] = _differing(page["demands"], differing)
     stamp = (of(model) or {}).get("match")
     if (not isinstance(stamp, dict) or not stamp.get("pending") or not isinstance(brief, str)
             or page and page["stale"]):
         return page
     from textwrap import wrap
     rows = (page or {}).get("demands", [])
-    remainder = brief
+    rest = brief
     for item in sorted(rows, key=lambda d: len(d["words"]), reverse=True):
-        remainder = remainder.replace(item["words"], "\n", 1)
+        # Two quotes may share words («درج ومصعد» and «ومصعد متجاوران»): what either one took is taken.
+        at = rest.find(item["words"])
+        at = brief.find(item["words"]) if at < 0 else at
+        if at >= 0:
+            rest = rest[:at] + "\n" * len(item["words"]) + rest[at + len(item["words"]):]
     known = {_words_for_match(d["words"]) for d in rows}
+    # «الدور الأرضي:» above a storey's rooms names a storey the plan has: a title, not a request.
+    storeys = {_words_for_match(level["name"]) for level in _dicts(model.get("levels")) if isinstance(level.get("name"), str)}
     extra = []
-    for fragment in re.split(r"[،,؛;!?؟\n]|(?<!\d)\.(?!\d)", remainder):
+    for fragment in re.split(r"[،,؛;!?؟\n]|(?<!\d)\.(?!\d)", rest):
+        title = re.fullmatch(r"\s*(?:في )?(.+?) ?:\s*", fragment)
+        if title and _words_for_match(title[1]) in storeys:
+            continue
         key = _words_for_match(fragment)
         if not key or key in known or key in {"مع", "و", "في", "اريد", "ابي", "ابغي", "and", "with"}:
             continue
-        extra.extend({"words": chunk, "state": "unseen",
-                      "why": "لم نجد تحققًا مستقلًا من هذا الجزء من وصفك."}
+        extra.extend({"words": chunk, "state": "unseen", "recheck": True,     # nobody looked for it in the plan
+                      "why": UNREAD}
                      for chunk in wrap(" ".join(fragment.split()), 200, break_on_hyphens=False))
     if not extra:
         return page
@@ -795,7 +835,7 @@ def require_match(model, brief, rows, *, managed=False):
         kept["demands"] = [{"state": "met", "words": brief}]
     for d in kept["demands"]:
         if d["state"] == "met" and not _covered(d["words"], d.get("evidence"), rooms, measures, types):
-            d.update(state="unseen", why="لم نجد في القياسات أو الفتحات ما يثبت هذا الطلب كاملًا.")
+            d.update(state="unseen", why=LOWERED)
     # A quote may leave out a symbol, so check the original brief too.
     pending = bool(kept.get("limited") or len(kept["demands"]) > MAX_DEMANDS
                    or _UNPROVED_OPERATOR.search(brief) or blocking or DW.grader_state(model)

@@ -1,7 +1,7 @@
 // The review's card «طلبك بندًا بندًا»: what the AI's reading of his description found in the
 // design, missing first, in his own words and plain Arabic (acs_brief_judge.view).
 import assert from 'node:assert/strict';
-import {REQUEST_MISSING,REQUEST_STALE,REQUEST_STATE,fillRecord,requestLead} from '../../public/app/ui/repair-record.mjs';
+import {REQUEST_FOUND,REQUEST_MISSING,REQUEST_STALE,REQUEST_STATE,fillRecord,requestLead} from '../../public/app/ui/repair-record.mjs';
 
 const made=[];
 const doc={getElementById:id=>made.find(n=>n.id===id)||null,createElement:mk};
@@ -43,7 +43,7 @@ fillRecord(anchor,{});
 assert.equal(box.hidden,true,'a version without a reading hides it');
 fillRecord(anchor,{brief_judgement:{demands:[{words:'',state:'met'},{words:'x',state:'constructor'},null]}});
 assert.equal(box.hidden,true);
-for(const said of [...Object.values(REQUEST_STATE),REQUEST_MISSING,REQUEST_STALE,requestLead({demands:DEMANDS})])assert.doesNotMatch(said,/[a-z]/i);
+for(const said of [...Object.values(REQUEST_STATE),REQUEST_FOUND,REQUEST_MISSING,REQUEST_STALE,requestLead({demands:DEMANDS})])assert.doesNotMatch(said.replace(/ACS/g,''),/[a-z]/i);
 for(const unproved of [true,false]){
   fillRecord(anchor,{brief_judgement:{demands:Array(61).fill(DEMANDS[0]),unproved}});
   assert.match(lead.textContent,/٦٠ بندًا/);
@@ -51,4 +51,24 @@ for(const unproved of [true,false]){
   assert.equal(fold.children[1].children.length,60);
   if(unproved)assert.match(lead.textContent,/مسودة/);
 }
+// Found by the AI and not proved by ACS: never said to be absent, and never said to be measured.
+// What nobody looked for is his to look at; only the AI's own word says that a plan does not show it.
+const FOUND=[{words:'أربعة مكاتب',state:'unseen',found:true,why:'لم نجد في القياسات ما يثبت هذا الطلب.'},
+  {words:'ستة مواقف',state:'unseen',found:true,why:'لم نجد في القياسات ما يثبت هذا الطلب.'},
+  {words:'غرفة هادئة',state:'unseen',recheck:true,why:'لم نجد تحققًا مستقلًا من هذا الجزء من وصفك.'}];
+for(const unproved of [true,false]){
+  fillRecord(anchor,{brief_judgement:{demands:[...FOUND,DEMANDS[0],DEMANDS[2]],unproved}});
+  const seen=box.children[4];
+  assert.deepEqual(lines(open),[['تأكد منه بنفسك: «غرفة هادئة»','لم نجد تحققًا مستقلًا من هذا الجزء من وصفك.'],
+    ['لا يظهر في المخطط: «واجهة حجر»','لا تظهر مادة الواجهة في المخطط.']]);
+  assert.deepEqual(lines(fold.children[1]),[['موجود: «مجلس كبير»']]);
+  assert.equal(seen.hidden,false);
+  assert.equal(seen.children[0].textContent,'ترى المراجعة الآلية أنه متحقق، ولم تثبته قياسات ACS (2)');
+  assert.deepEqual(lines(seen.children[1]),[['«أربعة مكاتب»'],['«ستة مواقف»']]);
+  assert.equal(lead.textContent,(unproved?'التصميم مسودة. ':'')+
+    'ترى المراجعة الآلية أن 3 من 5 من البنود المعروضة متحققة في التصميم، ولم تثبت قياسات ACS 2 منها. راجعها على الرسم قبل الاعتماد.');
+}
+fillRecord(anchor,{brief_judgement:{demands:DEMANDS,unproved:true}});
+assert.equal(box.children[4].hidden,true);
+assert.match(lead.textContent,/^التصميم مسودة\. لم نتأكد من مطابقة الوصف كله\./);
 console.log('PASS: his request is listed item by item, missing first, in plain Arabic');

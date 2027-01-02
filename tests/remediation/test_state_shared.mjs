@@ -123,13 +123,14 @@ function page(refusals=[]){
   const command={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:{changes:1},edit_notes:['n']};
   answer={revision_id:'R2',head:'R2',review_packet:{},semantic_diff:null,openings:[{kind:'dock'}],
     room_sizes:{clear:{'g/hall':[39.6,57.6]}},review_findings:[{code:'X'}],planning_assumptions:['a'],
-    brief:'مستودع',requirements:[],last_failed_job:{id:'J'},
+    brief_judgement:{demands:[{words:'مجلس',state:'met'}]},brief:'مستودع',requirements:[],last_failed_job:{id:'J'},
     designer_daily_limit:3,designer_remaining:1,designer_pending:1};
   const filled=await context.withView(command);
   assert.equal(JSON.stringify(calls),JSON.stringify([{action:'state',revision_id:'R2'}]),'the same version is read, by its id');
   assert.deepEqual(filled.openings,[{kind:'dock'}],'the dock doors come back');
   assert.deepEqual(filled.room_sizes,{clear:{'g/hall':[39.6,57.6]}},'the clear sizes come back');
   assert.equal(filled.review_findings.length,1);assert.deepEqual(filled.planning_assumptions,['a']);
+  assert.equal(filled.brief_judgement.demands.length,1,'his request item by item stays on the page after an approval');
   assert.deepEqual(filled.semantic_diff,{changes:1},'what the command answered stays');
   assert.deepEqual(filled.edit_notes,['n']);
   assert.deepEqual([filled.designer_daily_limit,filled.designer_remaining,filled.designer_pending],[3,1,1],

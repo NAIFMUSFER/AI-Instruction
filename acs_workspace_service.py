@@ -655,7 +655,7 @@ def view(store, project_id, actor_id, revision_id=None):
     findings += [{"code": item.get("code"), "severity": "advisory",
                   "message": ("ملاحظة استشارية لا تمنع الاعتماد: " + str(item.get("message") or ""))[:1000],
                   "requirement_id": None, "room_ref": item.get("room_ref")}
-                 for item in (report.get("advisories") or [])[:128]]
+                 for item in BRIEF.unmeasured_once(report.get("advisories") or [])[:128]]
     result.update({"schema": SCHEMA, "ok": True, "brief": revision.brief,
                    "openings":openings,
                    "planning_assumptions":assumptions,
@@ -688,7 +688,9 @@ def view(store, project_id, actor_id, revision_id=None):
     result["repairs"] = SH.view_rows(review_model)
     # His request item by item, as the AI read it against the design (acs_brief_judge).
     import acs_brief_judge as JUDGE
-    judged = JUDGE.owner_view(review_model, revision.brief)
+    # What ACS measured another way is in the findings above, so the card does not say that it was found.
+    differing = [stated[i["requirement_id"]].get("evidence") for i in report.get("issues") or [] if i.get("requirement_id") in stated]
+    judged = JUDGE.owner_view(review_model, revision.brief, [words for words in differing if isinstance(words, str)])
     unproved = ((result.get("authority") or {}).get("grader") or {}).get("why") in ("brief_review", "brief_changed")
     result["brief_judgement"] = judged and dict(judged, **({"unproved": True} if unproved else {}), demands=[
         dict(d, why=owner_words(d["why"], review_model).strip()) for d in judged["demands"]])

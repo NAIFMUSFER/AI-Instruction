@@ -5802,7 +5802,34 @@ def _mismatch(row, message):
 
 def _note(row, message):
     code = {SHAPE_METRIC: SHAPE_CODE, FEATURE_METRIC: FEATURE_CODE}.get(row.get("metric"), "BRIEF_NOT_COMPARED")
-    return {"code": code, "requirement_id": row.get("id"), "severity": "advisory", "message": message[:1000]}
+    told = {"unmeasured": str(row.get("label"))} if message == UNMEASURED % row.get("label") else {}
+    return {"code": code, "requirement_id": row.get("id"), "severity": "advisory", "message": message[:1000], **told}
+
+
+def unmeasured_once(notes, longest=900):
+    """``notes`` with the lines no measure holds yet said together, where the first of them stood:
+    one note that names them all, or a few when the names are long. Everything else stays as it is."""
+    told = [n for n in notes if isinstance(n.get("unmeasured"), str)]
+    if len(told) < 2:
+        return list(notes)
+    groups, names = [], []
+    for note in told:
+        name = "«" + note["unmeasured"] + "»"
+        if names and len("، ".join(names + [name])) > longest:
+            groups.append(names)
+            names = []
+        names.append(name)
+    groups.append(names)
+    said = [{"code": "BRIEF_NOT_COMPARED", "requirement_id": None, "severity": "advisory",
+             "message": "لا يقيس ACS هذه البنود من وصفك في المخطط بعد؛ راجعها بنفسك: " + "، ".join(group) + "."}
+            for group in groups]
+    out = []
+    for note in notes:
+        if note is told[0]:
+            out.extend(said)
+        elif not any(note is t for t in told):
+            out.append(note)
+    return out
 
 
 def _quote(row):
@@ -6139,6 +6166,7 @@ def _lacking(model, row, brief):
     return "mismatch", "طلبتَ «%s»، %s." % (meant, said), None, _told(row, drawn, tick, meant=meant)
 
 
+UNMEASURED = "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد."
 NOT_DRAWN = "ذكرتَ في وصفك «%s»، ولا يوجد في التصميم فراغ أو عنصر بهذا الاسم."
 
 
@@ -6167,7 +6195,7 @@ def _measured(model, row, used, brief):
         return "note", "كتبتَ «%s»، ولم يتضح لنا المقصود، ولم يؤكَّد قبل التصميم؛ راجعه في المخطط بنفسك. هذه ملاحظة لا تمنع الاعتماد." % (
             _cut_words(row.get("evidence"))), None
     if row.get("told") is True:       # a line of his list that no measure holds yet (acs_facts.start_rows)
-        return "note", "طلبتَ «%s». لا يقيس ACS هذا البند في المخطط بعد؛ راجعه بنفسك. هذه ملاحظة لا تمنع الاعتماد." % row.get("label"), None
+        return "note", UNMEASURED % row.get("label"), None
     if metric == SHAPE_METRIC and shape_drawn_of(row):
         # Stage 4: a curved or angled wall, a cut corner or a bay window is drawn on an
         # outside wall of its room (acs_shape_apply); said when it is not, or in part.

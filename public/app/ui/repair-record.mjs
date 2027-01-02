@@ -66,16 +66,23 @@ export function fillRepairs(anchor,rows,onAccept){
 
 // His request item by item, as the AI read the whole description against the design
 // (acs_brief_judge.view): what is missing first, each with why, then what was corrected
-// and not read again, then what a plan does not show, then what is there, folded.
+// and not read again or nobody looked for, then what a plan does not show, then what is there
+// and what the AI found there and ACS did not prove, each folded.
 // ``stale``: the drawing changed since it was read.
 export const REQUEST_TITLE='طلبك بندًا بندًا';
 export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',recheck:'تأكد منه بنفسك',unseen:'لا يظهر في المخطط',met:'موجود'};
+export const REQUEST_FOUND='ترى المراجعة الآلية أنه متحقق، ولم تثبته قياسات ACS';
 export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. ما يمنع الاعتماد مذكور في ملاحظات المراجعة.';
 export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل على التصميم.';
 
+// Where an item is listed: found by the AI, not proved; for him to look at; else its state.
+const standing=d=>d.found===true?'found':d.recheck===true?'recheck':d.state;
+
 export function requestLead(judged){
-  const list=judged.demands,n=state=>list.filter(d=>d.state===state).length,missing=n('unmet')+n('part');
-  const intro=judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
+  const list=judged.demands,n=state=>list.filter(d=>standing(d)===state).length,missing=n('unmet')+n('part'),found=n('found');
+  const intro=found?(judged.unproved?'التصميم مسودة. ':'')+'ترى المراجعة الآلية أن '+(n('met')+found)+' من '+list.length+
+      ' من البنود المعروضة متحققة في التصميم، ولم تثبت قياسات ACS '+found+' منها. راجعها على الرسم قبل الاعتماد.':
+    judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
     'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
   return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
     missing?REQUEST_MISSING:'',judged.stale===true?REQUEST_STALE:''].filter(Boolean).join(' ');
@@ -94,23 +101,28 @@ export function fillRequest(anchor,judged){
     const title=doc.createElement('h2'),fold=doc.createElement('details');
     title.id='cwRequestTitle';title.textContent=REQUEST_TITLE;
     fold.append(doc.createElement('summary'),doc.createElement('ul'));
-    box.append(title,doc.createElement('p'),doc.createElement('ul'),fold);
+    const seen=doc.createElement('details');seen.append(doc.createElement('summary'),doc.createElement('ul'));
+    box.append(title,doc.createElement('p'),doc.createElement('ul'),fold,seen);
     anchor.after(box);
   }
   box.hidden=!list.length;
   if(!list.length)return [];
-  const [lead,open,fold]=[box.children[1],box.children[2],box.children[3]];
+  const [lead,open,fold,seen]=[box.children[1],box.children[2],box.children[3],box.children[4]];
   const item=d=>{
-    const li=doc.createElement('li'),line=doc.createElement('p');line.textContent=REQUEST_STATE[d.state]+': «'+text(d.words)+'»';li.append(line);
+    const li=doc.createElement('li'),line=doc.createElement('p');line.textContent=REQUEST_STATE[standing(d)]+': «'+text(d.words)+'»';li.append(line);
     if(text(d.why)){const why=doc.createElement('p');why.className='cw-muted';why.textContent=text(d.why);li.append(why);}
     return li;
   };
-  const of=(...states)=>states.flatMap(s=>list.filter(d=>d.state===s)),met=of('met');
+  const of=(...states)=>states.flatMap(s=>list.filter(d=>standing(d)===s)),met=of('met'),found=of('found');
   lead.textContent=requestLead({demands:list,stale:judged.stale,unproved:judged.unproved});
   open.replaceChildren(...of('unmet','part','recheck','unseen').map(item));
   fold.hidden=!met.length;
   fold.children[0].textContent='الموجود في التصميم ('+met.length+')';
   fold.children[1].replaceChildren(...met.map(item));
+  seen.hidden=!found.length;
+  seen.children[0].textContent=REQUEST_FOUND+' ('+found.length+')';
+  // The fold's title says it once for all of them.
+  seen.children[1].replaceChildren(...found.map(d=>{const li=doc.createElement('li'),line=doc.createElement('p');line.textContent='«'+text(d.words)+'»';li.append(line);return li;}));
   return list;
 }
 

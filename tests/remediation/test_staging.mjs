@@ -118,6 +118,29 @@ assert.equal(givenKind({kind:'cabinet',w:1,d:.35,h:.7,y:1.4}),null,'a wall cupbo
   assert.equal(of(desks,'whiteboard').length,1,'and the board they look at');assert.equal(of(desks,'school_desk','desk').length,0,'no desk beside the ones stated');
   assert.equal(seated(dress('office',5,5,[piece('desk',2,2,1.6,.8,.75)]),'office').length,1,'a desk has its chair');
   assert.equal(of(dress('majlis',6,5,[piece('sofa',3,.6,2.4,.9,.8),piece('table',3,1.7,1,.6,.7)],'villa'),'chair').length,0,'a table before a sofa has its seat');
+  // A design gives a seat along a side wall as narrow and deep, with no word of its turn (2 Jan 2027: half
+  // the sofas of the saved designs). It keeps its place on the floor and is drawn along its long side.
+  const own=(items,kind)=>items.find(i=>i.given&&i.kind===kind),front=i=>[Math.sin(i.rot),Math.cos(i.rot)].map(v=>Math.round(v)),place=i=>footprint(i).map(v=>+v.toFixed(2));
+  const along=(role,given,kind,type='villa',more=[])=>{const i=own(dress(role,6,5,[given,...more],type),kind);
+    assert.deepEqual(place(i),[given.x-given.w/2,given.z-given.d/2,given.x+given.w/2,given.z+given.d/2].map(v=>+v.toFixed(2)),kind+': its place on the floor does not change');
+    return i;};
+  for(const [x,looks,edge] of [[.6,[1,0],'W'],[5.4,[-1,0],'E']]){
+    const sofa=along('lobby',piece('sofa',x,2.6,.8,2.2,.8),'sofa','office');
+    assert.ok(sofa.w===2.2&&sofa.d===.8&&sofa.edge===edge,'a sofa along a side wall is as wide as its long side, its back to that wall');
+    assert.deepEqual(front(sofa),looks,'and looks into the room');
+    const bed=along('bedroom',piece('bed_single',x<3?1.15:4.85,.65,2,1.1,.5),'bed');
+    assert.ok(bed.w===1.1&&bed.d===2&&bed.edge===edge,'a single bed lying along a wall has its head to the side wall');
+  }
+  const facing=along('living',piece('sofa',2,2.5,.9,2.2,.8),'sofa','villa',[piece('coffee_table',.8,2.5,.6,1.1,.4)]);
+  assert.deepEqual(front(facing),[-1,0],'a sofa with its table on one side looks at it, whichever wall is nearer');
+  const across=along('living',piece('sofa',3,.6,2.2,.9,.8),'sofa');
+  assert.ok(across.w===2.2&&across.rot===0,'a sofa given along its long side stays as it is');
+  const square=along('bedroom',piece('bed',1.15,2.5,2.1,1.8,.5),'bed');
+  assert.equal(square.w,2.1,'a double bed a little wider than it is long is no bed on its side');
+  const desk=along('office',piece('desk',1,2.5,.7,1.6,.75),'desk','office'),seat=of(dress('office',6,5,[piece('desk',1,2.5,.7,1.6,.75)]),'office_chair')[0];
+  assert.ok(desk.w===1.6&&desk.d===.7&&Math.abs(seat.z-2.5)<.01&&seat.x>1.4,'a desk along a side wall has its panels at its ends and its chair before it');
+  const pupils=dress('classroom',8,6,[piece('student_desk',2,1.5,.6,1.2,.75),piece('student_desk',6,1.5,.6,1.2,.75)],'school');
+  assert.equal(new Set(of(pupils,'chair').map(c=>front(c).join())).size,1,'desks of one class look one way');
   const bath=dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8)],'villa'),wc=bath.filter(i=>i.kind==='wc');
   assert.ok(wc.length===1&&wc[0].given&&of(bath,'vanity').length===1&&of(bath,'shower').length===1,'a WC stated alone has its basin and its shower');
   assert.equal(of(dress('bathroom',3,3,[piece('مرحاض',2.5,.5,.4,.7,.8),piece('مغسلة',.4,1.5,.5,.6,.9)],'villa'),'vanity','shower').length,0,'a basin of its own: nothing is added');

@@ -1470,6 +1470,10 @@ const bothWays=(i,rot)=>{const q=Math.abs(Math.sin(rot-i.rot))>.5;if(q)[i.w,i.d]
 // How far each side of a piece stands from the wall beyond it.
 function gapsOf(p,i){const[a,b,c,d]=footprint(i),f=faceOf(p);return{N:b-f,S:p.d-f-d,W:a-f,E:p.w-f-c};}
 const EDGE_OF=rot=>EDGES.find(e=>Math.cos(ROT[e]-rot)>.9);
+// A sofa given 0.8 m across and 2.2 m deep seats along its long side, and a single bed given 2 m across
+// and 1 m deep lies along it: turned a quarter, its back or its head to the nearer wall that way. They were
+// drawn stretched and facing another way, half the sofas of the saved designs (2 Jan 2027).
+const alongSide=(i,gap)=>{const back=EDGE_OF(i.rot),[a,b]=back==='N'||back==='S'?['W','E']:['N','S'];bothWays(i,ROT[!gap||gap[a]<=gap[b]?a:b]);};
 function settle(p){
   const mine=p.items.filter(i=>i.given&&quarterOf(i.rot||0)),away=(i,to)=>{const dx=to.x-i.x,dz=to.z-i.z,l=Math.hypot(dx,dz)||1;return(dx*Math.sin(i.rot)+dz*Math.cos(i.rot))/l<-.3;};
   for(const i of mine){
@@ -1486,8 +1490,13 @@ function settle(p){
       bothWays(i,ROT[EDGES.slice().sort((a,b)=>cost(a)-cost(b))[0]]);
     }else if(i.kind==='bed'){
       // the head to the wall when it is the foot that stands against one
+      if(i.w>i.d*1.25)alongSide(i,gap);
       const head=EDGE_OF(i.rot);if(gap[OPPOSITE[head]]<.35&&gap[head]>.8)i.rot=ROT[OPPOSITE[head]];
+    }else if(i.kind==='desk'){
+      // its panels at its two ends, not before the chair (attend puts that on a long side, alike for a whole row)
+      if(i.d>i.w*1.25)alongSide(i);
     }else if(i.kind==='chair'||i.kind==='armchair'||i.kind==='sofa'){
+      if(i.kind==='sofa'&&i.d>i.w*1.25)alongSide(i,gap);
       const reach=i.kind==='chair'?1.1:2.4,table=mine.filter(t=>(i.kind==='chair'?/table|desk/:/coffee|_table/).test(t.kind)&&Math.hypot(t.x-i.x,t.z-i.z)<reach+Math.max(t.w,t.d)/2)
         .sort((m,n)=>Math.hypot(m.x-i.x,m.z-i.z)-Math.hypot(n.x-i.x,n.z-i.z))[0],back=EDGE_OF(i.rot);
       if(table?away(i,nearestOf(table,i)):i.kind!=='chair'&&gap[OPPOSITE[back]]<.45&&gap[back]>gap[OPPOSITE[back]]+.5)i.rot=ROT[OPPOSITE[back]];
