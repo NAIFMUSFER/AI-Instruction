@@ -107,6 +107,9 @@ console.log('PASS member studio panel words and versions');
   assert.equal(fitoutText({additions:0,removals:0,changes:['تغيّر اسم «أ» إلى «ب»','أُزيل «ج»'],more:0}),'ما تغيّر: تغيّر اسم «أ» إلى «ب»، أُزيل «ج».');
   assert.match(fitoutText({additions:1,added:[['كرسي',1]],removals:0,changes:['أُزيل «ج»'],more:3}),/كرسي · ما تغيّر: أُزيل «ج»، وتغييرات أخرى عددها 3\.$/);
   assert.match(fitoutText({...data.edit_preview,seating_overlap:true}),/تتداخل حدود/);
+  // «خل غرف النوم ٤» on a plan that has four: his request changed, and that is said first.
+  assert.equal(fitoutText({additions:0,removals:0,asked:'غيّر تعديلك بالكتابة طلبك: غرف النوم من 5 إلى 4. تُراجع هذه النسخة على طلبك الجديد.'}),
+    'غيّر تعديلك بالكتابة طلبك: غرف النوم من 5 إلى 4. تُراجع هذه النسخة على طلبك الجديد. · لم نرصد فرقًا في الغرف وفتحاتها ولا في الأثاث مقارنةً بالنسخة السابقة.');
   assert.equal(draftSummary(data,packet),fitoutText(data.edit_preview));
   const [wall,plan]=structuredClone([data,packet]);
   const note='إضافة سور بارتفاع 2.4 م وعدد فتحات 1';

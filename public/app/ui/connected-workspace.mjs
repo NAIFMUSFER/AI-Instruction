@@ -1695,7 +1695,7 @@ async function designFull(){
     notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
-  if(read&&!read.command()&&typePick.ask())return;      // the reading failed, and he starts from his words alone
+  if(read&&!read.command()&&typePick.ask()){status('لم يبدأ التصميم بعد. اختر نوع المبنى، ثم اضغط «صمّم المشروع بالكامل».');return;}      // the reading failed, and he starts from his words alone
   // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
   // With the reading, its lines stand for what the page's own rules read in his words: only his boxes go beside it.
   const reading=read?.command(),said=reading?read.clashes():holds?.said||[],rows=reading?stated.requirements.filter(r=>r.source_id==='brief:form'):stated.requirements;

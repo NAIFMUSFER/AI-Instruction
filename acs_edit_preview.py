@@ -193,6 +193,12 @@ def edit_preview(ws, revision, history):
         lines = []   # an older plan with a part missing: told as before
     if lines:
         result['changes'], result['more'] = lines[:_SHOWN], max(0, len(lines) - _SHOWN)
+    # «خل غرف النوم ٤» on a plan that has four: nothing drawn differs, and his request does.
+    from acs_plan_bridge import CHAT_FOLLOWED_LEAD
+    notes = lambda m: [a for a in (m.get('meta') or {}).get('assumptions') or [] if isinstance(a, str) and a.startswith(CHAT_FOLLOWED_LEAD)]
+    asked = [a for a in notes(model) if a not in notes(old)]
+    if asked:
+        result['asked'] = asked[0]
     if result['total'] <= _MAX and any(_seating_overlap(room) for _, room in _rooms(model)):
         result['seating_overlap'] = True
     return result

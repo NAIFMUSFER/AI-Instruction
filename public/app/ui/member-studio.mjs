@@ -340,6 +340,7 @@ export function fitoutText(preview){
   if(Array.isArray(preview.changes)&&preview.changes.length)
     changes.push('ما تغيّر: '+preview.changes.join('، ')+(preview.more?'، وتغييرات أخرى عددها '+preview.more:'')+'.');
   if(!changes.length)changes.push('لم نرصد فرقًا في الغرف وفتحاتها ولا في الأثاث مقارنةً بالنسخة السابقة.');
+  if(typeof preview.asked==='string')changes.unshift(preview.asked);
   if(preview.seating_overlap)changes.push('تتداخل حدود بعض الكراسي والطاولات في المسقط.');
   return changes.join(' · ');
 }

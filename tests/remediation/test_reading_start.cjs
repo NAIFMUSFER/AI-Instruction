@@ -241,7 +241,7 @@ async function comingBack(K){
  assert.equal(readings().length,1);
  // other words while it runs: the old reading ends first, then these are read
  await leave(K,page);await ask(page,LONG);
- await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('ننهي أولًا قراءة بدأت قبل هذه'),null,{timeout:8000});
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('تعمل الآن قراءة بدأتها قبل هذه'),null,{timeout:8000});
  await K.shot(page,'393-8-other-first');
  server.held=false;await list(page);assert.deepEqual(readings().map(x=>x.brief),[HOME,LONG]);assert.ok((await lines(page)).includes('3 أدوار'));
  await leave(K,page);
@@ -453,6 +453,8 @@ async function building(K){
  assert.match(await page.locator('#cwPaidConfirmNotDone').innerText(),/لم نقرأ/);
  await page.locator('#cwConfirmGenerate').click();await page.locator('#cwTypeAsk').waitFor({state:'visible',timeout:10000});
  assert.match(await page.locator('#cwTypeAskText').innerText(),/^هل تقصد «سكني»/);assert.deepEqual(server.designs,[],'nothing is sent before he answers');
+ // He pressed the start: that nothing began, and the way on, are said.
+ await K.says(page,'لم يبدأ التصميم بعد. اختر نوع المبنى، ثم اضغط «صمّم المشروع بالكامل».',10000);
  // Answered there, the choice is his: the next start goes.
  await page.locator('#cwTypeAsk [data-answer="residential"]').click();assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);assert.deepEqual(context.outside,[]);
 }
