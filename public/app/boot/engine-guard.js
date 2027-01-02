@@ -1042,6 +1042,7 @@ window.ACS = { ready:false, pending:null, guest:!!(window.ACS_AUTH&&window.ACS_A
     function asked(action){
       if(panel.getAttribute('data-engine-state')!=='unavailable'||byId('acsGuestFallback')!==panel)return;
       intro.pending=null;
+      if(intro.words&&intro.carry){intro.carry(intro.words);intro.words="";}   // the simple studio finds what he wrote
       if(action==='sample')setPlan('villa');
       else if(action==='try')location.assign('/?guest=1&new=1');
     }

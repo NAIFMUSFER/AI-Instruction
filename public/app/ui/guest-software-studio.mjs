@@ -147,7 +147,10 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   document.body.classList.add('acs-guest-software');
   // FM-5: the landing index.html draws on a first visit gives way to the visitor's own
   // design here, as before it was drawn with the page (this studio never showed it).
-  window.ACS_LANDING?.adopt?.();
+  // What he wrote on it goes to the description's box here.
+  const landing=window.ACS_LANDING, written=landing?.words||$('guestIntroBrief')?.value.trim()||'';
+  if(landing)landing.words='';
+  landing?.adopt?.();
   $('guestIntro')?.remove();
   document.documentElement.classList.remove('acs-landing');
   // Avoid re-showing the classic boot fallback after software recovery.
@@ -251,7 +254,10 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   review.id='guestClarifications';
   $('guestSoftwareSubmit').before(review);
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
-  returnGuestBrief(description);
+  if(written){
+    description.value=written;description.dispatchEvent(new Event('input',{bubbles:true}));
+    journey('brief_started',{surface:'visitor'});
+  }else returnGuestBrief(description);
   decisions.render();
   studio.addEventListener('click',event=>carryGuestBrief(event,refusedText?{value:refusedText}:description,message=>{
     const error=$(revision.open?'guestRevisionError':'guestSoftwareError');

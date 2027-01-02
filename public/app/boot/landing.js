@@ -13,7 +13,8 @@
        (#guestIntro) is drawn at once by app.css, and its picture is fetched first.
    Until the studio takes the landing over (guest-workspace.js introCard calls
    ACS_LANDING.adopt()), its buttons work from here: the card closes, and what was
-   asked («جرّب بدون حساب», «تجوّل في الفيلا التجريبية») is done when the studio opens.
+   asked («ارسم مسودتي», «تجوّل في الفيلا التجريبية») is done when the studio opens, with
+   the words he wrote in the card's box (owner 2 January 2027).
    ============================================================ */
 (function(){
   "use strict";
@@ -21,6 +22,8 @@
   // The same key names as engine-guard.js and guest-workspace.js (test_landing_boot.mjs).
   var SESSION_KEY="acs_supabase_session_v1",RECOVERY_KEY="acs_password_recovery_v1";
   var INTRO_KEY="acs_intro_seen_v3",INTRO_LEFT="acs_intro_left_v2",PROJECT_HINT="acs_guest_has_project_v2";
+  // ... and as ui/guest-brief-transfer.mjs, which carries a description to an account.
+  var CARRY_KEY="acs_carry_brief",CARRY_ORIGIN="acs_carry_origin";
   function hasKey(key){try{for(var i=0;i<localStorage.length;i++)if(localStorage.key(i)===key)return true;}catch(e){}return false;}
   function stored(key){try{return localStorage.getItem(key);}catch(e){return null;}}
   function leftThisVisit(){try{return sessionStorage.getItem(INTRO_LEFT)==="1";}catch(e){return false;}}
@@ -48,7 +51,7 @@
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,swap:swap,forget:forget,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,words:"",carry:carry,say:say,swap:swap,forget:forget,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){
@@ -78,9 +81,24 @@
     document.head.appendChild(picture);
   }catch(e){}
   function card(){return document.getElementById("guestIntro");}
+  // His words, kept for the next page of this tab as carryGuestBrief keeps them once the studio is open.
+  function carry(text){
+    try{
+      var entry=window.navigation&&window.navigation.currentEntry;
+      sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);
+      sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify({at:Date.now(),entry:entry?entry.key:undefined,open:hasKey(SESSION_KEY)}));
+      sessionStorage.setItem(CARRY_KEY,text);
+      return true;
+    }catch(e){
+      try{sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);}catch(x){}
+      return false;
+    }
+  }
+  function say(text){var p=document.getElementById("guestIntroSaid");if(p){p.textContent=text;p.hidden=!text;}}
+  function written(){var b=document.getElementById("guestIntroBrief");return b&&b.value?b.value.trim():"";}
   function dismiss(action){
     var c=card();
-    state.pending=action;leave();
+    state.pending=action;state.words=written();leave();
     if(c&&c.parentNode)c.parentNode.removeChild(c);
     html.classList.remove("acs-landing");
     detach();
@@ -100,7 +118,11 @@
     else if(t.id==="guestIntroTry")dismiss("try");
     else if(t.id==="guestIntroSample")dismiss("sample");
     else if(t.id==="guestIntroSwap")swap(c,t);
-    else if(t.id==="guestIntroStart")leave();   // the link goes on to sign-up
+    else if(t.id==="guestIntroStart"||t.id==="guestIntroSignin"){   // the link goes on to the account's card, with his words
+      var plain=!(e.button>0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey);
+      if(plain&&written()&&!carry(written())){e.preventDefault();say("تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.");return;}
+      if(t.id==="guestIntroStart")leave();
+    }
   }
   // Touching anything outside the card means the visitor has begun, as in the studio.
   function onPointer(e){var c=card();if(c&&!c.contains(e.target))dismiss("close");}
