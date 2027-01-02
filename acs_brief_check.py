@@ -8267,7 +8267,8 @@ def settles_as_drawn(model, brief, requirements, text, told):
 
 
 def _row_text(row):
-    return json.dumps({k: v for k, v in row.items() if k != "read_by"} if isinstance(row, dict) else row, sort_keys=True, ensure_ascii=False)
+    """What ``row`` says, whoever read it and wherever its words stand: a row that only moved in the brief is no new one."""
+    return json.dumps({k: v for k, v in row.items() if k not in ("read_by", "source_span")} if isinstance(row, dict) else row, sort_keys=True, ensure_ascii=False)
 
 
 def follow_chat_request(before, candidate, brief, requirements, text, told=None):

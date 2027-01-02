@@ -1041,6 +1041,21 @@ class AtLeast(Differences):
                 self.assertEqual(self.edit(head, "مطبخ واحد يكفي", (2, 1, "مطبخ واحد يكفي"), change="none"), ([was[0], "مطبخ واحد في كل شقة"], []))
                 stands(self.after)
 
+    def test_a_line_that_only_moved_is_no_new_line(self):
+        """«4 غرف نوم تكفي» on a plan that has 4: his line follows, whatever a line after the note of an earlier edit lacks."""
+        for note in ("", "\n" + BC.CHAT_UNCLEAR + "طلبتَ في تعديلك «أضف غرفة نوم»، ولم نجد ذلك في التصميم الجديد."):
+            with self.subTest(note=bool(note)):
+                brief = "فيلا فيها 6 غرف نوم" + note + "\nقرار المالك في المراجعة (بدل 1): المجالس: 3"
+                def row(i, said, family, n, **more):
+                    at = brief.index(said)
+                    return {"id": i, "metric": "stated_room_count", "family": family, "expected": n, "shown": str(n), "label": said, "source": "requested", "source_id": BC.READ_MARK,
+                            "read_by": BC.READ_MARK, "confirmed": True, "evidence": said, "source_span": {"start": at, "end": at + len(said)}, **more}
+                rows = [row("read-1", "6 غرف نوم", "bedroom", 6), row("read-2", "المجالس: 3", "majlis", 3, source_id="review:owner")]
+                lines = BC.his_lines(rows, brief)
+                after = BC.settles_as_drawn(VILLA, brief, rows, "4 غرف نوم تكفي", [{"line": 1, "to": 4, "quote": "4 غرف نوم تكفي", "of": lines[0]}])
+                self.assertIsNotNone(after)
+                self.assertEqual(BC.his_lines(after[1], after[0]), ["4 غرف نوم", lines[1]])
+
     def test_a_line_read_from_a_note_keeps_no_place(self):
         note = "\n" + BC.CHAT_UNCLEAR + "طلبتَ في تعديلك «بدون مسبح»، ولم يتضح."
         brief = "فيلا فيها مجلس" + note + "\nطلبك في التعديل بالكتابة: المجلس دائري" + note + "\nمصعد"
