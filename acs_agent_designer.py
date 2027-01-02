@@ -126,7 +126,7 @@ CHECK_DATA = ("acs_room_words.json", "acs_room_minimums.json", "acs_programs.jso
 ENV_PIP = (
     "arabic-reshaper==3.1.0", "python-bidi==0.6.12", "matplotlib==3.10.7", "numpy==2.4.4",
     "ezdxf==1.4.4", "shapely==2.2.0", "trimesh==5.2.2", "pygltflib==1.16.5", "pypdf==7.4.2",
-    "pillow==13.0.0", "fonttools==4.65.0",
+    "pillow==13.1.0", "fonttools==4.65.0",
 )
 CHECKS_DIR = "/mnt/session/uploads/acs_checks"
 OUTPUTS_DIR = "/mnt/session/outputs"
