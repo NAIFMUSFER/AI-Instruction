@@ -9,7 +9,9 @@
 //    the device still comes back, its own description above them;
 //  - «أنشئ حسابًا» takes them to the account's card, before the studio opens and after it, and
 //    «الرئيسية» brings them back to the box; where the browser keeps nothing, he is told;
-//  - a browser without 3D takes them to the simple studio;
+//  - on a slow link the waiting page's own ways on, and a reload, keep them (independent look, 2 January 2027);
+//  - a reload of the first page, Back from its foot links and «الرئيسية» there keep the box as it was;
+//  - a browser without 3D takes them to the simple studio, and a project saved on the device stays as it is;
 //  - with nothing written, the press opens the description (test_guest_intro.cjs), and the box
 //    and the buttons fit the screen at the usual sizes.
 // Needs public/vendor (tools/netlify-build.sh). Served from the repository at the official
@@ -94,6 +96,63 @@ async function early(browser){
  console.log('PASS written and pressed before the studio opens: drawn from when it does');
 }
 
+// The slow phone this page is drawn for: pressed, and the studio is still on its way when the waiting page comes.
+async function waiting(browser){
+ const arrive=async(text,press,after)=>{
+  const {context,page,errors,backend,open}=await held(browser);
+  await box(page).fill(text);
+  await page.locator('#guestIntroTry').tap();
+  await press(page);open();await after(page);
+  assert.deepEqual(errors,[]);assert.deepEqual(backend,[]);
+  await context.close();
+ };
+ const drawn=async page=>{await page.locator('#guestConfirmDraw').waitFor();assert.equal(await words(page),FLATS);};
+ const tap=selector=>async page=>{await page.locator(selector).tap({timeout:30000});};
+ await arrive(FLATS,async page=>{page.reload().catch(()=>{});await page.waitForLoadState('commit');await page.locator('#acsGuestFallback').waitFor();},drawn);
+ await arrive(FLATS,tap('#guestFallbackReload'),drawn);
+ await arrive(FLATS,tap('#guestFallbackLocal'),async page=>{
+  await page.waitForURL('**/?guest=1&project=*');await ready(page);
+  assert.equal(await words(page),FLATS);assert.equal(await page.locator('#descText').isVisible(),true,'in sight');
+ });
+ await arrive(VILLA,tap('#guestFallbackSignin'),async page=>{
+  await page.locator('#acsAuthKept').filter({hasText:'وصفك محفوظ معك'}).waitFor();
+  await page.goBack();await ready(page);
+  await page.waitForFunction(text=>document.getElementById('descText').value===text,VILLA);
+  assert.equal(await page.locator('#descText').isVisible(),true,'Back: in sight');
+ });
+ console.log('PASS on a slow link his words outlast the waiting page: tried again, simplified, the account and Back');
+}
+
+async function again(browser,size){
+ const {context}=await G.guestContext(browser,size,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ const kept=async said=>{await box(page).waitFor();await page.waitForFunction(text=>document.getElementById('guestIntroBrief')?.value===text,VILLA,{timeout:5000}).catch(()=>{});
+  assert.equal(await box(page).inputValue(),VILLA,size.name+': '+said);await ready(page);assert.equal(await box(page).inputValue(),VILLA,size.name+': '+said+', the studio open');};
+ await box(page).fill(VILLA);
+ await page.reload();await kept('a reload');
+ await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await page.goBack();await kept('Back from the prices');
+ await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await G.press(page,size,'.return-nav a[href="/?intro=1"]');await kept('«الرئيسية»');
+ await box(page).fill('');await page.reload();await box(page).waitFor();await ready(page);
+ assert.equal(await box(page).inputValue(),'','what he emptied stays empty');
+ assert.deepEqual(errors,[]);
+ await context.close();
+ console.log('PASS '+size.name+': a reload, Back and «الرئيسية» leave the box as he wrote it');
+}
+
+// A refusal leaves the keyboard on the button it answers, as a press in the studio does.
+async function refused(browser){
+ const size=G.SIZES[1],{context}=await G.guestContext(browser,size,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ await box(page).fill('عمارة سكنية');
+ await page.locator('#guestIntroTry').focus();await page.keyboard.press('Enter');
+ await page.locator('#guestIntro').waitFor({state:'detached'});
+ await page.waitForFunction(()=>document.activeElement?.closest('#acsPanelMake'),null,{timeout:5000});
+ assert.deepEqual(errors,[]);await context.close();
+ console.log('PASS a computer\'s keyboard stays in the description after the press');
+}
+
 async function closed(browser,size){
  // His own project is on the device, with its description; he comes to the first page by «الرئيسية».
  const {context}=await G.guestContext(browser,size,ORIGIN);
@@ -170,6 +229,30 @@ async function without3d(browser){
  console.log('PASS without 3D the simple studio opens with his words');
 }
 
+// A building saved on the device, and a browser that cannot run the 3D: his new words are not hidden under it.
+async function savedWithout3d(browser){
+ const {context}=await G.guestContext(browser,PHONE,ORIGIN);
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
+ await page.goto(ORIGIN+'/?guest=1&new=1');
+ await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+ const home=page.url();
+ await page.fill('#descText',FLATS);await page.locator('#guestSoftwareSubmit').tap();await page.locator('#guestConfirmDraw').tap();
+ await page.locator('#guestSaveStatus').filter({hasText:'محفوظ على هذا الجهاز'}).waitFor();
+ const STORE='مستودع 30 × 40 م';
+ await page.goto(home+'&intro=1',{waitUntil:'commit'});
+ await box(page).fill(STORE);   // the 3D fails while he writes, or just after his press: the same end
+ const id=new URL(home).searchParams.get('project');
+ await page.waitForURL(url=>url.searchParams.has('project')&&url.searchParams.get('project')!==id);   // a project of their own
+ await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
+ assert.equal(await words(page),STORE);
+ assert.equal(await page.locator('#descText').isVisible(),true,'his new words are in sight');
+ await page.goto(home);
+ await page.locator('#guestSoftwareResult').waitFor();
+ assert.match(await page.locator('#guestSoftwareFacts').innerText(),/20 × 25/,'the saved building is as it was');
+ assert.deepEqual(errors,[]);await context.close();
+ console.log('PASS without 3D and with a building saved: his new words open a project of their own');
+}
+
 async function fits(browser){
  for(const [width,height] of [[360,640],[360,740],[375,667],[393,852],[430,932],[768,1024],[820,1180],[834,1112],[1024,768],[1280,720],[1440,900]]){
   const {context}=await G.guestContext(browser,{name:'x',viewport:{width,height}},ORIGIN);
@@ -195,13 +278,16 @@ async function fits(browser){
    if(want('draws'))await draws(browser,size);
    if(want('villa'))await villa(browser,size);
    if(want('closed'))await closed(browser,size);
+   if(want('again'))await again(browser,size);
   }
+  if(want('waiting'))await waiting(browser);
+  if(want('refused'))await refused(browser);
   if(want('early'))await early(browser);
   if(want('account'))await account(browser);
  }finally{await browser.close();}
  if(want('simple')){
   const flat=await PW.launch({args:['--disable-webgl']});
-  try{await without3d(flat);}finally{await flat.close();}
+  try{await without3d(flat);await savedWithout3d(flat);}finally{await flat.close();}
  }
  console.log('PASS test_first_page_box');
 })().catch(error=>{console.error(error);process.exit(1);});

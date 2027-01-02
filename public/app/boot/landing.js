@@ -15,6 +15,8 @@
    ACS_LANDING.adopt()), its buttons work from here: the card closes, and what was
    asked («ارسم مسودتي», «تجوّل في الفيلا التجريبية») is done when the studio opens, with
    the words he wrote in the card's box (owner 2 January 2027).
+   Until the studio has those words, this file keeps them: with the page (a reload, or Back) and with
+   any link that leaves it (the account, the prices, the waiting page's own ways on).
    ============================================================ */
 (function(){
   "use strict";
@@ -51,14 +53,19 @@
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,words:"",carry:carry,say:say,swap:swap,forget:forget,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,words:"",carry:carry,keep:keep,say:say,swap:swap,forget:forget,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){
     var t=e.target,gallery=t&&t.tagName==="IMG"&&t.closest?t.closest("#guestIntro .guest-intro-gallery"):null;
     if(gallery)gallery.hidden=true;
   },true);
+  if(guest)document.addEventListener("click",onLink);
+  var kept=guest?keptHere():null,brought="";
+  if(kept||landing)brought=takeCarried();   // one way in: what this page kept, else what a link took from it
   if(!landing){
+    // Opened again before the studio took his words: it does now what he had pressed.
+    if(kept){state.words=kept.text.trim();state.pending=kept.action||"close";}
     // Not this visit: the card index.html writes is not left, hidden, in the page (the
     // studio, when it opens, finds none; a member's model tools never look for it).
     document.addEventListener("readystatechange",function drop(){
@@ -80,7 +87,60 @@
     picture.setAttribute("fetchpriority","high");
     document.head.appendChild(picture);
   }catch(e){}
+  brought=kept?kept.text:brought;
+  if(brought){   // in the box as soon as it is drawn, before he can write in it again
+    var fill=new MutationObserver(function(){
+      var b=document.getElementById("guestIntroBrief");if(!b)return;
+      fill.disconnect();if(!b.value){b.value=brought;keep(brought);}
+    });
+    fill.observe(html,{childList:true,subtree:true});
+  }
+  document.addEventListener("input",function(e){if(e.target&&e.target.id==="guestIntroBrief")keep(e.target.value);});
   function card(){return document.getElementById("guestIntro");}
+  // His words stay with this page of the tab, as the description's own box keeps its text
+  // (ui/brief-decisions.mjs), until the studio has them; with what he pressed, if he did.
+  function keep(text,action){
+    try{
+      var now=history.state,next={};
+      if(!text&&!(now&&now.acsFirst))return;
+      for(var k in now)if(k!=="acsFirst")next[k]=now[k];
+      if(text)next.acsFirst={text:text,action:action||""};
+      history.replaceState(next,"");
+    }catch(e){}
+  }
+  function keptHere(){try{var it=history.state.acsFirst;return it.text.trim()?it:null;}catch(e){return null;}}
+  // Words a link took along come back with «الرئيسية» (the rules of ui/guest-brief-transfer.mjs takeGuestBrief,
+  // for this page: the same tab, straight from the page they left, within a quarter of an hour).
+  function takeCarried(){
+    try{
+      var text=sessionStorage.getItem(CARRY_KEY),from=JSON.parse(sessionStorage.getItem(CARRY_ORIGIN)),age=Date.now()-from.at,nav=window.navigation;
+      if(!text||from.owner||from.google||window.opener||!(age>=0&&age<15*60*1000))return "";
+      if(from.entry&&nav){
+        var way=nav.entries().slice(0,nav.currentEntry.index+1),at=way.map(function(x){return x.key;}).indexOf(from.entry);
+        if(at<0||way.slice(at+1).some(function(x){
+          var u=new URL(x.url);
+          return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+        }))return "";
+      }
+      sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);
+      return text;
+    }catch(e){return "";}
+  }
+  // A link to another page, with his words not in the studio yet: they go along. The account's card must
+  // have them, or he stays and is told; a page he only reads opens either way, and Back has them.
+  function onLink(e){
+    var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,c=card(),inside=!!(a&&c&&c.contains(a));
+    if(!a||e.defaultPrevented||e.button>0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||(a.target&&a.target!=="_self")
+      ||!/^\/(?:$|[?#]|[\w-]+\.html|install\/)/.test(a.getAttribute("href")))return;
+    var text=inside?written():state.words;
+    if(text){
+      keep(text,inside?"":"close");
+      if(!carry(text)&&inside&&/[?&]signin=1/.test(a.getAttribute("href"))){
+        e.preventDefault();say("تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.");return;
+      }
+    }
+    if(a.id==="guestIntroStart")leave();
+  }
   // His words, kept for the next page of this tab as carryGuestBrief keeps them once the studio is open.
   function carry(text){
     try{
@@ -98,7 +158,7 @@
   function written(){var b=document.getElementById("guestIntroBrief");return b&&b.value?b.value.trim():"";}
   function dismiss(action){
     var c=card();
-    state.pending=action;state.words=written();leave();
+    state.pending=action;state.words=written();leave();keep(state.words,action);
     if(c&&c.parentNode)c.parentNode.removeChild(c);
     html.classList.remove("acs-landing");
     detach();
@@ -118,11 +178,6 @@
     else if(t.id==="guestIntroTry")dismiss("try");
     else if(t.id==="guestIntroSample")dismiss("sample");
     else if(t.id==="guestIntroSwap")swap(c,t);
-    else if(t.id==="guestIntroStart"||t.id==="guestIntroSignin"){   // the link goes on to the account's card, with his words
-      var plain=!(e.button>0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey);
-      if(plain&&written()&&!carry(written())){e.preventDefault();say("تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.");return;}
-      if(t.id==="guestIntroStart")leave();
-    }
   }
   // Touching anything outside the card means the visitor has begun, as in the studio.
   function onPointer(e){var c=card();if(c&&!c.contains(e.target))dismiss("close");}

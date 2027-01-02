@@ -149,7 +149,6 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   // design here, as before it was drawn with the page (this studio never showed it).
   // What he wrote on it goes to the description's box here.
   const landing=window.ACS_LANDING, written=landing?.words||$('guestIntroBrief')?.value.trim()||'';
-  if(landing)landing.words='';
   landing?.adopt?.();
   $('guestIntro')?.remove();
   document.documentElement.classList.remove('acs-landing');
@@ -256,8 +255,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
   if(written){
     description.value=written;description.dispatchEvent(new Event('input',{bubbles:true}));
-    journey('brief_started',{surface:'visitor'});
-  }else returnGuestBrief(description);
+    if(landing){landing.words='';landing.keep?.('');}
+  }
+  if(written||returnGuestBrief(description))journey('brief_started',{surface:'visitor'});
   decisions.render();
   studio.addEventListener('click',event=>carryGuestBrief(event,refusedText?{value:refusedText}:description,message=>{
     const error=$(revision.open?'guestRevisionError':'guestSoftwareError');
@@ -403,6 +403,9 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   window.ACS.exportModel=()=>model;
   try {
     storage=await openGuestDraft(draftScope);
+    // What he wrote on the first page is another building: the saved one stays as it is, and his words
+    // open a project of their own, where he sees them.
+    if(storage.model&&written&&landing?.carry?.(description.value.trim())){location.assign('/?guest=1&new=1');return;}
     if(storage.model){present(storage.model);journey('preview_shown',{surface:'visitor'});}
     saveStatus.textContent=storage.model?'استُعيد المشروع من هذا الجهاز':'مسودة محلية جديدة';
   } catch{saveStatus.textContent='تعذّرت قراءة التخزين المحلي. يمكنك التصميم وتنزيل النتيجة.';}

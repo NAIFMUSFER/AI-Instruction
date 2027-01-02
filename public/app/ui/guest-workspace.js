@@ -568,8 +568,7 @@ async function openGuestWorkspace() {
   let refusedText = '';
   $('descText')?.addEventListener('input', () => { refusedText = ''; });
   document.addEventListener('click', event => {
-    const first = event.target?.closest?.('#guestIntro') ? $('guestIntroBrief') : null;   // what he wrote on the first page
-    if (first?.value.trim()) return carryGuestBrief(event, first, text => window.ACS_LANDING?.say?.(text));
+    if (event.target?.closest?.('#guestIntro') && $('guestIntroBrief').value.trim()) return;   // the first page's words: boot/landing.js
     carryGuestBrief(event, refusedText ? { value: refusedText } : $('descText'),
       text => feedbackMessage(text, copySteps(refusedText || $('descText').value, writeAgain)));
   }, true);
@@ -612,16 +611,24 @@ async function openGuestWorkspace() {
   // What he wrote on the first page, in the description's own box, drawn when he asked for that.
   // It waits for his saved project to come back first: that fills the same box, and words put there
   // before it would leave the project closed. A saved description stays above words he did not send.
+  // Until then boot/landing.js keeps them, for a reload or a link pressed meanwhile.
   takeWords = (words, draw, show = draw) => {
     journey('brief_started', { surface: 'visitor' });
+    const early = window.ACS_LANDING, soon = 'وصلنا وصفك، نفتحه الآن…';
+    if (early) { early.words = words; early.keep?.(words, draw ? 'try' : show ? 'close' : 'sample'); }
+    const before = $('acsGuestStatus').textContent;
+    if (draw) notice(soon);   // the example behind the card is not the answer to his press
     whenRestored(() => {
+      if ($('acsGuestStatus').textContent === soon) notice(before);
+      if (early) early.words = '';
       const box = $('descText'), kept = draw ? '' : box.value.trim();
       box.value = kept && kept !== words ? kept + '\n' + words : words;
       box.dispatchEvent(new Event('input', { bubbles: true }));
+      early?.keep?.('');
       if (show) { closeStart(); openPanel('acsTabMake'); }
       if (!draw) return;
       decisions.render();   // now, not a moment after the words: it says whether the device draws this
-      if (local.getClientRects().length) local.click();
+      if (local.getClientRects().length) { local.focus({ preventScroll: true }); local.click(); }
       else {   // a villa, or a use the device does not draw: the way on is the panel's own link
         review.scrollIntoView({ block: 'start' });
         review.querySelector('a[href^="/?signin=1"]')?.focus({ preventScroll: true });
@@ -1056,7 +1063,6 @@ function introCard() {
   if (early?.pending) {
     card?.remove(); shown(false);
     const { words, pending } = early;
-    early.words = '';
     if (words) setTimeout(() => takeWords?.(words, pending === 'try', pending !== 'sample'));
     else if (early.pending === 'try') setTimeout(() => { if (writeBrief) writeBrief(); else $('descText')?.focus(); });
     if (early.pending === 'sample') walkTheExample(() => stored(PROJECT_HINT) !== '1');
@@ -1098,7 +1104,6 @@ function introCard() {
   let own = false;
   second.addEventListener('click', () => { close(true, 'sample'); if (!own) walkTheExample(); });
   intro = { project() { own = true; second.textContent = 'متابعة مشروعي'; } };
-  card.querySelector('#guestIntroStart').addEventListener('click', leave);
   // Round 4, G: the way in without an account. What he wrote is drawn, after the same questions
   // as in the studio; with nothing written, the description field takes the focus, as
   // «اكتب وصف مبناك» does.
