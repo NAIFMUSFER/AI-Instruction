@@ -19,6 +19,9 @@ import { flatsWords, floorsWords } from '../core/plot-rules.mjs';
 import { statedFeatures, statedShapes } from '../core/brief-program.mjs';
 // The planners need no WebGL, and render/guest-software-view.mjs has this module already.
 import { attachObjects, normDigits, objCoverage, objectsFromText, requestedFloorsFromText, stampMeta, truthify, warehouseClearHeight, warehouseFromText } from '../core/viewer.js';
+// Why a description was not drawn, as the full studio says it (workspace-ui-wiring.js localFailureCode): the refusal's own
+// code, never its words.
+const refusalCode=error=>/^[A-Z][A-Z0-9_]{1,63}$/.test(error?.code)?error.code:'LOCAL_GENERATION_FAILED';
 
 const $ = id => document.getElementById(id);
 const scope = () => window.ACS_AUTH.storageScope();
@@ -329,7 +332,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
       const designer=!dialog&&!closed&&(error.designer===true||editing&&way||!editing&&/المصمم بالذكاء الاصطناعي/.test(error.message));
       if(designer&&!decisions.showPreviewRoute()) designerWay.hidden=false;
       // An empty field is a prompt, not a failure.
-      if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':'LOCAL_GENERATION_FAILED'});
+      if(text.trim()&&error.question!==true)journey('failed',{surface:'visitor',code:designer?'LOCAL_PROGRAM_UNSUPPORTED':refusalCode(error)});
       // No refusal without something to press (visitor check 2026-12-29). A change is given its ways on (changeSteps),
       // and one with nothing to do the box to write another in; the dialog is that box, still open.
       const nothing=/لم يتغيّر شيء/.test(error.message);
@@ -354,7 +357,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
     } catch(error){
       field.textContent=error.message;field.hidden=false;field.scrollIntoView({block:'nearest'});
       if(!editing)showSteps($('guestSoftwareNext'),[editStep]);
-      journey('failed',{surface:'visitor',code:'LOCAL_GENERATION_FAILED'});
+      journey('failed',{surface:'visitor',code:refusalCode(error)});
       result={ok:false,message:error.message};
     }
     window.dispatchEvent(new CustomEvent('acs:local-generation',{detail:result}));

@@ -390,6 +390,15 @@ if (fs.existsSync(VPAGE)) {
       && V.indexOf('import ') < 0);
 }
 const VP = P && P.vacuity_proof;
+{
+  /* A reading with a lost context is taken again; one without a loss stands, even when it fails the checks below. */
+  const r = spawnSync(process.execPath, ['-e', `const steady = require(${JSON.stringify(_np.join(PERFDIR, 'steady.js'))});
+    const run = async losses => { let n = 0; const r = await steady(async () => ({ n: ++n, counters: { context_lost_events: losses[n - 1] || 0 } }));
+      return [n, r.n, r.readings_taken, r.counters.context_lost_events]; };
+    Promise.all([run([0]), run([1, 0]), run([1, 1, 1, 0])]).then(got => console.log(JSON.stringify(got)));`], { encoding: 'utf8' });
+  chk('a reading is taken again only when its context was lost, three times at most',
+      (r.stdout || '').trim() === '[[1,1,1,0],[2,2,2,0],[3,3,3,1]]', (r.stdout || '') + (r.stderr || '').slice(0, 300));
+}
 chk('the harness output carries a vacuity proof', !!VP);
 if (VP) {
   chk('the proof succeeded', VP.proved === true, VP.reason || '');

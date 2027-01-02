@@ -32,6 +32,7 @@
    ========================================================================== */
 'use strict';
 const fs = require('fs'), path = require('path'), http = require('http');
+const steady = require('./steady.js');
 
 const HERE = __dirname, ROOT = path.resolve(HERE, '..', '..');
 const PUB = path.join(ROOT, 'public');
@@ -817,7 +818,7 @@ function notVerified(why, vacuity, extra) {
   /* برهان اللاعقامة يجري دائماً وأوّلاً: بلا وجود آلة قياس مثبتة، الإعلان عن
      «غير متحقَّق» لا قيمة له. */
   let vacuity = null;
-  try { vacuity = await vacuityProof(browser); }
+  try { vacuity = await steady(() => vacuityProof(browser)); }
   catch (e) { vacuity = { proved: false, reason: String(e && e.message) }; }
   printVacuity(vacuity);
 
