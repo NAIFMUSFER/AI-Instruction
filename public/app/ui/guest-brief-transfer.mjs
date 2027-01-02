@@ -104,6 +104,7 @@ export function takeGuestBrief(back=false){
       };
       if(!(origin.here && origin.here===nav.currentEntry.key) && !reached(origin.entry) && !reached(origin.here))return null;
     }
+    try{sessionStorage.setItem('acs_first_used',String(Date.now()));}catch{}   // boot/landing.js: older copies on the pages behind are old
     return {text,expires:origin.at+lifetime,open:origin.open!==false};
   }catch{return null;}
 }

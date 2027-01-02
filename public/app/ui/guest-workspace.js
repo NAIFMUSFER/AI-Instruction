@@ -613,8 +613,14 @@ async function openGuestWorkspace() {
   // before it would leave the project closed. A saved description stays above words he did not send.
   // Until then boot/landing.js keeps them, for a reload or a link pressed meanwhile.
   takeWords = (words, draw, show = draw) => {
-    journey('brief_started', { surface: 'visitor' });
     const early = window.ACS_LANDING, soon = 'وصلنا وصفك، نفتحه الآن…';
+    // Back on a page whose words a later page has used: the description's text, only where it has none.
+    if (early?.old) return whenRestored(() => {
+      const box = $('descText');
+      early.old = false; early.words = ''; early.keep('');
+      if (!box.value.trim()) { box.value = words; box.dispatchEvent(new Event('input', { bubbles: true })); }
+    });
+    journey('brief_started', { surface: 'visitor' });
     if (early) { early.words = words; early.keep?.(words, draw ? 'try' : show ? 'close' : 'sample'); }
     const before = $('acsGuestStatus').textContent;
     if (draw) notice(soon);   // the example behind the card is not the answer to his press
@@ -624,7 +630,7 @@ async function openGuestWorkspace() {
       const box = $('descText'), kept = draw ? '' : box.value.trim();
       box.value = kept && kept !== words ? kept + '\n' + words : words;
       box.dispatchEvent(new Event('input', { bubbles: true }));
-      early?.keep?.('');
+      early?.used?.();
       if (show) { closeStart(); openPanel('acsTabMake'); }
       if (!draw) return;
       decisions.render();   // now, not a moment after the words: it says whether the device draws this
@@ -638,7 +644,9 @@ async function openGuestWorkspace() {
   // Back from the sign-up card without an account: his description is here, not lost, in the first
   // page's box when that is the page he came back to.
   const firstPage = document.documentElement.classList.contains('acs-landing') ? $('guestIntroBrief') : null;
-  const broughtBack = returnGuestBrief(firstPage || $('descText')) && !firstPage;
+  // (Words this page kept itself are on their way: the copy a link took stays for Forward.)
+  const own = window.ACS_LANDING?.words && !window.ACS_LANDING.old;
+  const broughtBack = !own && returnGuestBrief(firstPage || $('descText')) && !firstPage;
   if (broughtBack) openPanel('acsTabMake');
   const revisionDialog = $('guestRevisionDialog');
   const revisionText = $('guestRevisionText');

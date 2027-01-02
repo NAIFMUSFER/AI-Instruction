@@ -11,6 +11,8 @@
 //    «الرئيسية» brings them back to the box; where the browser keeps nothing, he is told;
 //  - on a slow link the waiting page's own ways on, and a reload, keep them (independent look, 2 January 2027);
 //  - a reload of the first page, Back from its foot links and «الرئيسية» there keep the box as it was;
+//  - words another page has used since are not added to his building when Back opens the page they left,
+//    and the account's card still has them after Back and Forward (second look, the same day);
 //  - a browser without 3D takes them to the simple studio, and a project saved on the device stays as it is;
 //  - with nothing written, the press opens the description (test_guest_intro.cjs), and the box
 //    and the buttons fit the screen at the usual sizes.
@@ -141,6 +143,47 @@ async function again(browser,size){
  console.log('PASS '+size.name+': a reload, Back and «الرئيسية» leave the box as he wrote it');
 }
 
+// Back, later: the page his first words left is open again, and they have been used, or changed, since.
+async function later(browser,size){
+ const SECOND='عمارة سكنية 18 × 24 م، دورين، كل دور شقتين',THIRD='عمارة سكنية 16 × 20 م، دورين، كل دور شقة';
+ const {context}=await G.guestContext(browser,size,ORIGIN);
+ const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
+ const shut=()=>page.locator('#descText').isVisible().then(seen=>assert.equal(seen,false,size.name+': the panel stays closed'));
+ await box(page).fill(FLATS);
+ await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await G.press(page,size,'.return-nav a[href="/?intro=1"]');await ready(page);
+ await box(page).fill(SECOND);await G.press(page,size,'#guestIntroTry');
+ await G.press(page,size,'#guestConfirmDraw');
+ await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.units_total===4);
+ await page.evaluate(()=>window.ACS.persistence.save('T'));
+ for(let i=0;i<8&&!page.url().endsWith('/pricing.html');i++){await page.goBack();await page.waitForTimeout(300);}
+ await page.goBack();await page.waitForURL(ORIGIN+'/');await ready(page);await page.waitForTimeout(600);
+ assert.equal(await words(page),SECOND,size.name+': his building keeps its own description');
+ assert.equal(await page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.units_total),4);await shut();
+ // a copy left on a step of the page (ui/back-step.mjs) does not replace what he corrected after it
+ await page.evaluate(([old,text])=>history.replaceState({...history.state,acsFirst:{text:old,action:'try',at:1},acsScope:window.ACS_AUTH.storageScope(),acsDescription:text},''),[SECOND,THIRD]);
+ await page.reload();await ready(page);await page.waitForTimeout(600);
+ assert.equal(await words(page),THIRD,size.name+': the corrected words stay');await shut();
+ assert.deepEqual(errors,[]);await context.close();
+
+ const next=await G.guestContext(browser,size,ORIGIN),tab=(await G.openGuest(next.context,ORIGIN,'',{landing:true})).page;
+ const carried=()=>tab.evaluate(()=>sessionStorage.getItem('acs_carry_brief'));
+ const card=async()=>{await tab.waitForURL(/[?&]signin=1/);await tab.locator('#acsAuthKept').filter({hasText:'وصفك محفوظ معك'}).waitFor();};
+ await box(tab).fill(VILLA);await G.press(tab,size,'#guestIntroStart');await card();
+ await tab.goBack();await ready(tab);await tab.waitForFunction(text=>document.getElementById('descText').value===text,VILLA);
+ // On a phone the words come back in the open panel, which takes the step Forward would use (ui/back-step.mjs).
+ if(size!==PHONE){await tab.goForward();await card();}
+ assert.equal(await carried(),VILLA,size.name+': the words wait for the account after Back and Forward');
+ // «الأسعار», Back, changed, then emptied: what the link took follows
+ await tab.goto(ORIGIN+'/?intro=1');await ready(tab);await box(tab).fill(VILLA);
+ await G.press(tab,size,'#guestIntro a[href="/pricing.html"]');await tab.waitForURL('**/pricing.html');
+ await tab.goBack();await ready(tab);assert.equal(await box(tab).inputValue(),VILLA);
+ await box(tab).fill(FLATS);assert.equal(await carried(),FLATS,size.name+': the copy follows what he changes');
+ await box(tab).fill('');assert.equal(await carried(),null,size.name+': and goes when he empties the box');
+ await next.context.close();
+ console.log('PASS '+size.name+': words used since are not added to his building, and wait for the account after Back and Forward');
+}
+
 // A refusal leaves the keyboard on the button it answers, as a press in the studio does.
 async function refused(browser){
  const size=G.SIZES[1],{context}=await G.guestContext(browser,size,ORIGIN);
@@ -240,7 +283,10 @@ async function savedWithout3d(browser){
  await page.locator('#guestSaveStatus').filter({hasText:'محفوظ على هذا الجهاز'}).waitFor();
  const STORE='مستودع 30 × 40 م';
  await page.goto(home+'&intro=1',{waitUntil:'commit'});
- await box(page).fill(STORE);   // the 3D fails while he writes, or just after his press: the same end
+ await box(page).focus();
+ await page.keyboard.type(STORE,{delay:250});await page.waitForTimeout(3000);   // the 3D fails while he writes: his saved building waits
+ assert.equal(await box(page).inputValue(),STORE,'the page does not change under his hands');
+ await page.locator('#guestIntroTry').tap();
  const id=new URL(home).searchParams.get('project');
  await page.waitForURL(url=>url.searchParams.has('project')&&url.searchParams.get('project')!==id);   // a project of their own
  await page.locator('#guestSoftwareStudio[data-recovery=complete]').waitFor();
@@ -279,6 +325,7 @@ async function fits(browser){
    if(want('villa'))await villa(browser,size);
    if(want('closed'))await closed(browser,size);
    if(want('again'))await again(browser,size);
+   if(want('later'))await later(browser,size);
   }
   if(want('waiting'))await waiting(browser);
   if(want('refused'))await refused(browser);

@@ -25,7 +25,7 @@
   var SESSION_KEY="acs_supabase_session_v1",RECOVERY_KEY="acs_password_recovery_v1";
   var INTRO_KEY="acs_intro_seen_v3",INTRO_LEFT="acs_intro_left_v2",PROJECT_HINT="acs_guest_has_project_v2";
   // ... and as ui/guest-brief-transfer.mjs, which carries a description to an account.
-  var CARRY_KEY="acs_carry_brief",CARRY_ORIGIN="acs_carry_origin";
+  var CARRY_KEY="acs_carry_brief",CARRY_ORIGIN="acs_carry_origin",USED_KEY="acs_first_used";
   function hasKey(key){try{for(var i=0;i<localStorage.length;i++)if(localStorage.key(i)===key)return true;}catch(e){}return false;}
   function stored(key){try{return localStorage.getItem(key);}catch(e){return null;}}
   function leftThisVisit(){try{return sessionStorage.getItem(INTRO_LEFT)==="1";}catch(e){return false;}}
@@ -53,7 +53,7 @@
   var preview=query.get("intro")==="1";
   var landing=guest&&(preview||(!keys&&!leftThisVisit()&&!(stored(INTRO_KEY)&&stored(PROJECT_HINT)!=="0")));
   if(guest)html.classList.add("acs-guest-boot");
-  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,words:"",carry:carry,keep:keep,say:say,swap:swap,forget:forget,adopt:function(){}};
+  var state=window.ACS_LANDING={hasRoute:keys>0,pending:null,words:"",old:false,carry:carry,keep:keep,used:used,say:say,swap:swap,forget:forget,adopt:function(){}};
   // A picture that does not arrive leaves the words and the actions, not a hole (before
   // the studio opens too: an error event is not kept for a listener added later).
   document.addEventListener("error",function(e){
@@ -61,11 +61,12 @@
     if(gallery)gallery.hidden=true;
   },true);
   if(guest)document.addEventListener("click",onLink);
-  var kept=guest?keptHere():null,brought="";
-  if(kept||landing)brought=takeCarried();   // one way in: what this page kept, else what a link took from it
+  var kept=guest?keptHere():null;
+  if(landing&&kept&&kept.old)kept=null;
+  var brought=kept?kept.text:landing?takeCarried():"";   // one way in: what this page kept, else what a link took
   if(!landing){
     // Opened again before the studio took his words: it does now what he had pressed.
-    if(kept){state.words=kept.text.trim();state.pending=kept.action||"close";}
+    if(kept){state.words=kept.text.trim();state.pending=kept.action||"close";state.old=kept.old;}
     // Not this visit: the card index.html writes is not left, hidden, in the page (the
     // studio, when it opens, finds none; a member's model tools never look for it).
     document.addEventListener("readystatechange",function drop(){
@@ -87,7 +88,8 @@
     picture.setAttribute("fetchpriority","high");
     document.head.appendChild(picture);
   }catch(e){}
-  brought=kept?kept.text:brought;
+  // Back from the page a link opened: the copy it took stays for Forward, and follows what he changes here.
+  var along=!!kept&&copied()===kept.text.trim();
   if(brought){   // in the box as soon as it is drawn, before he can write in it again
     var fill=new MutationObserver(function(){
       var b=document.getElementById("guestIntroBrief");if(!b)return;
@@ -95,7 +97,11 @@
     });
     fill.observe(html,{childList:true,subtree:true});
   }
-  document.addEventListener("input",function(e){if(e.target&&e.target.id==="guestIntroBrief")keep(e.target.value);});
+  document.addEventListener("input",function(e){
+    if(!e.target||e.target.id!=="guestIntroBrief")return;
+    keep(e.target.value);
+    if(along){if(written())carry(written());else uncarry();}
+  });
   function card(){return document.getElementById("guestIntro");}
   // His words stay with this page of the tab, as the description's own box keeps its text
   // (ui/brief-decisions.mjs), until the studio has them; with what he pressed, if he did.
@@ -104,11 +110,19 @@
       var now=history.state,next={};
       if(!text&&!(now&&now.acsFirst))return;
       for(var k in now)if(k!=="acsFirst")next[k]=now[k];
-      if(text)next.acsFirst={text:text,action:action||""};
+      if(text)next.acsFirst={text:text,action:action||"",at:Date.now()};
       history.replaceState(next,"");
     }catch(e){}
   }
-  function keptHere(){try{var it=history.state.acsFirst;return it.text.trim()?it:null;}catch(e){return null;}}
+  // ``old``: kept before the studio, or a project, last took this tab's words. Those were these, taken along
+  // by a link, or newer ones: Back on this page must not add them to what he has made since.
+  function keptHere(){
+    try{var it=history.state.acsFirst;return it.text.trim()?{text:it.text,action:it.action,old:!(it.at>usedAt())}:null;}catch(e){return null;}
+  }
+  function usedAt(){try{return Number(sessionStorage.getItem(USED_KEY))||0;}catch(e){return 0;}}
+  // The studio has his words (ui/guest-brief-transfer.mjs says the same when a page takes the carried copy).
+  function used(){try{sessionStorage.setItem(USED_KEY,String(Date.now()));}catch(e){}keep("");}
+  function copied(){try{return sessionStorage.getItem(CARRY_KEY);}catch(e){return null;}}
   // Words a link took along come back with «الرئيسية» (the rules of ui/guest-brief-transfer.mjs takeGuestBrief,
   // for this page: the same tab, straight from the page they left, within a quarter of an hour).
   function takeCarried(){
@@ -122,8 +136,8 @@
           return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
         }))return "";
       }
-      sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);
-      return text;
+      uncarry();
+      return from.at>usedAt()?text:"";
     }catch(e){return "";}
   }
   // A link to another page, with his words not in the studio yet: they go along. The account's card must
@@ -132,9 +146,9 @@
     var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,c=card(),inside=!!(a&&c&&c.contains(a));
     if(!a||e.defaultPrevented||e.button>0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||(a.target&&a.target!=="_self")
       ||!/^\/(?:$|[?#]|[\w-]+\.html|install\/)/.test(a.getAttribute("href")))return;
-    var text=inside?written():state.words;
+    var text=inside?written():state.old?"":state.words;
     if(text){
-      keep(text,inside?"":"close");
+      keep(text,inside?"":(keptHere()||{}).action||"close");
       if(!carry(text)&&inside&&/[?&]signin=1/.test(a.getAttribute("href"))){
         e.preventDefault();say("تعذّر نقل وصفك. انسخه أولًا ثم افتح الدخول من تبويب جديد.");return;
       }
@@ -145,15 +159,16 @@
   function carry(text){
     try{
       var entry=window.navigation&&window.navigation.currentEntry;
-      sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);
+      uncarry();
       sessionStorage.setItem(CARRY_ORIGIN,JSON.stringify({at:Date.now(),entry:entry?entry.key:undefined,open:hasKey(SESSION_KEY)}));
       sessionStorage.setItem(CARRY_KEY,text);
       return true;
     }catch(e){
-      try{sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);}catch(x){}
+      try{uncarry();}catch(x){}
       return false;
     }
   }
+  function uncarry(){sessionStorage.removeItem(CARRY_KEY);sessionStorage.removeItem(CARRY_ORIGIN);}
   function say(text){var p=document.getElementById("guestIntroSaid");if(p){p.textContent=text;p.hidden=!text;}}
   function written(){var b=document.getElementById("guestIntroBrief");return b&&b.value?b.value.trim():"";}
   function dismiss(action){

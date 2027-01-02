@@ -148,7 +148,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   // FM-5: the landing index.html draws on a first visit gives way to the visitor's own
   // design here, as before it was drawn with the page (this studio never showed it).
   // What he wrote on it goes to the description's box here.
-  const landing=window.ACS_LANDING, written=landing?.words||$('guestIntroBrief')?.value.trim()||'';
+  const landing=window.ACS_LANDING, written=(!landing?.old&&landing?.words)||$('guestIntroBrief')?.value.trim()||'';
   landing?.adopt?.();
   $('guestIntro')?.remove();
   document.documentElement.classList.remove('acs-landing');
@@ -255,7 +255,7 @@ export async function openGuestSoftwareStudio({scope:savedScope=null,lost=false}
   const decisions=installDecisions(review,description,{guest:true,guestSubmit:$('guestSoftwareSubmit')});
   if(written){
     description.value=written;description.dispatchEvent(new Event('input',{bubbles:true}));
-    if(landing){landing.words='';landing.keep?.('');}
+    if(landing){landing.words='';landing.used?.();}
   }
   if(written||returnGuestBrief(description))journey('brief_started',{surface:'visitor'});
   decisions.render();
