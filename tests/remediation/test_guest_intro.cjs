@@ -483,7 +483,8 @@ async function shapes(browser){
   const {page}=await G.openGuest(context,ORIGIN,'',{landing:true});
   await page.locator('#guestIntro').waitFor({state:'visible'});
   const card=await box(page,'#guestIntro'),picture=await box(page,'.guest-intro-picture img'),plan=await box(page,'.guest-intro-plan img'),text=await box(page,'.guest-intro-text');
-  assert.ok(picture.height>=480&&plan.height>=480,name+': both figures are at a size worth looking at ('+Math.round(picture.height)+', '+Math.round(plan.height)+')');
+  // 480 until the box to write in came under them (owner, 2 January 2027)
+  assert.ok(picture.height>=400&&plan.height>=400,name+': both figures are at a size worth looking at ('+Math.round(picture.height)+', '+Math.round(plan.height)+')');
   assert.ok(Math.abs(picture.y-plan.y)<4&&text.y>=Math.max(picture.bottom,plan.bottom),name+': the figures stand side by side above the words');
   assert.ok(card.y>=0&&card.bottom<=viewport.height,name+': the landing fits the page');
   assert.equal(await page.locator('#guestIntro').evaluate(n=>n.scrollHeight<=n.clientHeight+1),true,name+': nothing is below the fold');
