@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {designConfirmation,fillDesignerFields,resetTrialBalance,freeTrialText,trialNote} from '../../public/app/ui/building-type.mjs';
+import {designConfirmation,designTerms,fillDesignerFields,resetTrialBalance,freeTrialText,trialNote} from '../../public/app/ui/building-type.mjs';
 
 const snapshot=()=>({revision_id:'R',openings:[],designer_enabled:true,designer_unlimited:false,
   designer_daily_limit:3,designer_limit_scope:'trial',designer_remaining:1,designer_pending:1});
@@ -48,4 +48,8 @@ assert.match(byDrawing,/نرسل المخطط\. نرسل الوصف\..*37 دقي
 assert.match(designConfirmation(snapshot(),'نرسل الوصف.'),/37 دقيقة/);
 console.log('PASS both design confirmations disclose scope and show trial balance');
 assert.doesNotMatch(designConfirmation({designer_unlimited:true}, 'الوصف'),/يُحتسب التصميم/);
+// Said once more at the head of the list «فهمنا من وصفك», and not to an account with no limit.
+for(const state of [{designer_unlimited:true,designer_daily_limit:1},{designer_daily_limit:0},{}])assert.equal(designTerms(state),'');
+assert.equal(designTerms({designer_daily_limit:1,designer_limit_scope:'trial'}),'مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب. يُحتسب التصميم حين يصلك.');
+assert.equal(designTerms({designer_daily_limit:2,designer_limit_scope:'day'}),'مجاني في الفترة التجريبية: تصميمان كاملان لكل حساب يوميًا. يُحتسب التصميم حين يصلك.');
 assert.match(byBrief,/يمكنك مغادرة الصفحة/);

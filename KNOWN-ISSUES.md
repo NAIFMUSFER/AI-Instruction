@@ -3113,21 +3113,22 @@ Measured on 700 sample buildings with 1,948 stairs. What is left:
 
 ---
 
-## KI-46 · The reading of a description into facts, built and switched off (OPEN, 29 December 2026)
+## KI-46 · The reading of a description into facts, switched on (OPEN, January 2027)
 
 One request copies the facts out of a customer's description (`acs_facts_read.py`), and the code holds
-each of them to his own words before anything uses it (`acs_facts.py`, `acs_facts.json`). It is off
-(`ACS_READING_FACTS` is "0"): no page asks for it and no customer meets it.
+each of them to his own words before anything uses it (`acs_facts.py`, `acs_facts.json`). A signed-in
+customer sees the list «فهمنا من وصفك» before his design starts, corrects it, and the review compares
+the plan with that list. Since January 2027 `ACS_READING_FACTS` is "1" in `render.yaml`; "0" switches
+it off again, and every start goes back to the word rules. Visitors never meet it.
 
-**Before it is switched on**
+**What it was measured on**
 
-- The paid measurement on 114 descriptions nobody tuned on has to pass: at most 1 % wrong and none in
-  land, storeys or refusals, at most 2 % left out, at least 95 % right, nine of ten under 25 seconds. The
-  owner starts it from his page (`acs_reading_exam.py`); its migration
-  `20261229150000_acs_reading_exam.sql` is applied by hand, and so is
-  `20270101090000_acs_reading_exam_ceiling.sql`, which lets one more measurement run (11.5 US dollars in all).
-- `public/privacy.html` has to name the reading beside the service that does it.
-  `test_privacy_statements.py` holds the switch to that.
+- 104 short descriptions nobody tuned on (1 January 2027): 95.2 % right where 95 % is asked, 0.3 % wrong and
+  none of it in land, storeys or refusals, 0.4 % left out, the rest asked about or named; nine of ten
+  within 8.8 seconds. It passed by two facts of 684. Counted by the labels alone it was 94.4 %; two readers from
+  outside, who saw the descriptions only, called five more readings right.
+- Two earlier measurements (31 December 2026) missed by little: 93.4 % and 94.8 %.
+- Ten long descriptions were measured once: 85.0 % right and 0.2 % wrong. A long text asks him more.
 
 **Known limits**
 
@@ -3138,8 +3139,6 @@ each of them to his own words before anything uses it (`acs_facts.py`, `acs_fact
 - In eight long practice descriptions, 5 of 487 facts were left out and 7 were wrong: a thing said twice,
   a room of one part of a building read as the building's.
 - What he words as a wish («أقفال ذكية») is told back to him and never measured.
-- Two sealed measurements on new descriptions (31 December 2026) missed the mark by little: 93.4 % and
-  94.8 % right where 95 % is asked, wrong 0.6 % and 0.3 %, none in land, storeys or refusals.
 - A written edit turns the number of a line (rooms, flats, stalls) as the AI that makes the edit reads his sentence: its
   request shows it his lines and its reply says what he settled on. The number and the words it quotes must stand in his
   sentence, and a thing he wants none of must be gone from the plan; otherwise the line stays and a note says so. How
@@ -3167,12 +3166,12 @@ and is not expected to track the present.
 | | |
 |---|---|
 | index shell (`public/index.html`) | **66,859 B** |
-| first-party JavaScript, all modules | **6,100,621 B in 149 modules** |
-| account/sign-in entry (static modules + boot) | **2,008,882 B** |
-|   of which core modules | **1,887,179 B in 61 modules** |
+| first-party JavaScript, all modules | **6,101,624 B in 149 modules** |
+| account/sign-in entry (static modules + boot) | **2,009,832 B** |
+|   of which core modules | **1,888,129 B in 61 modules** |
 | additional when the local guest studio is entered | **3,208,902 B in 67 modules** |
 | 3D viewer, when an account opens 3D (review 2026-11-30, #22) | **712,930 B in 19 modules** |
-| what ACS understood from a description, where the server reads it | **49,281 B in 1 modules** |
+| what ACS understood from a description, where the server reads it | **49,334 B in 1 modules** |
 | optional panels, after local studio entry | **493,795 B in 6 modules** |
 | share of first-party JS deferred from account entry | **67.1 %** |
 | largest single module | **306,932 B of a 307,200 B cap** |

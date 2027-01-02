@@ -82,6 +82,7 @@ async function closed(K){
   {action:'design_rows',brief:TODAY,as_written:true,plot:{streets:[],setbacks_m:{},parking:{placement:'front_setback'},landing_entries:false}},
   {action:'design_rows',brief:TODAY,requirements:[row],as_written:true},
   {action:'design',job_id:sent[2].job_id,brief:TODAY,expected_head:null,confirmed:true,requirements:[row]}]);
+ assert.equal(await page.locator('#cwDesignSends').isVisible(),false,'nothing is sent by the press alone, so nothing says it');
  assert.ok(files.some(f=>f.endsWith('/ui/connected-workspace.mjs')),'the page\'s files were seen');
  assert.deepEqual(files.filter(f=>/brief-list/.test(f)),[],'the list\'s file is not fetched');
  assert.deepEqual(context.errors,[]);
@@ -89,7 +90,12 @@ async function closed(K){
 
 // A phone: he waits, sees what was understood, corrects a number in two presses, answers, and starts.
 async function phone(K){
- const {server,context,page}=await reads(K,PHONE);server.held=true;
+ const {server,context,page}=await reads(K,PHONE,{trial:{designer_unlimited:false,designer_daily_limit:1,designer_limit_scope:'trial',designer_remaining:1,designer_pending:0}});server.held=true;
+ // Before the press that sends his words: where they go, under the button itself.
+ assert.match(await page.locator('#cwDesignSends').innerText(),/^عند الضغط نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية لنقرأه، ثم نعرض عليك ما فهمناه قبل أن يبدأ التصميم\.$/);
+ assert.equal(await page.locator('#cwDesignFull').getAttribute('aria-describedby'),'cwDesignSends');
+ await page.locator('#cwBrief').fill(HOME);await page.locator('#cwDesignFull').scrollIntoViewIfNeeded();await K.shot(page,'393-0-before');
+ assert.deepEqual(actions(context).filter(a=>a==='read_brief'),[],'typing sends nothing');
  await ask(page,HOME);await page.waitForFunction(()=>document.querySelector('#cwPaidConfirmTitle').textContent==='نقرأ وصفك الآن…');
  // While he waits: seconds, no promise, the way back in focus, and no start to press by mistake.
  await page.waitForFunction(()=>/مضى من الوقت: \d ثوانٍ/.test(document.querySelector('.cw-reading-clock').textContent),null,{timeout:15000});
@@ -106,6 +112,9 @@ async function phone(K){
  const whole=await page.locator(dialog).innerText();assert.equal(whole.split('نوع المبنى').length-1,1,'the type is said once, by the list: '+whole);
  assert.match(whole,/\nيحوّل المصمم وصفك إلى مخططات/);
  assert.equal(await page.evaluate(()=>document.querySelector('#cwPaidConfirm').scrollTop),0);
+ // The one free design is said where he reads first: the whole confirmation stands at the list's end, out of his sight.
+ assert.match(await page.locator('.cw-reading > div > p').nth(1).innerText(),/^مجاني في الفترة التجريبية: تصميم كامل واحد لكل حساب\. يُحتسب التصميم حين يصلك\.$/);
+ assert.equal(await clear(page,'.cw-reading > div > p:nth-child(2)'),'');
  assert.ok(await page.locator('#cwConfirmGenerate').isEnabled(),'a question does not lock the start');
  await fits(page);await K.shot(page,'393-2-list');
  // two presses: «غيّر», then +

@@ -225,7 +225,7 @@ await check('a full design is asked once more too, and his yes starts it', async
     s.$('cwBrief').value = 'فيلا دورين على أرض 20 × 30';
     Object.assign(s.context, {projectId: 'P1', revisionEpoch: 1, designBoxes: () => ({}), typedBoxes: async () => ({clashes: [], left: [], lines: [], same: []}),
       sentBrief: (stated, words) => words, briefLength: t => t.length, designerBriefMax: () => 24000, trialUsedUp: () => '', designHeld, designDoubt, boxClashes, startReading,
-      designConfirmation: () => 'تصميم كامل', BRIEF_TO_PROVIDER: '', PLAN_TO_PROVIDER: '', PLAN_BRIEF: '', revealProgress() {}, transientPoll: () => false,
+      designConfirmation: () => 'تصميم كامل', designTerms: () => '', BRIEF_TO_PROVIDER: '', PLAN_TO_PROVIDER: '', PLAN_BRIEF: '', revealProgress() {}, transientPoll: () => false,
       BRIEF_KEPT_HERE: 'وصفك محفوظ في هذا المتصفح فقط.', keptHere: () => '.', crypto: {randomUUID: () => 'J' + ++ids},
       state: {head: null, designer_remaining: 1}, root: {classList: {contains: () => true}, querySelector: () => null}});
     s.context.briefEditor.doubts = () => []; s.context.briefEditor.stated = () => ({requirements: [], left: []});

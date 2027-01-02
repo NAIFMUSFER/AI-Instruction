@@ -103,7 +103,7 @@ function listed(book,{answers={},changes={}}={}){
 }
 // One account's readings, and one job at a time in the project. polls: how many looks a reading takes.
 class Reader{
- constructor({polls=1,books={[HOME]:home,[LONG]:long}}={}){Object.assign(this,{polls,books,jobs:new Map(),running:null,refusals:[],reads:0,answers:0,designs:[],held:false,down:false,fails:null,stale:0,busy:0,types:[]});}
+ constructor({polls=1,books={[HOME]:home,[LONG]:long},trial=null}={}){Object.assign(this,{polls,books,trial,jobs:new Map(),running:null,refusals:[],reads:0,answers:0,designs:[],held:false,down:false,fails:null,stale:0,busy:0,types:[]});}
  book(words){const k=Object.keys(this.books).filter(k=>words.startsWith(k)).sort((a,b)=>b.length-a.length)[0];return (this.books[k]||home)();}
  view(job,more={}){
   const v={id:job.id,kind:'read_brief',state:job.state,created_at:job.at,provider_calls:job.state==='SUCCEEDED'?1:0,...more};
@@ -164,7 +164,7 @@ class Reader{
  change(action,answer){
   if(action!=='state'||!answer||answer.error)return null;
   const run=this.running;
-  return {...answer,reading_facts:true,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
+  return {...answer,reading_facts:true,...this.trial,...(run?{running_job:{id:run.id,design:false,kind:'read_brief',created_at:run.at,brief:run.brief}}:{})};
  }
 }
 module.exports={HOME,LONG,BOXED,MORE,GYM,gym,boxed,again,shops,Reader,Refused,listed,home,long};

@@ -53,7 +53,9 @@ await test('in line: the place is shown with a stop button, and after 30 seconds
   assert.deepEqual(shown,[waitText(4)]);
   assert.match(shown[0],/أنت رقم 4 في الانتظار/);
   assert.match(shown[0],/كل 30 ثانية/);
-  assert.match(shown[0],/لم يبدأ طلبك ولم يُرسل شيء/);
+  assert.match(shown[0],/لم يبدأ طلبك بعد/);
+  // A design's description may have been sent and read before its start is refused (ui/brief-list.mjs).
+  for(const text of [shown[0],STOPPED])assert.doesNotMatch(text,/يُرسل/);
   assert.equal(time.waits[0].ms,30000);
   assert.equal(WAIT_MS,30000);
   assert.equal(after.length,1,'«أوقف الانتظار» stands under the status line');
@@ -71,7 +73,7 @@ await test('stopping: nothing more is asked, and the refusal says the member sto
   assert.equal(time.waits.filter(w=>w.live).length,0,'the 30-second wait is cancelled');
   assert.equal(after.length,0);
   assert.equal(e.message,STOPPED);
-  assert.match(STOPPED,/لم يبدأ طلبك ولم يُرسل شيء/,'said as a refusal: the page adds nothing to it');
+  assert.match(STOPPED,/لم يبدأ طلبك/,'said as a refusal: the page adds nothing to it');
   assert.match(STOPPED,/خلال دقيقتين/,'the place is kept two minutes, as the server keeps it');
 });
 

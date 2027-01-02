@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""One request that copies the facts out of a customer's description (ACS_READING_FACTS, off by default).
+"""One request that copies the facts out of a customer's description (ACS_READING_FACTS).
 
 The service only copies his words. What a fact may be, the guards and every line he reads belong to
 acs_facts; here is the request itself, its price, and what is said when it fails. It runs beside the
@@ -26,7 +26,7 @@ from acs_plan_review import PlanError, canonical
 
 TARGET = "acs_facts_read:read_facts"
 PROMPT_VERSION = "5"
-SERVICE, EFFORT = "text", "low"     # the service it asks, as acs_understand.text_service names them, and how long it thinks
+SERVICE, EFFORT = "reader", "medium"     # the service it asks, as acs_understand.text_service names them, and how long it thinks
 KIND = "brief_facts"        # the receipt's checkpoint
 STAGE = "brief_read"        # the kind of request it is counted as (acs_ai_usage: "reading")
 REQUEST_S, WALL_S = 40, 45  # the request's own limit, and the worker's: at 45 s it is stopped
