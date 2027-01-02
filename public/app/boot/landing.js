@@ -133,19 +133,19 @@
         var way=nav.entries().slice(0,nav.currentEntry.index+1),at=way.map(function(x){return x.key;}).indexOf(from.entry);
         if(at<0||way.slice(at+1).some(function(x){
           var u=new URL(x.url);
-          return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+          return u.searchParams.get("signin")!=="1"&&["/","/terms","/privacy","/pricing","/help","/install/"].indexOf(u.pathname.replace(/\.html$/,""))<0;
         }))return "";
       }
       uncarry();
       return from.at>usedAt()?text:"";
     }catch(e){return "";}
   }
-  // A link to another page, with his words not in the studio yet: they go along. The account's card must
+  // A link to another page (published, «/pricing.html» is «/pricing»), with his words not in the studio yet: they go along. The account's card must
   // have them, or he stays and is told; a page he only reads opens either way, and Back has them.
   function onLink(e){
     var a=e.target&&e.target.closest?e.target.closest("a[href]"):null,c=card(),inside=!!(a&&c&&c.contains(a));
     if(!a||e.defaultPrevented||e.button>0||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||(a.target&&a.target!=="_self")
-      ||!/^\/(?:$|[?#]|[\w-]+\.html|install\/)/.test(a.getAttribute("href")))return;
+      ||!/^\/(?:$|[?#]|[\w-]+(?:\.html)?(?:$|[?#])|install\/)/.test(a.getAttribute("href")))return;
     var text=inside?written():state.old?"":state.words;
     if(text){
       keep(text,inside?"":(keptHere()||{}).action||"close");

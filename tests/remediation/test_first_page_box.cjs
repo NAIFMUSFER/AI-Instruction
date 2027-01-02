@@ -26,6 +26,9 @@ const fs=require('node:fs'),path=require('node:path');
 const ORIGIN=/OFFICIAL_ORIGIN\s*=\s*"([^"]+)"/.exec(fs.readFileSync(path.join(G.PUB,'app','boot','api-base.js'),'utf8'))[1],PHONE=G.SIZES[0];
 const FLATS='عمارة سكنية 20 × 25 م، ثلاثة أدوار، كل دور شقتين';
 const VILLA='فيلا دورين على أرض 20 في 25 متر، 5 غرف نوم ومجلس';
+// The phone's runs are served as the published host serves them: «/pricing», not «/pricing.html».
+const PRICES=/\/pricing(?:\.html)?$/;
+const served=async(browser,size)=>{const made=await G.guestContext(browser,size,ORIGIN);if(size===PHONE)await G.asPublished(made.context,ORIGIN);return made;};
 const box=page=>page.locator('#guestIntroBrief');
 const words=page=>page.evaluate(()=>document.getElementById('descText').value);
 const ready=page=>page.waitForFunction(()=>window.ACS?.guestWorkspaceReady&&document.getElementById('acsGuestBanner')?.dataset.recovery==='complete',null,{timeout:90000});
@@ -37,7 +40,7 @@ const inSight=(page,selector)=>page.waitForFunction(s=>{
 
 // The studio's own file waits until let() is called; what is pressed before it is pressed early.
 async function held(browser,query=''){
- const {context,backend}=await G.guestContext(browser,PHONE,ORIGIN);
+ const {context,backend}=await served(browser,PHONE);
  let let_;const gate=new Promise(resolve=>{let_=resolve;});
  await context.route('**/app/main.js',async route=>{await gate;await route.fallback();});
  const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
@@ -126,15 +129,15 @@ async function waiting(browser){
 }
 
 async function again(browser,size){
- const {context}=await G.guestContext(browser,size,ORIGIN);
+ const {context}=await served(browser,size);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  const kept=async said=>{await box(page).waitFor();await page.waitForFunction(text=>document.getElementById('guestIntroBrief')?.value===text,VILLA,{timeout:5000}).catch(()=>{});
   assert.equal(await box(page).inputValue(),VILLA,size.name+': '+said);await ready(page);assert.equal(await box(page).inputValue(),VILLA,size.name+': '+said+', the studio open');};
  await box(page).fill(VILLA);
  await page.reload();await kept('a reload');
- await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await G.press(page,size,'#guestIntro a[href^="/pricing"]');await page.waitForURL(PRICES);
  await page.goBack();await kept('Back from the prices');
- await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await G.press(page,size,'#guestIntro a[href^="/pricing"]');await page.waitForURL(PRICES);
  await G.press(page,size,'.return-nav a[href="/?intro=1"]');await kept('«الرئيسية»');
  await box(page).fill('');await page.reload();await box(page).waitFor();await ready(page);
  assert.equal(await box(page).inputValue(),'','what he emptied stays empty');
@@ -146,17 +149,17 @@ async function again(browser,size){
 // Back, later: the page his first words left is open again, and they have been used, or changed, since.
 async function later(browser,size){
  const SECOND='عمارة سكنية 18 × 24 م، دورين، كل دور شقتين',THIRD='عمارة سكنية 16 × 20 م، دورين، كل دور شقة';
- const {context}=await G.guestContext(browser,size,ORIGIN);
+ const {context}=await served(browser,size);
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  const shut=()=>page.locator('#descText').isVisible().then(seen=>assert.equal(seen,false,size.name+': the panel stays closed'));
  await box(page).fill(FLATS);
- await G.press(page,size,'#guestIntro a[href="/pricing.html"]');await page.waitForURL('**/pricing.html');
+ await G.press(page,size,'#guestIntro a[href^="/pricing"]');await page.waitForURL(PRICES);
  await G.press(page,size,'.return-nav a[href="/?intro=1"]');await ready(page);
  await box(page).fill(SECOND);await G.press(page,size,'#guestIntroTry');
  await G.press(page,size,'#guestConfirmDraw');
  await page.waitForFunction(()=>window.ACS.exportModel()?.meta?.acs_apartment?.units_total===4);
  await page.evaluate(()=>window.ACS.persistence.save('T'));
- for(let i=0;i<8&&!page.url().endsWith('/pricing.html');i++){await page.goBack();await page.waitForTimeout(300);}
+ for(let i=0;i<8&&!PRICES.test(page.url());i++){await page.goBack();await page.waitForTimeout(300);}
  await page.goBack();await page.waitForURL(ORIGIN+'/');await ready(page);await page.waitForTimeout(600);
  assert.equal(await words(page),SECOND,size.name+': his building keeps its own description');
  assert.equal(await page.evaluate(()=>window.ACS.exportModel().meta.acs_apartment.units_total),4);await shut();
@@ -166,7 +169,7 @@ async function later(browser,size){
  assert.equal(await words(page),THIRD,size.name+': the corrected words stay');await shut();
  assert.deepEqual(errors,[]);await context.close();
 
- const next=await G.guestContext(browser,size,ORIGIN),tab=(await G.openGuest(next.context,ORIGIN,'',{landing:true})).page;
+ const next=await served(browser,size),tab=(await G.openGuest(next.context,ORIGIN,'',{landing:true})).page;
  const carried=()=>tab.evaluate(()=>sessionStorage.getItem('acs_carry_brief'));
  const card=async()=>{await tab.waitForURL(/[?&]signin=1/);await tab.locator('#acsAuthKept').filter({hasText:'وصفك محفوظ معك'}).waitFor();};
  await box(tab).fill(VILLA);await G.press(tab,size,'#guestIntroStart');await card();
@@ -176,7 +179,7 @@ async function later(browser,size){
  assert.equal(await carried(),VILLA,size.name+': the words wait for the account after Back and Forward');
  // «الأسعار», Back, changed, then emptied: what the link took follows
  await tab.goto(ORIGIN+'/?intro=1');await ready(tab);await box(tab).fill(VILLA);
- await G.press(tab,size,'#guestIntro a[href="/pricing.html"]');await tab.waitForURL('**/pricing.html');
+ await G.press(tab,size,'#guestIntro a[href^="/pricing"]');await tab.waitForURL(PRICES);
  await tab.goBack();await ready(tab);assert.equal(await box(tab).inputValue(),VILLA);
  await box(tab).fill(FLATS);assert.equal(await carried(),FLATS,size.name+': the copy follows what he changes');
  await box(tab).fill('');assert.equal(await carried(),null,size.name+': and goes when he empties the box');
@@ -233,7 +236,7 @@ async function account(browser){
  a.open();
  await a.page.locator('#acsAuthKept').filter({hasText:'وصفك محفوظ معك'}).waitFor();
  await a.page.waitForFunction(()=>document.getElementById('acsAuthTitle').textContent==='حساب جديد');   // the card takes its form once the sign-in code runs
- await a.page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await a.page.waitForURL('**/pricing.html');
+ await a.page.locator('#login .auth-privacy a[href^="/pricing"]').tap();await a.page.waitForURL(PRICES);
  await a.page.locator('.return-nav a',{hasText:'الرئيسية'}).tap();
  await ready(a.page);
  assert.equal(await box(a.page).inputValue(),VILLA,'«الرئيسية»: his words are in the first page\'s box');

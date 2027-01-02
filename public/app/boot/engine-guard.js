@@ -192,7 +192,7 @@
           var at=key?before.map(function(e){return e.key;}).indexOf(key):-1;
           return at>=0&&!before.slice(at+1).some(function(e){
             var u=new URL(e.url);
-            return u.searchParams.get("signin")!=="1"&&["/","/terms.html","/privacy.html","/pricing.html","/help.html","/install/"].indexOf(u.pathname)<0;
+            return u.searchParams.get("signin")!=="1"&&["/","/terms","/privacy","/pricing","/help","/install/"].indexOf(u.pathname.replace(/\.html$/,""))<0;
           });
         }))return 0;
       }
