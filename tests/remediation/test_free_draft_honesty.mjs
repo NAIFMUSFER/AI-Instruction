@@ -245,14 +245,14 @@ const stairOf=model=>JSON.stringify(Object.values(model.floors).flatMap(f=>f.roo
   console.log('PASS F: empty fields are answered in the page\'s own Arabic words');
 }
 
-// G · the landing has a way in without an account, beside «ابدأ مجانًا».
+// G · the landing has a way in without an account, «ارسم مسودتي» under its box, beside «أنشئ حسابًا».
 {
   // FM-5: the landing is written in index.html (drawn with the first paint); FM-6: the
   // trial's scope is read with the button.
   const shell=fs.readFileSync('public/index.html','utf8');
   const labels = shell.replace(/<svg aria-hidden="true"[^>]*>[^]*?<\/svg>/g, '');
-  assert.match(labels,/<a id="guestIntroStart"[^>]*>ابدأ مجانًا<\/a>\s*<button id="guestIntroTry" type="button" aria-describedby="guestIntroTrial">جرّب بدون حساب<\/button>/);
-  console.log('PASS G: «جرّب بدون حساب» stands beside «ابدأ مجانًا»');
+  assert.match(labels,/<textarea id="guestIntroBrief"[^>]*aria-describedby="guestIntroTrial"[^>]*>[^]*?<button id="guestIntroTry"[^>]*aria-describedby="guestIntroTrial"[^>]*>ارسم مسودتي<\/button>\s*<a id="guestIntroStart"[^>]*>أنشئ حسابًا<\/a>/);
+  console.log('PASS G: «ارسم مسودتي» stands under the box, beside «أنشئ حسابًا»');
 }
 
 // I · review 26: a room size the visitor states is named in «فهمنا» beside the size the free

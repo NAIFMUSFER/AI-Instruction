@@ -2,7 +2,7 @@
    public/app/boot/landing.js — what a visitor's phone draws first (FM-5).
    Final QA 2026-12-08: on a slow phone the page drew the sign-in card (~2 s),
    then nothing for 4–5 s, then a loading card; the landing (the villa, what ACS
-   does, «جرّب بدون حساب») came only with the 3D studio, 18–20 s in.
+   does, the way in without an account) came only with the 3D studio, 18–20 s in.
    This classic script runs in <head>, before the body is drawn, and decides from
    the address and the names of the keys in storage only:
      html.acs-guest-boot — the page opens as a visitor's (the rule of

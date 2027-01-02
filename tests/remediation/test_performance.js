@@ -428,7 +428,7 @@ if (VP) {
   chk('the FPS number FELL when the GPU load was raised — a printed constant '
       + 'could not do that',
       VP.sensitivity_checks.fps_falls_when_the_gpu_load_rises === true
-      && H.fps_average < L.fps_average,
+      && H.fps_average < 0.75 * L.fps_average,
       'light=' + L.fps_average + ' heavy=' + H.fps_average);
   chk('the heap number ROSE by roughly the 64 MiB that was allocated',
       VP.sensitivity_checks.heap_rises_when_memory_is_allocated === true

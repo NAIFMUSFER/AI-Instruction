@@ -6,7 +6,7 @@
 // sheet of the same design. Served like production (real CSP, every backend
 // request aborted), at phone and desktop size:
 //  - «/» shows the picture and its plan, says what ACS delivers, that it is free
-//    during the beta and concept-only, with «ابدأ مجانًا» to sign-in and
+//    during the beta and concept-only, with «أنشئ حسابًا» to sign-in and
 //    «تجوّل في الفيلا التجريبية» (owner IMG_1070: a villa with its site); the picture carries the product's own «صورة تخيلية» caption;
 //  - on a phone the landing is the whole page: one figure fills the top and the
 //    other is a small picture that swaps with it; on a desktop both stand side by
@@ -24,10 +24,11 @@
 //    على هذا الجهاز» as a draft of an earlier version, and opens from there unchanged;
 //  - our own links (?guest=1, examples) open without it; «intro=1» previews it;
 //  - «دخول» is visible in the bar at every phone width, and no label is cut;
-//  - the keyboard reaches «ابدأ مجانًا» right after the skip links, and Escape
+//  - the keyboard reaches the box to write in right after the skip links, and Escape
 //    hands focus on to the project bar (review 2026-11-30 #28);
-//  - «جرّب بدون حساب» stands beside «ابدأ مجانًا», the next Tab stop: it closes the
-//    card and puts the visitor in his own description field (round 4, G);
+//  - «ارسم مسودتي» stands under the box, beside «أنشئ حسابًا»: with nothing written it
+//    closes the card and puts the visitor in his own description field (round 4, G); what
+//    happens to written words is in test_first_page_box.cjs;
 //  - that description has «تكلّم بدل الكتابة» under it: what is said is written in the box,
 //    and nothing is sent anywhere (launch goal «الكلام», 2026-12-09);
 //  - the page carries a description and a share image, and the showcase files
@@ -43,18 +44,18 @@ async function cutLabels(page){
   .filter(n=>n.offsetParent).filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.id));
 }
 
-// Review 2026-11-30 (#28): appended at the end of the page, «ابدأ مجانًا» was the
+// Review 2026-11-30 (#28): appended at the end of the page, the first action was the
 // 49th Tab stop on a desktop and the 11th on a phone. It now follows the skip
 // links, and closing it from the keyboard does not drop focus to the top.
 async function keyboard(page,size){
  assert.equal(await page.evaluate(()=>[...document.querySelectorAll('body > a.acs-skip')].at(-1)?.nextElementSibling?.id),
   'guestIntro',size.name+': the card comes right after the skip links');
  const stops=[];
- for(let i=0;i<5;i++){
+ for(let i=0;i<6;i++){
   await page.keyboard.press('Tab');
   stops.push(await page.evaluate(()=>document.activeElement.id||document.activeElement.className));
  }
- assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroStart','guestIntroTry'],size.name+': «ابدأ مجانًا» is the fourth Tab stop, and «جرّب بدون حساب» the next');
+ assert.deepEqual(stops,['acs-skip','acs-skip','guestIntroClose','guestIntroBrief','guestIntroTry','guestIntroStart'],size.name+': the box is the fourth Tab stop, then «ارسم مسودتي» and «أنشئ حسابًا»');
  await page.keyboard.press('Escape');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  assert.equal(await page.evaluate(()=>document.activeElement?.id),'guestStart',size.name+': Escape hands focus on to the project bar');
@@ -265,7 +266,7 @@ async function beforeTheLaunch(browser,size){
  await context.close();
 }
 
-// Round 4, G: a way in without an account, beside «ابدأ مجانًا». It closes the card and
+// Round 4, G: a way in without an account, beside «أنشئ حسابًا». It closes the card and
 // opens the visitor's own description, with the focus in it, as «اكتب وصف مبناك» does.
 // Launch goal «الكلام» (2026-12-09): a stand-in for the browser's speech recognition, so the
 // visitor's microphone button can be pressed and words «heard» (window.__acsVoice.say / end).
@@ -300,9 +301,9 @@ async function tryWithoutAccount(browser,size){
  const {page,errors}=await G.openGuest(context,ORIGIN,'',{landing:true});
  await page.locator('#guestIntro').waitFor({state:'visible'});
  const start=page.locator('#guestIntroStart'),tryIt=page.locator('#guestIntroTry');
- assert.equal((await tryIt.textContent()).trim(),'جرّب بدون حساب');
+ assert.equal((await tryIt.textContent()).trim(),'ارسم مسودتي');
  const [a,b]=[await start.boundingBox(),await tryIt.boundingBox()];
- assert.ok(Math.abs(a.y-b.y)<4&&b.height>=44,size.name+': it stands beside «ابدأ مجانًا» '+JSON.stringify([a,b]));
+ assert.ok(Math.abs(a.y-b.y)<4&&b.height>=44,size.name+': it stands beside «أنشئ حسابًا» '+JSON.stringify([a,b]));
  await G.press(page,size,'#guestIntroTry');
  await page.locator('#guestIntro').waitFor({state:'detached'});
  await page.waitForFunction(()=>document.activeElement?.id==='descText');
@@ -311,7 +312,7 @@ async function tryWithoutAccount(browser,size){
  await speakTheDescription(page,size);
  assert.deepEqual(errors,[]);assert.deepEqual(backend,[],'no backend request');
  await context.close();
- console.log('PASS '+size.name+': «جرّب بدون حساب» closes the card and opens the visitor\'s description, which can be spoken');
+ console.log('PASS '+size.name+': «ارسم مسودتي» with nothing written closes the card and opens the visitor\'s description, which can be spoken');
 }
 
 async function run(browser,size){
@@ -324,10 +325,10 @@ async function run(browser,size){
  for(const words of ['مخطط كل دور','ثلاثي الأبعاد','مجاني خلال الإطلاق التجريبي','مكتب هندسي مرخّص'])
   assert.ok(text.includes(words),size.name+': the card says '+words);
  // Review 2026-12-08 (FM-6): the card shows a villa; what the trial draws is said before it is pressed.
- assert.equal(await page.locator('#guestIntroTrial').textContent(),'جرّب عمارة سكنية أو مستودعًا على جهازك. لتصميم بيت أو فيلا، أنشئ حسابًا مجانيًا.');
- assert.equal(await page.locator('#guestIntroTry').getAttribute('aria-describedby'),'guestIntroTrial','read with «جرّب بدون حساب»');
+ assert.equal(await page.locator('#guestIntroTrial').textContent(),'نرسم عمارة سكنية أو مستودعًا على جهازك بدون حساب. للبيت أو الفيلا أنشئ حسابًا مجانيًا، وينتقل وصفك معك.');
+ assert.equal(await page.locator('#guestIntroTry').getAttribute('aria-describedby'),'guestIntroTrial','read with «ارسم مسودتي»');
  assert.equal(await page.locator('#guestIntroTrial').isVisible(),true,size.name+': and on the screen');
- // Final UI/UX audit FU-03: «ابدأ مجانًا» asks for the new-account card, not sign-in.
+ // Final UI/UX audit FU-03: «أنشئ حسابًا» asks for the new-account card, not sign-in.
  assert.equal(await page.locator('#guestIntroStart').getAttribute('href'),'/?signin=1&signup=1');
  assert.equal(await page.locator('#guestSigninTop').isVisible(),false,'the project bar is hidden behind the welcome');
  assert.equal(await page.getByRole('main').count(),1);
@@ -491,8 +492,8 @@ async function shapes(browser){
 }
 
 // Outside check 2026-12-29: a new visitor could not tell what it costs or how to reach us. The
-// foot of the first page links to it, on every screen, without pushing «ابدأ مجانًا» or
-// «جرّب بدون حساب» out of view.
+// foot of the first page links to it, on every screen, without pushing the first
+// page's actions out of view.
 async function footLinks(browser){
  const wanted=[['الأسعار','/pricing.html'],['المساعدة','/help.html'],['تواصل معنا','/privacy.html#contact'],['الشروط','/terms.html'],['الخصوصية','/privacy.html']];
  // The last two with wider letters: a device brings its own Arabic font, and GitHub's own put the links under the fold.
