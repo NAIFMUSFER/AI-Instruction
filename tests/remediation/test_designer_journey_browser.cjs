@@ -561,7 +561,7 @@ async function journey(page,width,actions){
  await page.locator('#cwDesignFiles').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.querySelectorAll('#cwDesignFileList button').length>=8);
  const ownerActions=['تنزيل كتيّب البناء PDF','عرض المجسّم هنا'];
- const originals=['المخططات PDF','المجسم GLB','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)','ملف المبنى'];
+ const originals=['المخططات PDF','المجسم GLB','معاينة ملف GLB الأصلي هنا','تقرير التصميم','مخطط الدور الأرضي (صورة)','مقطع 1','منظور 1','بديل: مخطط الدور الأرضي (صورة)','ملف المبنى'];
  const booklet=page.locator('#cwDesignerBooklet');
  assert.deepEqual(await page.locator('#cwDesignFileList > button').allTextContents(),ownerActions);
  assert.equal(await booklet.isVisible(),true);

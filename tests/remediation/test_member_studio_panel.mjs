@@ -165,8 +165,28 @@ console.log('PASS member studio panel words and versions');
     {answer:good,state:{...data,history:[{...data.history[0],state:'APPROVED'}]}}]){
     seen=await run(none);assert.deepEqual([seen.shown,seen.steps,seen.said],[[],[],[]],JSON.stringify(none));
   }
-  Object.assign(memberStudio,real);delete globalThis.window;delete globalThis.document;
-  console.log('PASS: a draft is shown from its own saved plan only, or its review is');
+  Object.assign(memberStudio,real);
+  // A renderer may return without throwing, yet have drawn nothing. Do not claim
+  // that it opened: the approved route can use its other viewer, and a draft's
+  // saved-plan renderer can try the building before returning to the review.
+  const noRender={shown:false,reason:'SUPERSEDED'};
+  let fallbackCalls=0;
+  window.ACS={
+    setApprovedGLTF:async()=>noRender,
+    setDraftGLTF:async()=>noRender,
+    setModel:()=>{fallbackCalls++;throw Object.assign(new Error('cannot draw test building'),{code:'TEST_FALLBACK_REACHED'});}
+  };
+  const view={building,revisionId:'v2',version:2,key:'v2',file:{gltf:{},model_hash:'hash2'},receipt:{},bytes:new Uint8Array(1)};
+  assert.equal(await memberStudio.approved(view),false,'not shown means the approved fallback must run');
+  assert.equal(memberStudio.inspect().failure.code,'APPROVED_STUDIO_NOT_SHOWN');
+  assert.equal(await memberStudio.designer({...view,draft:true}),false,'if both renderers fail, the draft must return to review');
+  assert.equal(fallbackCalls,1,'the saved building renderer was attempted after the file was not drawn');
+  let selectionCurrent=true;
+  window.ACS.setDraftGLTF=async()=>{selectionCurrent=false;return noRender;};
+  assert.equal(await memberStudio.designer({...view,draft:true,current:()=>selectionCurrent}),true,'a moved-away view is cancelled, not replaced');
+  assert.equal(fallbackCalls,1,'never draw stale geometry after navigation');
+  delete globalThis.window;delete globalThis.document;
+  console.log('PASS: a draft is shown from its own saved plan only, or its review is, and unsuccessful renders do not report success');
 }
 
 {

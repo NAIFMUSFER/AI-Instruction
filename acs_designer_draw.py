@@ -98,13 +98,37 @@ SITE_STYLE = {      # kind -> (fill, material in the model, height above the yar
 COLORS = {          # the model's materials: name -> (r, g, b, a); the page reads the names
     "wall_ext": (0.93, 0.90, 0.84, 1.0), "wall_int": (0.95, 0.94, 0.91, 1.0), "slab": (0.72, 0.72, 0.70, 1.0),
     "roof": (0.80, 0.78, 0.74, 1.0), "parapet": (0.90, 0.87, 0.80, 1.0), "glass": (0.55, 0.75, 0.90, 0.4),
-    "door": (0.55, 0.38, 0.22, 1.0), "stair": (0.66, 0.66, 0.64, 1.0), "furn": (0.62, 0.60, 0.58, 1.0),
+    "column": (0.72, 0.71, 0.68, 1.0), "door": (0.55, 0.38, 0.22, 1.0), "stair": (0.66, 0.66, 0.64, 1.0), "furn": (0.62, 0.60, 0.58, 1.0),
     "rack": (0.20, 0.38, 0.62, 1.0), "ground": (0.86, 0.80, 0.68, 1.0), "paving": (0.80, 0.79, 0.75, 1.0),
     "asphalt": (0.36, 0.36, 0.38, 1.0), "grass": (0.52, 0.70, 0.38, 1.0), "water": (0.25, 0.60, 0.85, 0.85),
     "deck": (0.78, 0.66, 0.50, 1.0), "boundary": (0.84, 0.80, 0.72, 1.0), "canopy": (0.86, 0.86, 0.88, 1.0),
     "roller": (0.70, 0.72, 0.74, 1.0),
     "clear_glass": (0.43, 0.78, 0.86, 0.24),
 }
+
+
+# Presentation-only opt-in. Explicit small enums avoid turning a free-form room
+# caption (or a requested but omitted finish) into an engineering material.
+FACADE_APPEARANCE_KEY = "acs_facade_appearance"
+FACADE_PRIMARY = {
+    "stone_light": ((0.90, 0.87, 0.81, 1.0), "حجر فاتح"),
+    "stone_beige": ((0.839, 0.780, 0.671, 1.0), "حجر بيج"),
+    "plaster_white": ((0.95, 0.94, 0.92, 1.0), "لياسة بيضاء"),
+    "panel_gray": ((0.49, 0.50, 0.52, 1.0), "ألواح رمادية"),
+}
+FACADE_GLASS = {
+    "clear": ((0.66, 0.82, 0.88, 0.30), "#b3dbe6", "زجاج شفاف"),
+    "tinted": ((0.26, 0.40, 0.51, 0.66), "#527184", "زجاج مظلل"),
+}
+
+
+def facade_appearance(meta):
+    """A validated opt-in appearance declaration, never inferred from the brief/name."""
+    raw = meta.get(FACADE_APPEARANCE_KEY) if isinstance(meta, dict) else None
+    if not isinstance(raw, dict):
+        return {}
+    return {key: raw[key] for key, values in (("primary", FACADE_PRIMARY), ("glass", FACADE_GLASS))
+            if isinstance(raw.get(key), str) and raw[key] in values}
 
 
 class DrawingError(Exception):
@@ -488,6 +512,7 @@ class Design:
         number_from_street(building)                    # named as the plan ACS keeps of it
         self.b = b = building
         self.meta = b.get("meta") if isinstance(b.get("meta"), dict) else {}
+        self.appearance = facade_appearance(self.meta)
         self.industrial = str(self.meta.get("type", "residential")).lower() in RF.INDUSTRIAL
         t = _f(b.get("wall_t"))
         self.t = t if t and t > 0 else 0.15
@@ -819,6 +844,7 @@ def section_cuts(design, stated=()):
     x = at (horizontal is z, seen from the west). The first passes through the
     stair, along its flights; the second crosses it through the largest room."""
     cuts = [{"line": line, "at": at} for line, at in stated if line in ("x", "z") and _f(at) is not None][:2]
+    explicit = len(cuts)
     ground = design.street_level()
     floor = design.floor(ground)
     if not cuts:
@@ -837,6 +863,22 @@ def section_cuts(design, stated=()):
         if len(cuts) < 2:
             other = "x" if want == "z" else "z"
             cuts.append({"line": other, "at": x + w / 2 if other == "x" else z + d / 2})
+    # Keep a requested cut and the primary stair cut. For an automatic second
+    # cut, prefer a line that actually crosses conceptual support columns.
+    # A section otherwise can make a covered terrace appear to float.
+    columns = [box for level in design.levels for box in floor_columns(design, level)]
+    if explicit < 2 and columns:
+        cut = cuts[-1]
+        across = 1 if cut["line"] == "z" else 0
+        axis = "x" if cut["line"] == "z" else "z"
+        edges = {fixed for level in design.levels for a, fixed in design.floor(level).lines if a == axis}
+        spans = [(box[across], box[across] + box[across + 2]) for box in columns]
+        def hits(value):
+            return sum(a + TOL < value < b - TOL for a, b in spans)
+        centres = [(a + b) / 2 for a, b in spans]
+        candidates = [c for c in centres if all(abs(c - e) > design.t / 2 + 0.05 for e in edges)]
+        if candidates and not hits(cut["at"]):
+            cut["at"] = max(candidates, key=lambda c: (hits(c), -abs(c - cut["at"])))
     for cut, letter in zip(cuts, SECTION_LETTERS):
         cut["letter"] = letter
         axis = "x" if cut["line"] == "z" else "z"       # wall lines that run beside the cut
@@ -1499,6 +1541,29 @@ def room_item_boxes(meta, room, key):
             yield item, (rx + a, rz + b, w, d)
 
 
+def room_columns(meta, room, default_h):
+    """Measured column boxes (item, footprint, base above finished floor, height).
+
+    The drawing kit and the IFC writer use one physical column footprint, including
+    rectangular records, rotations and repeated objects. A column is not furniture:
+    keep the declared height (do not apply the furniture clearance clamp).
+    """
+    for key in ("objects", "furniture"):
+        for item, rect in room_item_boxes(meta, room, key):
+            if LIB.obj_kind(item) != "column":
+                continue
+            height = _f(item.get("h"), _f(item.get("height"), _f(item.get("height_m"))))
+            yield item, rect, max(0.0, _f(item.get("y"), 0.0)), height if height and height > 0 else default_h
+
+
+def floor_columns(design, level):
+    """The model's conceptual columns in absolute coordinates (x, z, w, d, y, h)."""
+    for room in design.floor(level).rooms:
+        offset, _ = GC.room_floor_offset(room, level["elev"], design.fh)
+        for item, rect, base, height in room_columns(design.meta, room, design.room_h(room)):
+            yield (*rect, level["elev"] + offset + base, height)
+
+
 def dock_doors(room):
     """The doors of a room's docks list, one for each door the 3D builds
     (acs_compiler.dock_openings): a loading door stated only there had no opening on the
@@ -1598,8 +1663,10 @@ def nested_items(sheet, floor):
                     in_leaf_path(item, o) and crosses_swing(r, o, floor.d.t) for o in doors)
                 if warning:
                     collisions += 1
-                sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=fill, edge=RED if warning else edge,
-                          lw=0.35 if warning else 0.13, z=2, ls=ls)
+                column = key in ("objects", "furniture") and LIB.obj_kind(item) == "column"
+                sheet.box(r[0], r[1], r[0] + r[2], r[1] + r[3], fill=POCHE if column else fill,
+                          edge=RED if warning else POCHE if column else edge,
+                          lw=0.35 if warning else 0.13, z=4 if column else 2, ls=ls)
     if collisions:
         sheet.notes.append("تنبيه للحركة. عدد العناصر المحددة بالأحمر داخل مسار فتح باب وفق الرسم %d. "
                            "راجع موضعها واتجاه الفتح." % collisions)
@@ -2078,6 +2145,19 @@ def section_sheet(design, cut, number):
             sheet.box(a, elev - d.slab, b, elev, fill="#9a9a9a", edge=INK, lw=0.18, z=3)
             if level is d.levels[0] and elev - d.slab > d.ground + TOL:      # the base a raised floor stands on
                 sheet.box(a, d.ground, b, elev - d.slab, fill="#d8d4c8", edge=INK, lw=0.18, z=3)
+        # When a cut crosses a supported ground terrace, show its paving (the
+        # same surface the GLB builds from the yard to the finished floor).
+        # Otherwise an elevated column base appears to float above the ground.
+        if level["index"] == 0 and elev - d.ground > 0.01:
+            for a, b, room in rooms:
+                if id(room) in floor.open_air and any(room_columns(d.meta, room, d.room_h(room))):
+                    sheet.box(a, d.ground, b, elev - 0.01, fill="#d8d4c8", edge=INK, lw=0.13, z=3)
+        # Unlike furniture, columns are building elements, including under terraces.
+        # Show only actual intersections; the four façades show the columns in projection.
+        for x, z, width, depth, y, height in floor_columns(d, level):
+            a, b, c0, c1 = (x, x + width, z, z + depth) if along_x else (z, z + depth, x, x + width)
+            if c0 - TOL <= at <= c1 + TOL:
+                sheet.box(a, y, b, y + height, fill=POCHE, edge=POCHE, lw=0.18, z=4)
         axis = "z" if along_x else "x"
         for w in floor.walls:
             height = d.wall_h(w, level)
@@ -2157,7 +2237,7 @@ def section_sheet(design, cut, number):
 FACADE_FILL = {"glass": "#a9cbe0", "door": "#8f6f4d", "roller": "#b9bdc2", "stair": "#c9c7c2"}
 FACADE_WALL = (0.945, 0.925, 0.875)
 FACADE_PARTS = {"wall_ext": "wall", "wall_int": "wall", "slab": "wall", "roof": "wall", "parapet": "wall",
-                "glass": "glass", "stair": "stair"}
+                "glass": "glass", "stair": "stair", "column": "wall"}
 FACADE_NAMES = {"N": "الواجهة الشمالية", "E": "الواجهة الشرقية", "S": "الواجهة الجنوبية", "W": "الواجهة الغربية"}
 
 
@@ -2181,7 +2261,8 @@ def facade_faces(design, model, edge):
             out.append((round(near, 3), part, u0, max(v0, d.ground), u1, v1))
 
     for node, material, x0, y0, z0, x1, y1, z1 in model.boxes:
-        part = FACADE_PARTS.get(material)
+        part = ("facade_wall" if material == "facade_wall" else
+                "facade_glass" if material == "facade_glass" else FACADE_PARTS.get(material))
         if node == "SITE" or part is None:
             continue
         a, b, c0, c1 = (x0, x1, z0, z1) if level_line else (z0, z1, x0, x1)
@@ -2225,9 +2306,12 @@ def facade_sheet(design, model, edge, number):
         if not region:
             continue
         behind = min(1.0, max(0.0, front - near - 0.3) / 12.0)   # a wall farther back is a little darker
-        fill = FACADE_FILL.get(part) or tuple(c * (1.0 - 0.16 * behind) for c in FACADE_WALL)
-        sheet.loops([[P(u, v) for u, v in loop] for loop in region.loops()], fill, edge=INK if part == "wall" else GREY,
-                    lw=0.3 if part == "wall" and behind == 0.0 else 0.16, z=2 + 2.5 * order / len(planes))
+        is_wall = part in ("wall", "facade_wall")
+        color = FACADE_PRIMARY[d.appearance["primary"]][0][:3] if part == "facade_wall" else FACADE_WALL
+        fill = (FACADE_GLASS[d.appearance["glass"]][1] if part == "facade_glass" else
+                FACADE_FILL.get(part) or tuple(c * (1.0 - 0.16 * behind) for c in color))
+        sheet.loops([[P(u, v) for u, v in loop] for loop in region.loops()], fill, edge=INK if is_wall else GREY,
+                    lw=0.3 if is_wall and behind == 0.0 else 0.16, z=2 + 2.5 * order / len(planes))
         if part == "roller":
             for u0, v0, u1, v1 in rects:
                 for k in range(1, int((v1 - v0) / 0.4) + 1):
@@ -2242,6 +2326,97 @@ def facade_sheet(design, model, edge, number):
     sheet.notes += ["المناسيب والعرض بالمتر من ملف المبنى، والعرض من الوجه الخارجي للجدران.",
                     "تظهر الأبواب مغلقة. السور والمواقف والحديقة غير مرسومة هنا، وتجدها في مخطط الموقع.",
                     "مواد الواجهة وألوانها غير محددة، ويختارها المالك مع مكتبه الهندسي."]
+    if d.appearance:
+        shown = {part for _, part, *_ in faces}
+        labels = []
+        if "facade_wall" in shown:
+            labels.append(FACADE_PRIMARY[d.appearance["primary"]][1])
+        if "facade_glass" in shown:
+            labels.append(FACADE_GLASS[d.appearance["glass"]][2])
+        if labels:
+            sheet.notes[-1] = ("مظهر عرضي معلن: " + "، ".join(labels) +
+                               ". ألوان تقريبية فقط؛ لا مواصفات توريد أو خواص فنية أو بصرية معتمدة.")
+    sheet.finish()
+    return sheet
+
+
+# The schedule uses the openings the plan actually draws, not a count of JSON
+# records (the same door may have been declared from its two adjacent rooms).
+OPENING_ROWS_PER_SHEET = 29
+
+
+def opening_schedule(design):
+    """Rows of nominal model widths, heights and sills, with default assumptions marked."""
+    out = []
+    for level in design.levels:
+        floor = design.floor(level)
+        def record(room, item, kind, width, height, sill, x, z, feature=""):
+            assumed_h = _f(item.get("height")) is None or _f(item.get("height")) <= 0
+            assumed_s = kind == "window" and _f(item.get("sill")) is None
+            out.append({"level": level["name"], "room": room_name(room), "room_id": _text(room.get("id")),
+                        "id": _text(item.get("id")) or "—", "kind": kind, "feature": feature, "x": x, "z": z,
+                        "width": width, "height": height, "sill": sill, "assumed_height": assumed_h,
+                        "assumed_sill": assumed_s})
+        for opening in floor.openings:
+            x, z = ((opening["c"], opening["fixed"]) if opening["axis"] == "x"
+                    else (opening["fixed"], opening["c"]))
+            record(opening["room"], opening["item"], opening["kind"], opening["w"],
+                   opening["head"] - opening["sill"], opening["sill"], x, z)
+        for feature in floor.features:
+            for gap in feature["band"]["openings"]:
+                item = _items_at(feature["item"], gap["key"], gap["index"])
+                window = gap["key"] == "windows"
+                kind = "window" if window else "opening" if GC.open_passage(item, design.industrial) else "door"
+                sill = max(0.0, _f(item.get("sill"), 0.9)) if window else 0.0
+                h = _f(item.get("height"))
+                h = h if h and h > 0 else (1.4 if window else 2.1)
+                first, last = gap["centre"][0], gap["centre"][-1]
+                record(feature["room"], item, kind, gap["width"], h, sill,
+                       (first[0] + last[0]) / 2, (first[1] + last[1]) / 2,
+                       _text(feature["band"].get("id")))
+    return out
+
+
+def opening_schedule_sheet(design, rows, page, total):
+    """A3 table, laid out right-to-left; dimensions are metres, not a fabrication schedule."""
+    sheet = Sheet(design, "جدول الأبواب والنوافذ", "A-4%02d" % page, north=False)
+    left, bottom, right, top = sheet.area
+    sheet.text(right - 3, top - 5, "جدول الفتحات — الصفحة %d من %d" % (page, total), cap=3.3, ha="right", bold=True)
+    cols = [("الدور", 43), ("الفراغ / المعرف", 68), ("الفتحة / النوع", 54),
+            ("الموقع X / Z", 47), ("العرض", 24), ("الارتفاع", 24), ("الجلسة", 24)]
+    edges, x = [right - 3], right - 3
+    for _, w in cols:
+        x -= w
+        edges.append(x)
+    y = top - 13
+    row_h = 8.5
+    sheet.box(edges[-1], y - row_h, edges[0], y, fill="#eeeeee", edge=INK, lw=0.15)
+    for i, (title, _) in enumerate(cols):
+        sheet.text((edges[i] + edges[i + 1]) / 2, y - row_h / 2, title, cap=1.9, bold=True)
+    names = {"door": "باب", "window": "نافذة", "opening": "فتحة مرور"}
+    for n, r in enumerate(rows):
+        y -= row_h
+        sheet.box(edges[-1], y - row_h, edges[0], y, fill="white" if n % 2 else "#f6f6f6", lw=0.10)
+        cells = [r["level"], r["room"] + " / " + r["room_id"],
+                 r["id"] + " / " + names[r["kind"]] + ((" / " + r["feature"]) if r["feature"] else ""),
+                 _m(r["x"]) + " / " + _m(r["z"]),
+                 _m(r["width"]), _m(r["height"]) + (" *" if r["assumed_height"] else ""),
+                 _m(r["sill"]) + (" *" if r["assumed_sill"] else "")]
+        for i, value in enumerate(cells):
+            cx = (edges[i] + edges[i + 1]) / 2
+            lines = wrap(value, 1.75, cols[i][1] - 4)
+            cap = 1.75
+            if len(lines) > 2:
+                cap = 1.4
+                lines = wrap(value, cap, cols[i][1] - 4)
+            for j, line in enumerate(lines[:3]):
+                sheet.text(cx, y - row_h / 2 + ((len(lines[:3]) - 1) / 2 - j) * cap * 1.65, line, cap=cap)
+    for x in edges:
+        sheet.line([(x, top - 13), (x, y - row_h)], lw=0.12, z=4)
+    sheet.notes += ["كل الأبعاد بالمتر. الموقع مركز الفتحة في إحداثيات المخطط X / Z.",
+                    "أبعاد اسمية في التصميم المبدئي، وليست قياس فتحة صافية بعد تركيب الإطار.",
+                    "* قيمة افتراضية للرسم عند غياب المقاس من الملف. الجلسة صفر للأبواب.",
+                    "تُراجع المقاسات والتفاصيل مع المكتب الهندسي قبل التنفيذ."]
     sheet.finish()
     return sheet
 
@@ -2260,6 +2435,11 @@ def draw_sheets(design, outputs, cuts, model):
         sheet = facade_sheet(design, model, edge, "A-3%02d" % (i + 1))
         if sheet:
             made.append(("elevation_" + true_side(design, edge), sheet))
+    schedule = opening_schedule(design)
+    pages = math.ceil(len(schedule) / OPENING_ROWS_PER_SHEET)
+    for i in range(pages):
+        rows = schedule[i * OPENING_ROWS_PER_SHEET:(i + 1) * OPENING_ROWS_PER_SHEET]
+        made.append(("opening_schedule_%d" % (i + 1), opening_schedule_sheet(design, rows, i + 1, pages)))
     with PdfPages(os.path.join(outputs, "plans.pdf"), metadata={"Title": design.name, "Creator": BRAND}) as pdf:
         for name, sheet in made:
             pdf.savefig(sheet.fig)
@@ -2278,9 +2458,13 @@ class Model:
     """The building as boxes and flat polygons, by node and material, and its cameras."""
 
     def __init__(self):
+        self.colors = {}         # optional declared presentation-only palette
         self.boxes = []          # (node, material, x0, y0, z0, x1, y1, z1)
         self.tops = []           # (node, material, [(x, z)], y): a flat polygon seen from above (a ramp's: a y each)
         self.cameras = []        # (name, (x, y, z) eye, (x, y, z) target)
+
+    def color(self, material):
+        return self.colors.get(material, COLORS.get(material, COLORS["furn"]))
 
     def box(self, node, material, x0, y0, z0, x1, y1, z1):
         if x1 - x0 > 1e-4 and y1 - y0 > 1e-4 and z1 - z0 > 1e-4:
@@ -2314,6 +2498,10 @@ def build_model(design, camera_rooms=()):
     up to the slab over them with the openings cut, glass, door leaves, stairs, roofs with
     parapets, what stands in the rooms, and the site."""
     d, t, model = design, design.t, Model()
+    if "primary" in d.appearance:
+        model.colors["facade_wall"] = FACADE_PRIMARY[d.appearance["primary"]][0]
+    if "glass" in d.appearance:
+        model.colors["facade_glass"] = FACADE_GLASS[d.appearance["glass"]][0]
     for level in d.levels:
         floor, node, elev = d.floor(level), level["node"], level["elev"]
         for x0, z0, x1, z1 in d.plate(level).boxes():
@@ -2332,7 +2520,7 @@ def build_model(design, camera_rooms=()):
             height = d.wall_h(w, level)
             if height <= 0:
                 continue
-            material = "wall_ext" if w["ext"] else "wall_int"
+            material = ("facade_wall" if "primary" in d.appearance else "wall_ext") if w["ext"] else "wall_int"
             a, b = w["a"] - t / 2, w["b"] + t / 2
             holes = [o for o in floor.openings if o["axis"] == w["axis"] and abs(o["fixed"] - w["fixed"]) < 0.01
                      and o["a"] < w["b"] + TOL and o["b"] > w["a"] - TOL]
@@ -2360,7 +2548,8 @@ def build_model(design, camera_rooms=()):
                     for p, q, y0, y1 in _stacked_pieces(group, height):
                         put(p, q, elev + y0, elev + y1)
                 if o["kind"] == "window":
-                    put(u0, u1, elev + sill, elev + head, "glass", 0.04)
+                    glass = "facade_glass" if w["ext"] and "glass" in d.appearance else "glass"
+                    put(u0, u1, elev + sill, elev + head, glass, 0.04)
                 elif o["kind"] == "door" and o["a"] >= w["a"] - TOL and o["a"] < w["b"]:
                     _leaf(model, node, o, elev, t)
         for room, layout in d.stairs(level):
@@ -2379,9 +2568,13 @@ def build_model(design, camera_rooms=()):
                     model.box(node, "stair", v0, elev + top - 0.15, u0, v1, elev + top, u1)
                 else:
                     model.box(node, "stair", u0, elev + top - 0.15, v0, u1, elev + top, v1)
+        for x, z, width, depth, base, height in floor_columns(d, level):
+            model.box(node, "column", x, base, z, x + width, base + height, z + depth)
         for r in floor.rooms:
             for key, material, usual in ITEMS:
                 for item, rect in item_boxes(floor, r, key):
+                    if key in ("objects", "furniture") and LIB.obj_kind(item) == "column":
+                        continue
                     h = _f(item.get("h"), _f(item.get("height"), _f(item.get("height_m"))))
                     if not h or h <= 0:
                         h = usual or max(1.5, min(d.room_h(r) - 1.0, 9.0))
@@ -2830,12 +3023,17 @@ def write_glb(design, model, path):
     doc = {"asset": {"version": "2.0", "generator": "ACS Designer drawing kit %d" % VERSION},
            "scene": 0, "scenes": [{"name": design.name, "nodes": roots}], "nodes": nodes, "meshes": meshes,
            "materials": [{"name": m, "doubleSided": True,
-                          "pbrMetallicRoughness": {"baseColorFactor": list(COLORS.get(m, COLORS["furn"])),
+                          "pbrMetallicRoughness": {"baseColorFactor": list(model.color(m)),
                                                    "metallicFactor": 0.0, "roughnessFactor": 0.85},
-                          **({"alphaMode": "BLEND"} if COLORS.get(m, COLORS["furn"])[3] < 1 else {})} for m in materials],
+                          **({"alphaMode": "BLEND"} if model.color(m)[3] < 1 else {})} for m in materials],
            "accessors": accessors, "bufferViews": views, "buffers": [{"byteLength": len(binary)}]}
     if cameras:
         doc["cameras"] = cameras
+    if design.appearance:
+        for material in doc["materials"]:
+            spec = {"facade_wall": "primary", "facade_glass": "glass"}.get(material["name"])
+            if spec in design.appearance:
+                material["extras"] = {"acs_visual_only": True, "acs_facade_appearance": design.appearance[spec]}
     text = json.dumps(doc, ensure_ascii=True, separators=(",", ":")).encode("ascii")
     text += b" " * (-len(text) % 4)
     with open(path, "wb") as handle:
@@ -2855,7 +3053,7 @@ def d_levels(design):
 # ── plans.dxf ────────────────────────────────────────────────────────────────
 DXF_LAYERS = (("A-WALL", 7), ("A-DOOR", 30), ("A-GLAZ", 5), ("A-STAIR", 8), ("A-AREA-IDEN", 3),
               ("A-ANNO-DIMS", 2), ("A-ANNO-TEXT", 1), ("A-SITE", 94))
-ITEM_LAYERS = {"A-FURN": 8, "A-EQPM": 5}
+ITEM_LAYERS = {"A-FURN": 8, "A-EQPM": 5, "A-COLS": 7}
 DXF_GAP_M = 6.0            # between two floors' blocks on the drawing
 
 
@@ -2992,8 +3190,9 @@ def write_dxf(design, path):
         feature_dxf(block, floor, text)
         for room in floor.rooms:
             for key, _, _ in ITEMS:
-                for _, (x, z, w, depth) in item_boxes(floor, room, key):
-                    layer = "A-EQPM" if key in ("racks", "stations") else "A-FURN"
+                for item, (x, z, w, depth) in item_boxes(floor, room, key):
+                    layer = ("A-COLS" if key in ("objects", "furniture") and LIB.obj_kind(item) == "column"
+                             else "A-EQPM" if key in ("racks", "stations") else "A-FURN")
                     # Empty layers change every later DXF handle, even on an unfurnished plan.
                     if layer not in doc.layers:
                         doc.layers.add(layer, color=ITEM_LAYERS[layer])
@@ -3107,7 +3306,7 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         for i, b in enumerate(shown):
             # An inner wall's end lies in the outer wall's face: one surface there.
             material = "wall_ext" if b[1] == "wall_int" else b[1]
-            colour = np.asarray(COLORS.get(material, COLORS.get("wall", (0.8, 0.8, 0.8, 1.0)))[:3])
+            colour = np.asarray(model.colors.get(material, COLORS.get(material, COLORS.get("wall", (0.8, 0.8, 0.8, 1.0))))[:3])
             for j in range(6):
                 if facing[i, j]:
                     plane = (j, material, round(float(quads[i, j, 0] @ normals[j]), 3))
@@ -3121,7 +3320,7 @@ def render_view(model, eye, target, path, hide=(), title=None, fov_deg=FOV_DEG):
         heights = _heights(points, y)
         if node in hide or eye[1] <= min(heights) or len(points) < 3:
             continue
-        colour = np.asarray(COLORS.get(material, (0.8, 0.8, 0.8, 1.0))[:3]) * min(1.0, up)
+        colour = np.asarray(model.colors.get(material, COLORS.get(material, (0.8, 0.8, 0.8, 1.0)))[:3]) * min(1.0, up)
         ident = planes.setdefault(("top", len(planes)), len(planes) + 1)
         for ia, ib, ic in _triangles(points):
             corners = np.array([(points[k][0], heights[k], points[k][1]) for k in (ia, ib, ic)], dtype=np.float64)

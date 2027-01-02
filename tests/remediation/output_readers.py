@@ -648,8 +648,8 @@ def read_kit_dxf(path):
         out[("stairs", i)] = words(name, "A-STAIR").count("صعود")
         out[("doors", i)] = openings(lines(name, "A-DOOR"), [dxf_arc(e) for e in pick(name, "A-DOOR", "ARC")])
         out[("windows", i)] = panes(lines(name, "A-GLAZ"))
-        out[("things", i)] = sorted(boxes(name, "A-EQPM") + boxes(name, "A-FURN"))
-    out[("stalls in by one", None)] = sum(car_sized(box) for i in range(len(floors)) for box in out[("things", i)])
+        out[("things", i)] = sorted(boxes(name, "A-EQPM") + boxes(name, "A-FURN") + boxes(name, "A-COLS"))
+    out[("stalls in by one", None)] = sum(car_sized(box) for name in floors for box in boxes(name, "A-EQPM") + boxes(name, "A-FURN"))
     out[("site", None)] = sorted(words("SITE", "A-SITE") + words("SITE", "A-SITE-PARKING"))
     plot = boxes("SITE", "A-SITE")
     out[("plot", None)] = max(b[2:] for b in plot)
@@ -674,7 +674,7 @@ def read_kit_glb(raw):
     for i, name in enumerate(floors):
         part = lambda word: solids.get("%s_%s" % (name, word), [])
         out[("level", i)] = max(box[1][1] for box in part("slab"))
-        out[("windows", i)] = sorted(span(*flat(box)) for box in part("glass"))
-        things = [flat(box) for box in part("rack") + part("furn")]                       # a desk is its top and its legs
+        out[("windows", i)] = sorted(span(*flat(box)) for box in part("glass") + part("facade_glass"))
+        things = [flat(box) for box in part("rack") + part("furn") + part("column")]                       # a desk is its top and its legs
         out[("things", i)] = sorted(a for a in things if not any(b != a and within(a, b) for b in things))
     return out

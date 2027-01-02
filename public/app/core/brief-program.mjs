@@ -437,7 +437,7 @@ const SIZE_NAMES = [
   ['dressing', `(?:غرف${TA}\\s+)?(?:ال)?(?:ملابس|دريسنج|دريسينج)`],
   // Live QA 2026-12-10 (H2): «مكتب استقبال 6 × 5»، «غرفة استراحة 5 × 4»، «دورتا مياه كل واحدة 3 × 2»،
   // «غرفة ضيف 4 × 4»، «مستودع 2 × 2» (acs_brief_check._SIZE_NAMES).
-  ['office', `(?:غرف${TA}\\s+)?(?:ال)?مكتب(?:\\s+(?:ال)?(?:استقبال|مشرف|مدير|ادار${TA}|اداري|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس`],
+  ['office', `(?:غرف${TA}\\s+)?(?:ال)?(?:مكتب(?:ان|ين)?|مكاتب)(?:\\s+(?:ال)?(?:استقبال|مشرف|مدير|ادار${TA}|اداري(?:ان|ين|${TA})?|موظفين|محاسب|مبيعات))?|(?:ال)?اوفيس`],
   ['rest_room', `غرف${TA}\\s+(?:ال)?استراح${TA}(?:\\s+(?:ال)?(?:موظفين|عمال|سائقين))?|(?:ال)?استراح${TA}\\s+(?:ال)?(?:موظفين|عمال|سائقين)`],
   // «حمام عائلي 3.5 × 2.5 م»، «4 حمامات كل حمام 2.5 × 2.5 م»; «حمام سباحة» is a pool (study corpus 2026-12-10).
   ['bathroom', `دور(?:${TA}|تا|تي|تان|تين|ات)\\s+(?:ال)?مياه|(?:ال)?حمام(?:ات|${TA}|ها)?(?!\\s*(?:ال)?سباح)`
@@ -510,7 +510,7 @@ export const NEGATION = String.raw`[وف]?(?:` + NOT_DOUBLE + String.raw`(?:بد
   + String.raw`|نحتاج|احتاج|يحتاج|تحتاج|ودي|ودنا|بدي|بدنا|طلبت|طلبنا|يلزم)`
   + String.raw`|ما\s*(?:له|لها|فيه|فيها|في)\s+(?:داعي|لزوم)`
   + String.raw`|(?:لا|ما)\s*(?:نحتاج|احتاج|يحتاج|تحتاج)\s+الي`
-  + String.raw`|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?`
+  + String.raw`|لا\s+(?:تسوي|تسوون|تحط|تحطون|تضيف|تضيفون|تضف|تفترض|تفترضون|تعمل|تعملون|تبني|تبنون)(?:\s+(?:لي|لنا))?`
   + String.raw`|(?:مو|مب|مش|ماني|مانيب|مانا|ما\s*احنا)\s+(?:لازم|ضروري|مطلوب|عايز|عاوز|محتاج(?:ين)?|بحاجه)|مش|ممنوع`
   + String.raw`|غير\s+مطلوب(?:ه)?|(?:لا|ما)\s*(?:يوجد|توجد)`
   + String.raw`|الغ|الغي|الغوا|الغينا|الغاء|شيل|شيلوا|احذف|احذفوا|حذف|ازل|ازاله`
@@ -678,9 +678,9 @@ export function roomSizes(brief) {
     // «ثلاث غرف نوم منها رئيسية 4.5 × 4 م»: the size is the master bedroom's, one room.
     const master = role === 'master_bedroom' || (role === 'bedroom' && /رئيسي|ماستر/u.test(m.groups.gap) && !NOT_MASTER.test(m.groups.gap));
     if (master) role = 'master_bedroom';
-    let count = /^(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين)\s/u.test(name + ' ') ? 2 : 1;
+    let count = /^(?:ال)?(?:غرفتا|غرفتي|غرفتان|غرفتين|دورتا|دورتي|دورتان|دورتين|مكتبان|مكتبين)\s/u.test(name + ' ') ? 2 : 1;
     const said = SIZE_COUNT_BEFORE.exec(text.slice(Math.max(0, start - 12), start));
-    if (!master && said && /^(?:غرف|دورات)\s|^حمامات(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || teenOf(said[1]) || count;
+    if (!master && said && /^(?:غرف|دورات)\s|^(?:ال)?(?:حمامات|مكاتب)(?![\p{L}])/u.test(name)) count = Number(said[1]) || SIZE_COUNT_WORDS[said[1]] || teenOf(said[1]) || count;
     const line = lineAt(start), header = FLOOR_HEADER.exec(line);
     const basis = sizeBasis(folded, fold(text.slice(0, start)).length);
     const family = role === 'master_bedroom' ? 'bedroom' : role;
@@ -705,7 +705,7 @@ export function roomSizes(brief) {
 // الشرق»: the guests' (role guest), as acs_plot_rules.guest_entrance_side reads it. The
 // same words as acs_brief_check._entrances, over the same plain() text (a parity test).
 export const ENTRANCE_METRIC = 'stated_entrance_side';
-export const ENTRANCE_LABEL = Object.freeze({main: 'المدخل الرئيسي', guest: 'مدخل الضيوف'});
+export const ENTRANCE_LABEL = Object.freeze({main: 'المدخل الرئيسي', guest: 'مدخل الضيوف', service: 'مدخل الخدمة'});
 export const SIDE_NAME = Object.freeze({N: 'الشمال', E: 'الشرق', S: 'الجنوب', W: 'الغرب'});
 const SIDE_KEY = {شمال: 'N', شرق: 'E', جنوب: 'S', غرب: 'W'};
 const WORD = '[\\p{L}\\p{N}_]';
@@ -718,6 +718,9 @@ const MAIN_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>`
   + '|(?:ال)?باب\\s+(?:ال)?(?:رئيسي|بيت|منزل|فيلا|فله|عماره|مبني|بنايه|سكن|دار)(?:\\s+(?:ال)?رئيسي)?'
   + '|[تي]دخل\\s+(?:ال)?(?:عائله|اسره|اهل)'
   + ')(?:\\s+(?:ال)?واحد(?:ه)?)?(?:\\s+(?:يكون|تكون|يطل|تطل|مطل|يفتح|مفتوح|يقع))?' + AT_SIDE, 'gud');
+const MAIN_DIRECTION = new RegExp(`(?<!${WORD})[وف]?(?<entry>(?:ال)?مدخل\\s+(?:ال)?رئيسي)\\s+(?:ال)?` + SIDE_WORD, 'gud');
+const SERVICE_ENTRANCE = new RegExp(`(?<!${WORD})[وف]?(?<entry>(?:ال)?(?:مدخل|باب|بوابه)\\s+(?:خاص\\s+)?(?:لل|ل|ال)?خدم(?:ه|ات)(?!${WORD}))`
+  + '(?:\\s+(?:ال)?مستقل)?\\s+(?:(?:من|علي|في|جهه|ناحيه|الي|باتجاه)\\s+)?(?:ال)?' + SIDE_WORD, 'gud');
 // acs_plot_rules.guest_side_reading: a guest word, then its side over words of its own clause.
 const GUEST_WORD = /ضيف|ضيوف|مجلس/gu;
 const GUEST_SIDE_ROW = /(?:ضيف|ضيوف|مجلس)(?<gap>[^\n.]{0,25}?)من\s+(?:ال)?(?<side>شمال|شرق|جنوب|غرب)/uy;
@@ -783,9 +786,12 @@ export function entranceSides(brief) {
       source: 'requested', source_id: 'brief:text', confirmed: true, evidence, source_span: {start: a, end: b},
       expected: side, label: ENTRANCE_LABEL[role], shown: SIDE_NAME[side], role});
   };
-  const main = [...low.matchAll(MAIN_ENTRANCE)].filter(m => !negated(m.indices.groups.entry[0], m.index + m[0].length));
+  const main = [...low.matchAll(MAIN_ENTRANCE), ...low.matchAll(MAIN_DIRECTION)].filter(m => !negated(m.indices.groups.entry[0], m.index + m[0].length));
   if (main.length && new Set(main.map(m => m.groups.side)).size === 1)
     add('main', main[0].indices.groups.entry[0], main[0].index + main[0][0].length, SIDE_KEY[main[0].groups.side]);
+  const service = [...low.matchAll(SERVICE_ENTRANCE)].filter(m => !negated(m.indices.groups.entry[0], m.index + m[0].length));
+  if (service.length && new Set(service.map(m => m.groups.side)).size === 1)
+    add('service', service[0].indices.groups.entry[0], service[0].index + service[0][0].length, SIDE_KEY[service[0].groups.side]);
   // Read as the guest door's side is (acs_brief_check._entrances).
   const side = guestEntranceSide(text), found = side ? guestSideReading(low) : null;
   if (found && found[2] === side && !negated(found[0], found[1])) add('guest', found[0], found[1], side);

@@ -775,6 +775,89 @@ class MeasuredUnits(unittest.TestCase):
                 self.assertFalse(covered(text))
 
 
+class MeasuredWholeBrief(unittest.TestCase):
+    def model(self):
+        def room(rid, name, role, rect, doors=None, objects=None):
+            return dict(id=rid, name=name, role=role, rect=rect, doors=doors or [], objects=objects or [], walls=["N","S","E","W"])
+        def door(edge, at):
+            return dict(edge=edge, offset=at, width=.9, height=2.1)
+        def item(kind,x,z,w,d):
+            return dict(kind=kind,x=x,z=z,w=w,d=d)
+        return {"meta": {"type": "office"}, "site": {"w": 24, "d": 30, "streets": ["N"],
+                "features": [{"kind":"parking","name":"موقف","rect":[1,0,2.6,5.5],"bays":1}]},
+                "wall_t": .2, "wall_h": 3, "floor_height": 3.3,
+                "levels": [{"index":0,"name":"الدور الأرضي","template":"g"},{"index":1,"name":"الدور الأول","template":"f"}],
+                "floors": {"g":{"rooms":[
+                    room("a","مكتب إداري 1","office",[2,8,4.2,4.2],[door("S",2)]),
+                    room("b","مكتب إداري 2","office",[6.2,8,4.2,4.2],[door("S",2)]),
+                    room("l","بهو استقبال مع انتظار","lobby",[10.4,8,6.2,5.2],[door("N",3)],
+                         [item("sofa",.4,.5,2,.8)]),
+                    room("s","ردهة الخدمة","corridor",[16.6,8,2,4.2],[door("E",2)]),
+                    room("h","ممر","corridor",[2,12.2,8.4,1.8],[door("N",2)])]},
+                    "f":{"rooms":[room("c","مكتب مستقل 1","office",[2,8,4.2,4.2],[door("S",2)]),
+                                   room("d","مكتب مستقل 2","office",[6.2,8,4.2,4.2],[door("S",2)]),
+                                   room("o","مساحة عمل مفتوحة","open_office",[10.4,8,8,6],[],[
+                                       item("desk",1,1,1.2,.7), item("chair",1.4,1.9,.5,.5),
+                                       item("desk",4,1,1.2,.7),item("chair",4.4,1.9,.5,.5)]),
+                                   room("p","استراحة موظفين مع مطبخ تحضيري","pantry",[2,15,5.2,4.2],[],[
+                                       item("table",.5,.5,1,.8),item("chair",.5,1.5,.5,.5),
+                                       item("counter",2.5,.5,1.5,.6),item("sink",4,.5,.6,.6)])]}}}
+
+    def judgement(self, model, brief, words, evidence=None):
+        demand = {"words":words, "state":"met", "evidence": [] if evidence is None else evidence}
+        rows = D.requirements_for(model, [], brief)
+        reply = JUDGE.result(json.dumps({"demands":[demand]}), brief, [])
+        checked = JUDGE.require_match(JUDGE.stamped(model, reply), brief, rows)
+        return JUDGE.of(checked)["demands"][0]["state"]
+
+    def test_empty_evidence_can_prove_non_room_facts_but_never_a_material(self):
+        model = self.model()
+        for kind, label in (("office","مبنى مكاتب"),("warehouse","مستودع"),("school","مدرسة")):
+            model["meta"]["type"] = kind
+            self.assertEqual(self.judgement(model,label,label),"met")
+        for words in ("على أرض مستطيلة ٢٤ × ٣٠ مترًا","واجهة الأرض الشمالية ٢٤ مترًا على شارع واحد"):
+            self.assertEqual(self.judgement(model,words,words),"met")
+        for words in ("أرض 24×31 م","واجهة حجرية معاصرة","واجهتها الشمالية 25 مترًا على شارع واحد","مسار مشاة آمن"):
+            self.assertEqual(self.judgement(model,words,words),"unseen")
+
+    def test_scoped_group_sizes_require_every_room_at_its_own_level(self):
+        model = self.model()
+        words = "مكتبان إداريان ٤ × ٤ م لكل منهما"
+        brief = "الدور الأرضي: " + words + "\nالدور الأول: مكتبان مستقلاّن ٤ × ٤ م"
+        proof = [dict(op="room",ref="r1")]
+        self.assertEqual(self.judgement(model,brief,words,proof),"met")
+        # One correctly sized office must not certify two.
+        model["floors"]["g"]["rooms"][1]["rect"][2] -= .4
+        self.assertEqual(self.judgement(model,brief,words,proof),"unseen")
+        rows = D.requirements_for(model,[],brief)
+        self.assertEqual(next(r for r in rows if r.get("metric") == "stated_room_size_m")["count"],2)
+
+    def test_shared_use_and_workplace_inventory_are_not_just_room_labels(self):
+        model = self.model()
+        for ref, words in (("r3","بهو استقبال مع انتظار ٦ × ٥ م"),
+                           ("r9","استراحة موظفين مع مطبخ تحضيري"),
+                           ("r8","مساحة عمل مفتوحة تتسع لـ٢ موظفًا")):
+            evidence = [dict(op="room",ref=ref)]
+            self.assertEqual(self.judgement(model,words,words,evidence),"met")
+            changed=copy.deepcopy(model)
+            JUDGE.indexed_rooms(changed)[ref][1]["objects"]=[]
+            self.assertEqual(self.judgement(changed,words,words,evidence),"unseen")
+        words="مساحة عمل مفتوحة تتسع لـ٣ موظفًا"
+        self.assertEqual(self.judgement(model,words,words,[dict(op="room",ref="r8")]),"unseen")
+        malformed=[{"op":"bogus","ref":"r1"}]
+        self.assertEqual(self.judgement(model,"أرض 24×30 م","أرض 24×30 م",malformed),"unseen")
+
+    def test_no_additional_floor_requires_the_stated_count_and_no_basement(self):
+        model = self.model()
+        words = "لا تفترض قبوًا أو دورًا إضافيًا"
+        brief = "المبنى دور أرضي وأول. " + words
+        self.assertEqual(self.judgement(model,brief,words),"met")
+        self.assertEqual(self.judgement(model,words,words),"unseen")
+        model["levels"].append({"index":-1,"name":"القبو","template":"g"})
+        self.assertEqual(self.judgement(model,brief,words),"unseen")
+
+
+
 class Paid(unittest.TestCase):
     def test_each_request_is_counted_inside_the_designs_own_limit(self):
         row = {"id": "11111111-1111-4111-8111-111111111111", "project_id": "p", "created_by": "a",

@@ -819,6 +819,12 @@ class LongDescriptions(unittest.TestCase):
         self.assertEqual((line["why"], "value" in line["fact"]), ([], False))
         self.assertEqual(one("مدخلين منفصلين", kind="element", role="separate_entrance", value=1)["why"], ["G2"])
 
+    def test_service_entrance_never_becomes_main(self):
+        for role in ("main", "service", None):
+            fact = one("ومدخل خدمة شرقي مستقل", kind="entrance", role=role, side="E")["fact"]
+            self.assertEqual(fact.get("role"), "service")
+            self.assertEqual(fact.get("side"), "E")
+
     def test_a_guest_entrance_without_a_side_is_an_entrance_of_its_own(self):
         line = one("ومدخل الضيوف يكون لحاله", kind="entrance", role="guest")
         self.assertEqual((line["fact"]["kind"], line["fact"]["role"], line["why"]), ("element", "separate_entrance", []))

@@ -57,6 +57,13 @@ assert.equal(kind(['mesh_14'],{color:new THREE.Color('#888888')}),null);checks+=
 // A designer who painted a facade terracotta keeps the colour, a grey one gets plaster's.
 ok(R.classifyDesignerPart(['wall_ext'],{color:new THREE.Color('#b5583a')}).keepColor,'coloured facade kept');
 ok(!R.classifyDesignerPart(['wall_ext'],{color:new THREE.Color('#d6d2ca')}).keepColor,'grey facade becomes plaster');
+const declaredAppearance=value=>({acs_visual_only:true,acs_facade_appearance:value});
+assert.deepEqual(R.classifyDesignerPart(['facade_wall'],{visualAppearance:declaredAppearance('stone_light')}),
+  {kind:'stone',keepColor:true,reason:'declared visual appearance'});
+assert.deepEqual(R.classifyDesignerPart(['facade_glass'],{visualAppearance:declaredAppearance('tinted')}),
+  {kind:'glass_tinted',keepColor:true,reason:'declared visual appearance'});
+assert.notEqual(R.classifyDesignerPart(['wall_int'],{visualAppearance:declaredAppearance('stone_light')}).reason,'declared visual appearance');
+assert.notEqual(R.classifyDesignerPart(['facade_wall'],{visualAppearance:declaredAppearance('unknown')}).reason,'declared visual appearance');
 
 // 3. Approved artifact: the compiler's material names, via the acs_pbr map.
 const approved=args=>R.classifyApprovedPart(args);

@@ -324,6 +324,34 @@ async function draftCase(page,press,ctx){
  assert.deepEqual(ctx.workspaceActions.filter(a=>a!=='state'),[],'opened again without fetching a file');
  await press('#memberBack');await waitWorkspace(page);
  assert.equal(await stepOnScreen(page),opened,'back on the step it was opened from');
+ // Direct designer drafts are reviewable on the 3D step without giving them
+ // approved files. The saved draft (studio) and the actual original GLB are separate.
+ await press('[data-step="4"]');
+ await page.locator('#cwShow3D').waitFor({state:'visible'});
+ assert.equal(await page.locator('#cwShow3D').isEnabled(),true);
+ assert.match(await page.locator('#cwShow3D').innerText(),/المسودة/);
+ assert.match(await page.locator('#cwExportNote').innerText(),/دون اعتماد/);
+ for(const format of ['pdf','dxf','ifc','gltf','obj'])assert.equal(await page.locator('[data-format="'+format+'"]').first().isDisabled(),true,format+' waits for approval');
+ ctx.workspaceActions.length=0;
+ await press('#cwShow3D');await waitOpen(page,30000);
+ assert.equal((await studioView(page)).state.draft,true);
+ assert.ok(!ctx.workspaceActions.includes('artifact'),'saved draft did not ask for approved files');
+ await press('#memberBack');await waitWorkspace(page);
+ await press('[data-step="3"]');await press(summary);
+ const preview=page.locator(files+' [data-design-preview="model.glb"]');
+ await preview.waitFor({state:'visible'});
+ ctx.workspaceActions.length=0;
+ await press(files+' [data-design-preview="model.glb"]');
+ await page.waitForFunction(()=>!!document.querySelector('#cwViewer')?.acsDesignerViewer,null,{timeout:60000});
+ assert.equal(await page.locator('#cwViewer').getAttribute('data-revision'),revisionId);
+ assert.equal(await page.locator('#cwViewer').getAttribute('data-designer-model'),'shown');
+ assert.equal(await page.locator('#cwViewer').getAttribute('aria-label'),'عارض مجسّم المصمم للمعاينة');
+ assert.match(await page.locator('#cwViewer .cw-model-origin').textContent(),/لم تُعتمد بعد/);
+ assert.equal(await page.locator('[data-format="ifc"]').isDisabled(),true);
+ assert.equal(await page.locator('#cwShowApproved3D').isVisible(),false);
+ assert.ok(ctx.workspaceActions.includes('designer_file'),'the original delivered GLB was fetched');
+ assert.ok(!ctx.workspaceActions.includes('artifact'),'the original GLB never requires approved artifacts');
+ ctx.shots.push(await shot(page,'draft-original-glb-'+ctx.width));
  assert.deepEqual(await stats(ctx.backend),paid,'nothing paid started');
  assert.equal((await workspace(page,{action:'state'})).head,revisionId,'the draft is as it was');
 }

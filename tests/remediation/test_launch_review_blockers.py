@@ -135,10 +135,19 @@ class V1CarportIsParking(unittest.TestCase):
                         "features": [{"id": "truck_parking", "rect": [0, 0, 20, 10]},
                                      {"name": "موقف", "stalls": [[1, 1, 2.5, 5.5], {"rect": [4, 1, 2.5, 5.5]}, [0, 0, -1, 2]]},
                                      {"role": "garage", "rect": [0, 0, True, 2]}, "carport", None]},
-                 None, [], {"features": "carport"}]
+                 None, [], {"features": "carport"},
+                 {"w": 24, "d": 30,
+                  "features": [{"kind": "gate", "name": "فتحة المواقف الغربية", "edge": "N",
+                                "rect": [0.8, 0, 10.4, 0.2]},
+                               {"kind": "gate", "name": "Parking entrance", "rect": [15, 0, 6, 0.2]},
+                               {"kind": "parking", "rect": [0.8, 0, 2.6, 5.5], "bays": 1},
+                               {"kind": "path", "name": "ممر مشاة أمام المواقف", "rect": [0.8, 5.5, 10.4, 1]}],
+                  "gates": [{"name": "Parking entrance", "rect": [3, 0, 2, 0.2]}]}]
         page = run_page(PAGE, {"sites": sites, "draw": site})
         self.assertEqual(page["parking"], json.loads(json.dumps([SITE.parking(s) for s in sites])),
                          "acs_site_features.parking and the page's siteParking read the same parking")
+        self.assertEqual(len(page["parking"][-1]), 1, "gates named after parking and paths add no stall")
+        self.assertEqual(BC._stalls({"site": sites[-1], "levels": [], "floors": {}})[:2], (1, 1))
         self.assertEqual(page["parking"][0], [{"name": "موقف مظلل لسيارتين", "rect": [12.9, 0.2, 6.2, 5.6],
                                                "stalls": [[13, 0.3, 3, 5.4], [16, 0.3, 3, 5.4]], "bays": None}])
         self.assertIn("موقف مظلل لسيارتين", page["texts"], "the carport is named on the plan")

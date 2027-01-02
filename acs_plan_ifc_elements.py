@@ -682,7 +682,7 @@ def collect(model: dict, projections: dict, building_id: str = "bld_0") -> dict:
                                     "dock %s in %s states no wall, place or width and is not drawn or exported"
                                     % (row["object_id"], row["room_id"])))
         out["levels"].append({"index": index, "id": lid, "walls": walls, "openings": openings, "slabs": slabs,
-                              "stairs": stairs, "columns": _columns(rooms, lid, offsets, fh)})
+                              "stairs": stairs, "columns": _columns(rooms, lid, offsets, SG.clear_height(model), model.get("meta") or {}, losses)})
         if roof:
             out["levels"][-1].update(kind="roof", storey=_roof_storey(model, level, rooms, fh),
                                      source="system_default" if level.get("auto") is True else "declared")
@@ -723,25 +723,29 @@ def _is_column(o):
     return isinstance(o, dict) and obj_kind(o) == "column"
 
 
-def _columns(rooms, lid, offsets, storey_h):
-    """Column objects of a level's rooms (owner launch test 2026-12-02, A-6: the pilotis
-    columns), each a box at its room-local centre: {id, room, cx, cz, w, d, h, base}."""
+def _columns(rooms, lid, offsets, default_h, meta, losses=None):
+    """Concept column geometry shared with the drawing kit (including repeated objects)."""
+    from acs_designer_draw import room_columns
     out = []
     for room in rooms:
-        rect = room.get("rect")
-        if not (isinstance(rect, list) and len(rect) == 4 and all(_num(v) for v in rect)):
+        if not (isinstance(room.get("rect"), list) and len(room["rect"]) == 4
+                and all(_num(v) for v in room["rect"])):
             continue
-        for o in room.get("objects") or []:
-            if not _is_column(o):
-                continue
-            w = o.get("w") if _num(o.get("w")) and o["w"] > 0 else 0.45
-            d = o.get("d") if _num(o.get("d")) and o["d"] > 0 else 0.45
-            h = o.get("h") if _num(o.get("h")) and o["h"] > 0 else storey_h
-            cx = rect[0] + (o["x"] if _num(o.get("x")) else rect[2] / 2)
-            cz = rect[1] + (o["z"] if _num(o.get("z")) else rect[3] / 2)
-            out.append({"id": "%s.column_%d" % (lid, len(out) + 1), "room": str(room.get("id")), "object": o.get("id"),
-                        "cx": _q(cx), "cz": _q(cz), "w": _q(w), "d": _q(d), "h": _q(h),
-                        "base": _q(offsets.get(room.get("id"), 0.0))})
+        height = room.get("wall_h") if _num(room.get("wall_h")) and room["wall_h"] > 0 else default_h
+        measured = set()
+        for item, (x, z, w, d), base, h in room_columns(meta, room, height):
+            measured.add(id(item))
+            out.append({"id": "%s.column_%d" % (lid, len(out) + 1), "room": str(room.get("id")),
+                        "object": item.get("id"), "cx": _q(x + w / 2), "cz": _q(z + d / 2),
+                        "w": _q(w), "d": _q(d), "h": _q(h),
+                        "base": _q(offsets.get(room.get("id"), 0.0) + base)})
+        if losses is not None:
+            for key in ("objects", "furniture"):
+                for item in room.get(key) if isinstance(room.get(key), list) else []:
+                    if _is_column(item) and id(item) not in measured:
+                        losses.append(_loss("GEOMETRY_LOSS", "WARNING", "%s.%s" % (lid, room.get("id")),
+                                            "Column %s has no measurable footprint in the drawing kit and was not exported."
+                                            % item.get("id", "")))
     return out
 
 

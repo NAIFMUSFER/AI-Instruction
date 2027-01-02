@@ -136,7 +136,8 @@ async function approved({bytes,receipt,revisionId,building,version,revisionBrief
     if(!model)throw Object.assign(new Error('model'),{code:'APPROVED_BUILDING_MISSING'});
     Object.assign(member,{version,draft:false,preview:null});
     const result=await a.setApprovedGLTF({gltf:bytes,receipt,building:model,revisionId});
-    if(!result?.shown||!current())return true;
+    if(!current())return true;
+    if(!result?.shown)throw Object.assign(new Error('لم يُعرض مجسّم النسخة المختارة.'),{code:'APPROVED_STUDIO_NOT_SHOWN'});
     const view={key:revisionId,revisionId,version,draft:false,retry};
     held={key:revisionId,view,building:a.exportModel?.(),childBeds:confirmedChildBeds(revisionBrief)};
     show(view);
@@ -159,10 +160,12 @@ async function designer({building,file=null,key,preview,draft,revisionId,version
   let drawn=false;
   if(file?.gltf)try{
     drawn=(await a.setDraftGLTF({gltf:file.gltf,building,revisionId,modelHash:file.model_hash}))?.shown;
-    if(!drawn||!current())return true;
+    if(!current())return true;
   }catch(error){failed(error,'DRAFT_FILE_UNREADABLE');if(!current())return true;}
+  if(!current())return true;
   if(!drawn)try{a.setModel(structuredClone(building));}
   catch(error){Object.assign(member,before);return failed(error,'DRAFT_STUDIO_FAILED');}
+  if(!current())return true;
   const view={key,revisionId,version,draft,designer:!own,own,ready,preview,retry};
   held={key:view.key,building:a.exportModel?.(),view,childBeds:confirmedChildBeds(revisionBrief)};
   show(view);
@@ -418,7 +421,7 @@ export function studioDrafts({fileReason,read,el,run,runFree,status,step,api,des
     // on its review, with no error he did not ask for. «عرض المجسّم» still tries it and says why.
     const {state}=read(),stays=landingNow&&!state?.history?.some(r=>r.revision_id===state.revision_id&&r.state==='APPROVED');
     try{return await designerShown(job,origin)||stays;}
-    catch(error){if(!stays)throw error;failed(error,'LANDING_FAILED');return true;}
+    catch(error){failed(error,'DESIGNER_STUDIO_FAILED');return stays;}
   }
   async function designerShown(job,origin){
     const {state,packet,revisionEpoch,activeStep,projectId}=read();
