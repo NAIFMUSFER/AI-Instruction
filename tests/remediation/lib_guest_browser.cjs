@@ -25,6 +25,15 @@ async function guestContext(browser,size,origin,options={}){
  });
  return {context,backend};
 }
+// The published host drops «.html» from the pages' names and from the links to them: seen on the live site
+// on 2 January 2027, where «الرئيسية» on the prices page lost the words the tests had kept.
+async function asPublished(context,origin){
+ await context.route(url=>url.origin===origin&&/^\/(?:(?:index|pricing|help|terms|privacy)(?:\.html)?)?$/.test(url.pathname),route=>{
+  const name=new URL(route.request().url()).pathname.replace(/\.html$/,'').replace(/^\/$/,'/index')+'.html';
+  return route.fulfill({status:200,headers:{'content-type':'text/html','content-security-policy':CSP,'x-content-type-options':'nosniff'},
+   body:fs.readFileSync(path.join(PUB,name),'utf8').replace(/href="(\/(?:pricing|help|terms|privacy))\.html(#[^"]*)?"/g,(_,to,part='')=>"href='"+to+part+"'")});
+ });
+}
 // The landing (owner 2026-12-05: the near-real picture with its plan) covers the page
 // a visitor lands on. A test that is not about it leaves it the way a visitor does,
 // by its ✕, and starts from the page behind with nothing focused, as before the
@@ -108,4 +117,4 @@ async function noteOnWall(page,text){
 }
 async function press(page,size,selector){return size.hasTouch?page.locator(selector).tap():page.locator(selector).click();}
 async function tapAt(page,size,x,y){return size.hasTouch?page.touchscreen.tap(x,y):page.mouse.click(x,y);}
-module.exports={ROOT,PUB,SIZES,guestContext,openGuest,showResidential,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt,noteOnWall};
+module.exports={ROOT,PUB,SIZES,guestContext,asPublished,openGuest,showResidential,leaveLanding,touchPath,mousePath,outAndBack,gesture,roomPoint,press,tapAt,noteOnWall};

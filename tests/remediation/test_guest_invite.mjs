@@ -137,6 +137,7 @@ console.log('PASS: the sign-in tab claims a recent brief only once, without any 
     ['sign-in after sign-up',[written,card,now],{},true],
     ['he read the terms first',[written,card,entry('t','/terms.html'),now],{},true],
     ['he read the prices and the help first',[written,card,entry('t','/pricing.html'),entry('h','/help.html'),now],{},true],
+    ['the same pages by their published names',[written,card,entry('t','/terms'),entry('p','/privacy#contact'),entry('r','/pricing'),entry('h','/help'),now],{},true],
     ['he went back to the first page before its studio opened',[written,card,entry('t','/pricing.html'),entry('h','/?intro=1'),now],{},true],
     ['a page of another kind lies between',[written,card,entry('x','/plan-review?token=1'),now],{},false],
     ['a tab that never held the description',[now],{},false],

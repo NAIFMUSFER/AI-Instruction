@@ -49,8 +49,9 @@ const lifetime=15*60*1000;
 const key='acs_carry_brief', stamp='acs_carry_origin', account='acs_supabase_session_v1';
 // What may lie between the description and the project: the sign-in card, the pages it links to, and the
 // first page, which their «الرئيسية» opens (boot/engine-guard.js carriedFor keeps the same list).
-const reading=['/','/terms.html','/privacy.html','/pricing.html','/help.html','/install/'];
-const onTheWay=url=>{const u=new URL(url);return u.searchParams.get('signin')==='1' || reading.includes(u.pathname);};
+// The published host names a page without «.html», and writes the links to it that way.
+const reading=['/','/terms','/privacy','/pricing','/help','/install/'];
+const onTheWay=url=>{const u=new URL(url);return u.searchParams.get('signin')==='1' || reading.includes(u.pathname.replace(/\.html$/,''));};
 function clear(){
   sessionStorage.removeItem(key);
   sessionStorage.removeItem(stamp);
