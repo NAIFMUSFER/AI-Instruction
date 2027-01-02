@@ -83,6 +83,7 @@ async function closed(K){
   {action:'design_rows',brief:TODAY,requirements:[row],as_written:true},
   {action:'design',job_id:sent[2].job_id,brief:TODAY,expected_head:null,confirmed:true,requirements:[row]}]);
  assert.equal(await page.locator('#cwDesignSends').isVisible(),false,'nothing is sent by the press alone, so nothing says it');
+ assert.equal(await page.locator('#cwDesignFull').getAttribute('aria-describedby'),null,'nor is it read aloud');
  assert.ok(files.some(f=>f.endsWith('/ui/connected-workspace.mjs')),'the page\'s files were seen');
  assert.deepEqual(files.filter(f=>/brief-list/.test(f)),[],'the list\'s file is not fetched');
  assert.deepEqual(context.errors,[]);
@@ -93,7 +94,13 @@ async function phone(K){
  const {server,context,page}=await reads(K,PHONE,{trial:{designer_unlimited:false,designer_daily_limit:1,designer_limit_scope:'trial',designer_remaining:1,designer_pending:0}});server.held=true;
  // Before the press that sends his words: where they go, under the button itself.
  assert.match(await page.locator('#cwDesignSends').innerText(),/^عند الضغط نرسل وصفك إلى خدمة ذكاء اصطناعي خارجية لنقرأه، ثم نعرض عليك ما فهمناه قبل أن يبدأ التصميم\.$/);
- assert.equal(await page.locator('#cwDesignFull').getAttribute('aria-describedby'),'cwDesignSends');
+ const said=()=>page.locator('#cwDesignFull').getAttribute('aria-describedby');
+ assert.equal(await said(),'cwDesignSends');
+ // A drawing he uploads is not read this way: the line goes, for the eye and for a screen reader.
+ await page.locator('#cwStartMode').selectOption('upload');
+ assert.equal(await page.locator('#cwDesignSends').isVisible(),false);assert.equal(await said(),null);
+ await page.locator('#cwStartMode').selectOption('describe');
+ assert.ok(await page.locator('#cwDesignSends').isVisible());assert.equal(await said(),'cwDesignSends');
  await page.locator('#cwBrief').fill(HOME);await page.locator('#cwDesignFull').scrollIntoViewIfNeeded();await K.shot(page,'393-0-before');
  assert.deepEqual(actions(context).filter(a=>a==='read_brief'),[],'typing sends nothing');
  await ask(page,HOME);await page.waitForFunction(()=>document.querySelector('#cwPaidConfirmTitle').textContent==='نقرأ وصفك الآن…');
@@ -234,7 +241,7 @@ async function comingBack(K){
  assert.equal(readings().length,1);
  // other words while it runs: the old reading ends first, then these are read
  await leave(K,page);await ask(page,LONG);
- await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('ننهي أولًا قراءة بدأت قبل هذه'),null,{timeout:8000});
+ await page.waitForFunction(()=>document.querySelector('.cw-reading-more')?.textContent.includes('تعمل الآن قراءة بدأتها قبل هذه'),null,{timeout:8000});
  await K.shot(page,'393-8-other-first');
  server.held=false;await list(page);assert.deepEqual(readings().map(x=>x.brief),[HOME,LONG]);assert.ok((await lines(page)).includes('3 أدوار'));
  await leave(K,page);
@@ -446,6 +453,8 @@ async function building(K){
  assert.match(await page.locator('#cwPaidConfirmNotDone').innerText(),/لم نقرأ/);
  await page.locator('#cwConfirmGenerate').click();await page.locator('#cwTypeAsk').waitFor({state:'visible',timeout:10000});
  assert.match(await page.locator('#cwTypeAskText').innerText(),/^هل تقصد «سكني»/);assert.deepEqual(server.designs,[],'nothing is sent before he answers');
+ // He pressed the start: that nothing began, and the way on, are said.
+ await K.says(page,'لم يبدأ التصميم بعد. اختر نوع المبنى، ثم اضغط «صمّم المشروع بالكامل».',10000);
  // Answered there, the choice is his: the next start goes.
  await page.locator('#cwTypeAsk [data-answer="residential"]').click();assert.deepEqual(server.refusals,[]);assert.deepEqual(context.errors,[]);assert.deepEqual(context.outside,[]);
 }

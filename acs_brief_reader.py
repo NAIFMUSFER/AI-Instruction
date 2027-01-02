@@ -658,7 +658,9 @@ def read_command(command):
     fields, facts = {"job_id", "brief", "confirmed", "max_provider_calls", "building_type"}, None
     if isinstance(command, dict) and command.get("facts") is True:
         import acs_facts_read
-        facts = acs_facts_read if acs_facts_read.enabled() else None     # off: an unknown field, as before it
+        facts = acs_facts_read
+        if not facts.enabled():                              # a page opened while the list was on
+            raise PlanError("INVALID_PLAN_COMMAND", facts.NOT_READ)
     out = checked_command(command, fields | ({"facts"} if facts else set()))
     if out.get("confirmed") is not True:
         raise PlanError("EXPLICIT_CONFIRMATION_REQUIRED", "أكّد القراءة المدفوعة قبل إرسال الوصف.")

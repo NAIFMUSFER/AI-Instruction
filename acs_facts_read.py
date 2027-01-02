@@ -372,6 +372,7 @@ def shown(checkpoint):
 # ── his answers and changes on that list, and the start that carries them ────
 STALE = "تغيّر وصفك بعد قراءته. نقرؤه من جديد قبل التصميم."
 NOT_TAKEN = "إجاباتك أو تصحيحاتك على ما فهمناه غير صالحة. لم يبدأ التصميم ولم يُحتسب عليك شيء. حدّث الصفحة ثم أعد المحاولة."
+NOT_READ = "قائمة «فهمنا من وصفك» متوقفة الآن، ولم يُحتسب عليك شيء."     # beside «ابدأ بوصفي كما كتبته», which starts
 CLOSED = "قائمة «فهمنا من وصفك» متوقفة الآن. لم يبدأ التصميم ولم يُحتسب عليك شيء. حدّث الصفحة، ثم ابدأ التصميم من وصفك كما كتبته."
 PRESSES = 60                 # answers, and changes, of one list
 _JOB = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.I)

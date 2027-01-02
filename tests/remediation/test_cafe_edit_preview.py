@@ -61,6 +61,27 @@ class CafeEdit(unittest.TestCase):
         self.store.save_revision(PROJECT,actor_id=ACTOR,revision=rev,expected_head=self.base.id)
         return rev,service.view(self.store,PROJECT,ACTOR)
 
+    def test_what_his_request_is_now_is_told_with_the_edit_that_changed_it(self):
+        from acs_plan_bridge import CHAT_FOLLOWED_LEAD
+        told = CHAT_FOLLOWED_LEAD + 'العدد من «5 طاولات» إلى «4 طاولات». تُراجع هذه النسخة على طلبك الجديد.'
+        def follows(model):
+            model['floors']['ground']['rooms'][0]['finish'] = 'أبيض'
+            model.setdefault('meta', {}).setdefault('assumptions', []).insert(0, told)
+            return model
+        rev, data = self.change(follows)
+        self.assertEqual((data['edit_preview']['asked'], data['edit_preview']['additions']), (told, 0))
+        # The line stays in the version's notes: the next edit, which changes no line of his, does not say it again.
+        # Written back by the reply with its full stop changed, it is still that edit's.
+        drawn = furnish(copy.deepcopy(rev.model))
+        drawn['meta']['assumptions'] = [told[:-1] + '।' if a == told else a for a in drawn['meta']['assumptions']]
+        later = admit_bound_chat_edit_candidate(service.workspace(self.store, PROJECT, ACTOR), [{'text': 'أضف طاولتين وأربعة كراسي'}],
+                                                expected_head=rev.id, candidate=drawn)
+        self.store.save_revision(PROJECT, actor_id=ACTOR, revision=later, expected_head=rev.id)
+        self.assertTrue([a for a in later.model['meta']['assumptions'] if a.startswith(CHAT_FOLLOWED_LEAD)])
+        preview = service.view(self.store, PROJECT, ACTOR)['edit_preview']
+        self.assertNotIn('asked', preview)
+        self.assertEqual(preview['additions'], 6)
+
     def test_reopen_and_approval(self):
         first = service.view(self.store,PROJECT,ACTOR)
         self.assertTrue(first['authority']['can_approve_concept'],first['review_findings'])

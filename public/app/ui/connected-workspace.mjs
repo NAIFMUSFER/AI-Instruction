@@ -1695,7 +1695,7 @@ async function designFull(){
     notStarted();return;
   }
   if(current()!==atStart||pendingJob)throw new Error('تغيّر المشروع أو الوصف. لم يبدأ التصميم. راجع آخر نسخة ثم أكّد من جديد.');
-  if(read&&!read.command()&&typePick.ask())return;      // the reading failed, and he starts from his words alone
+  if(read&&!read.command()&&typePick.ask()){status('لم يبدأ التصميم بعد. اختر نوع المبنى، ثم اضغط «صمّم المشروع بالكامل».');return;}      // the reading failed, and he starts from his words alone
   // As a quick start (ASKS_FIRST): what only the server found is asked once, and his yes sends the design again.
   // With the reading, its lines stand for what the page's own rules read in his words: only his boxes go beside it.
   const reading=read?.command(),said=reading?read.clashes():holds?.said||[],rows=reading?stated.requirements.filter(r=>r.source_id==='brief:form'):stated.requirements;
@@ -1800,7 +1800,8 @@ function callsHint(){
 }
 // «هذه البدائل توزّع الغرف…» speaks of the alternatives, which an uploaded plan does not have.
 function syncDesignerHint(){const upload=$('cwStartMode')?.value==='upload',hint=$('cwDesignerHint'),sends=$('cwDesignSends');if(hint)hint.hidden=state?.designer_enabled!==true||upload;
-  if(sends)sends.hidden=state?.reading_facts!==true||upload;}
+  // A hidden line is still read aloud as the button's description, so the button names it only while it shows.
+  if(sends&&!(sends.hidden=state?.reading_facts!==true||upload))$('cwDesignFull').setAttribute('aria-describedby',sends.id);else $('cwDesignFull')?.removeAttribute('aria-describedby');}
 function designJobOf(data){return designOrigin(data)?.job||null;}
 // Audit UXD-12/UXF-06: a designer account with nothing designed yet opened step ٢ on the
 // quick generator's A/B/C cards. It is told the design has not started and where it
@@ -2818,7 +2819,7 @@ function mount(){
   const designButton=el('button','صمّم المشروع بالكامل',designer,'cw-primary');designButton.id='cwDesignFull';designButton.type='button';designButton.dataset.mutate='';
   designButton.addEventListener('click',()=>run(designFull));
   // Where ACS reads his words first, this press sends them: said before it, not while it happens.
-  const sends=el('p',BRIEF_READ_FIRST,designer,'cw-muted');sends.id='cwDesignSends';sends.hidden=true;designButton.setAttribute('aria-describedby',sends.id);
+  const sends=el('p',BRIEF_READ_FIRST,designer,'cw-muted');sends.id='cwDesignSends';sends.hidden=true;
   const designLabel=()=>{designButton.textContent=$('cwStartMode')?.value==='upload'?'صمّم المشروع من مخططي المرفوع':'صمّم المشروع بالكامل';};
   $('cwStartMode')?.addEventListener('change',()=>{designLabel();syncDesignerHint();});designLabel();
   $('cwBriefForm').after(designer);

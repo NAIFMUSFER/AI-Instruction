@@ -18,6 +18,7 @@ class Element {
   append(...items){this.children.push(...items);}
   replaceChildren(...items){this._text='';this.children=items;}
   setAttribute(){}
+  removeAttribute(){}
   addEventListener(){}
   querySelectorAll(){return [];}
 }

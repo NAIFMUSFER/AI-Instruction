@@ -633,7 +633,8 @@ class Journey(Worked):
                 patch.object(AT, "respond", never), patch.object(OA, "respond", never):
             return await call(self.middleware, self.command(**more))
 
-    async def test_off_the_field_is_refused_as_any_unknown_field(self):
+    async def test_off_the_reading_is_refused_and_any_other_value_is_an_unknown_field(self):
+        import acs_facts_read as FR
         def answer(body):
             body["error"].pop("request_id")
             return body
@@ -644,7 +645,9 @@ class Journey(Worked):
         for switch in (None, "", "0", "2", "true", "01", " 1"):
             with self.subTest(switch):
                 status, body = await self.ask(switch)
-                self.assertEqual((status, answer(body)), unknown)
+                # His page was opened while the list was on: that it is off is said, and nothing else differs.
+                self.assertEqual((status, body["error"]["message"]), (400, FR.NOT_READ))
+                self.assertEqual({**answer(body)["error"], "message": ""}, {**unknown[1]["error"], "message": ""})
         for value in (False, None, "true", 1, [True]):
             with self.subTest("on, but " + repr(value)):
                 status, body = await self.ask("1", facts=value)
