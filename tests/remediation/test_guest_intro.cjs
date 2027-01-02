@@ -103,7 +103,8 @@ async function showcase(page,size,vp){
   return;
  }
  assert.equal(at.main,'picture');
- assert.ok(at.picture.w>=vp.width-1&&at.picture.h>=vp.height*0.4,size.name+': the picture fills the top of the page ('+at.picture.h+')');
+ // A third of the page since the box to write in stands under it (owner, 2 January 2027); it was 40 %.
+ assert.ok(at.picture.w>=vp.width-1&&at.picture.h>=vp.height*0.33,size.name+': the picture fills the top of the page ('+at.picture.h+')');
  assert.ok(at.plan.w<120&&at.swap&&at.swap.w>=44&&at.swap.h>=44,size.name+': the plan is a small picture a finger can press');
  await G.press(page,size,'#guestIntroSwap');
  const swapped=await page.evaluate(()=>{const b=q=>document.querySelector(q).getBoundingClientRect();
@@ -111,7 +112,7 @@ async function showcase(page,size,vp){
    sheet:!!document.getElementById('guestIntroSheet').offsetParent,label:document.getElementById('guestIntroSwap').textContent};});
  assert.deepEqual([swapped.main,swapped.label,swapped.sheet],['plan','الصورة',true],size.name+': pressing the small picture shows the plan');
  await checkDrawingLink();
- assert.ok(swapped.plan>=vp.height*0.4&&swapped.picture<120,size.name+': the plan takes the picture\'s place');
+ assert.ok(swapped.plan>=vp.height*0.33&&swapped.picture<120,size.name+': the plan takes the picture\'s place');
  await G.press(page,size,'#guestIntroSwap');
  assert.equal(await page.evaluate(()=>document.querySelector('.guest-intro-gallery').dataset.main),'picture');
  assert.equal(await page.locator('#guestIntro').count(),1,size.name+': swapping keeps the landing open');

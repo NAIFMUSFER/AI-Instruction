@@ -130,7 +130,7 @@ async function account(browser){
  await a.page.locator('#guestIntroStart').tap();
  a.open();
  await a.page.locator('#acsAuthKept').filter({hasText:'وصفك محفوظ معك'}).waitFor();
- assert.equal(await a.page.evaluate(()=>document.getElementById('acsAuthTitle').textContent),'حساب جديد');
+ await a.page.waitForFunction(()=>document.getElementById('acsAuthTitle').textContent==='حساب جديد');   // the card takes its form once the sign-in code runs
  await a.page.locator('#login .auth-privacy a[href="/pricing.html"]').tap();await a.page.waitForURL('**/pricing.html');
  await a.page.locator('.return-nav a',{hasText:'الرئيسية'}).tap();
  await ready(a.page);
