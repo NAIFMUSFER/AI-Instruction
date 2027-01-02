@@ -51,11 +51,11 @@ for(const unproved of [true,false]){
   assert.equal(fold.children[1].children.length,60);
   if(unproved)assert.match(lead.textContent,/مسودة/);
 }
-// Found by the AI and not measured by ACS: never said to be absent, and never said to be measured.
+// Found by the AI and not proved by ACS: never said to be absent, and never said to be measured.
 // What nobody looked for is his to look at; only the AI's own word says that a plan does not show it.
-const FOUND=[{words:'أربعة مكاتب',state:'unseen',found:true,why:'وجدته المراجعة الآلية في التصميم، ولم يقسه ACS بنفسه.'},
-  {words:'ستة مواقف',state:'unseen',found:true,why:'وجدته المراجعة الآلية في التصميم، ولم يقسه ACS بنفسه.'},
-  {words:'غرفة هادئة',state:'unseen',unread:true,why:'لم نجد تحققًا مستقلًا من هذا الجزء من وصفك.'}];
+const FOUND=[{words:'أربعة مكاتب',state:'unseen',found:true,why:'لم نجد في القياسات ما يثبت هذا الطلب.'},
+  {words:'ستة مواقف',state:'unseen',found:true,why:'لم نجد في القياسات ما يثبت هذا الطلب.'},
+  {words:'غرفة هادئة',state:'unseen',recheck:true,why:'لم نجد تحققًا مستقلًا من هذا الجزء من وصفك.'}];
 for(const unproved of [true,false]){
   fillRecord(anchor,{brief_judgement:{demands:[...FOUND,DEMANDS[0],DEMANDS[2]],unproved}});
   const seen=box.children[4];
@@ -63,10 +63,10 @@ for(const unproved of [true,false]){
     ['لا يظهر في المخطط: «واجهة حجر»','لا تظهر مادة الواجهة في المخطط.']]);
   assert.deepEqual(lines(fold.children[1]),[['موجود: «مجلس كبير»']]);
   assert.equal(seen.hidden,false);
-  assert.equal(seen.children[0].textContent,'وجدته المراجعة الآلية ولم يقسه ACS (2)');
+  assert.equal(seen.children[0].textContent,'ترى المراجعة الآلية أنه متحقق، ولم تثبته قياسات ACS (2)');
   assert.deepEqual(lines(seen.children[1]),[['«أربعة مكاتب»'],['«ستة مواقف»']]);
   assert.equal(lead.textContent,(unproved?'التصميم مسودة. ':'')+
-    'وجدت المراجعة الآلية 3 من 5 من البنود المعروضة في التصميم، ولم يقس ACS 2 منها بنفسه. راجعها على الرسم قبل الاعتماد.');
+    'ترى المراجعة الآلية أن 3 من 5 من البنود المعروضة متحققة في التصميم، ولم تثبت قياسات ACS 2 منها. راجعها على الرسم قبل الاعتماد.');
 }
 fillRecord(anchor,{brief_judgement:{demands:DEMANDS,unproved:true}});
 assert.equal(box.children[4].hidden,true);

@@ -471,6 +471,18 @@ class WholeDesign(KEPT.Paid):
                 self.assertEqual(asked, ["brief-space-present"], "he is asked about it instead")
                 self.assertEqual(JUDGE.of(model)["right"], [])
 
+    def test_the_card_never_calls_found_what_the_same_page_says_is_missing(self):
+        # The reader says the maid's room is there; ACS measured that it is not, and asks him about it.
+        _, asked = self.design(reply(self.ALL_MET, NOTES[:1]))
+        self.assertEqual(asked, ["brief-space-present"])
+        with asking():
+            page = S.view(self.store, KEPT.PROJECT, KEPT.ACTOR)
+        card = {d["words"]: d for d in page["brief_judgement"]["demands"]}
+        maid = card["غرفة خادمة في الدور العلوي"]
+        self.assertEqual((maid.get("found"), maid.get("recheck"), maid["why"]), (None, True, JUDGE.DIFFERS))
+        self.assertEqual([(d["understood"], d["drawn"]) for d in page["differences"]], [("غرفة خادمة", "لا غرفة خادمة")])
+        self.assertTrue(card["في كل جناح غرفتا نوم"].get("found"))
+
     def test_a_reader_that_fails_pays_for_nothing_more(self):
         for name, followups in {"refused": (), "unreadable": ("not json",)}.items():
             with self.subTest(name):
@@ -551,18 +563,47 @@ class LongReviews(unittest.TestCase):
         self.assertEqual(JUDGE.match_open(checked, brief, []), "pending")       # he still approves with his own word
         self.assertEqual({d["state"] for d in JUDGE.of(checked)["demands"]}, {"unseen"})
         shown = JUDGE.owner_view(checked, brief)["demands"]
-        self.assertEqual([(d["words"], d.get("found", False), d.get("unread", False)) for d in shown], [
+        self.assertEqual([(d["words"], d.get("found", False), d.get("recheck", False)) for d in shown], [
             ("مجلس رجال واسع", True, False), ("درج ومصعد", True, False), ("ومصعد متجاوران", True, False),
             ("واجهة حجر", False, False), ("فيلا دورين", False, True), ("الدور الأول: 3 غرف نوم هادئة", False, True)])
-        self.assertEqual({d["why"] for d in shown[:3]}, {JUDGE.FOUND})
+        self.assertEqual({d["why"] for d in shown[:3]}, {JUDGE.LOWERED})        # a tab opened before reads as it did
         self.assertEqual(shown[3]["why"], "لا تظهر المادة في القياسات.")
 
+    def test_what_acs_measured_another_way_is_never_said_to_be_found(self):
+        brief = "فيلا فيها 9 غرف نوم، بدون مصعد، مسبح 12×6 م وسينما منزلية هادئة"
+        rows = [{"words": words, "state": "met"} for words in ("9 غرف نوم", "بدون مصعد", "مسبح 12×6 م", "وسينما منزلية هادئة")]
+        checked = JUDGE.require_match(JUDGE.stamped(LIVABLE, JUDGE.result(reply(rows, []), brief, [])), brief, [])
+        said = lambda *differing: [(d["words"], d.get("found", False), d["why"] == JUDGE.DIFFERS)
+                                   for d in JUDGE.owner_view(checked, brief, differing)["demands"][:4]]
+        self.assertEqual(said(), [(d["words"], True, False) for d in rows])
+        self.assertEqual(said("9 غرف نوم", "بدون مصعد", "ومسبح 12×6 م"), [
+            ("9 غرف نوم", False, True), ("بدون مصعد", False, True), ("مسبح 12×6 م", False, True), ("وسينما منزلية هادئة", True, False)])
+        self.assertEqual(said("منزل", "مصاعد", ""), said())                      # a word inside another is not it
+
+    def test_a_design_nobody_read_is_not_said_to_be_found(self):
+        # The managed designer's own line is the whole brief, judged by no reader.
+        brief = "فيلا دورين مع صالة بولينج وملعب تنس"
+        checked = JUDGE.require_match(LIVABLE, brief, [], managed=True)
+        shown = JUDGE.owner_view(checked, brief)["demands"]
+        self.assertEqual([(d["words"], d.get("found", False), d.get("recheck", False), d["why"]) for d in shown],
+                         [(brief, False, True, JUDGE.UNREAD)])
+
+    def test_the_same_words_missing_on_one_storey_stay_missing(self):
+        brief = "الدور الأرضي:\nغرفة نوم\nالدور الأول:\nغرفة نوم"
+        for states in (("met", "unmet"), ("unmet", "met"), ("met", "unmet", "part")):
+            rows = [{"words": "غرفة نوم", "state": state, "why": "لا غرفة نوم في الدور الأول." if state == "unmet" else ""} for state in states]
+            kept = JUDGE.result(reply(rows, []), brief, [])["demands"]
+            self.assertEqual([(d["words"], d["state"], d["why"]) for d in kept], [("غرفة نوم", "unmet", "لا غرفة نوم في الدور الأول.")])
+        self.assertEqual([d["state"] for d in JUDGE.result(reply([{"words": "غرفة نوم", "state": s} for s in ("met", "unseen")], []), brief, [])["demands"]], ["met"])
+
     def test_a_storey_title_is_left_out_only_when_it_is_nothing_else(self):
+        plan = {"levels": [{"name": "الدور الأرضي"}, {"name": "الدور الأول"}, {"name": "الطابق الثاني"}, {"name": None}]}
         seen = lambda brief: [d["words"] for d in JUDGE.owner_view(
-            JUDGE.stamped({}, {"demands": [{"words": "مجلس", "state": "met"}], "match": {"pending": True}}), brief)["demands"][1:]]
-        for title in ("الدور الأرضي:", "في الدور الأول:", "الطابق الثاني :", "الدور الأرضي والأول:"):
+            JUDGE.stamped(plan, {"demands": [{"words": "مجلس", "state": "met"}], "match": {"pending": True}}), brief)["demands"][1:]]
+        for title in ("الدور الأرضي:", "في الدور الأول:", "الطابق الثاني :"):
             self.assertEqual(seen(title + "\nمجلس"), [], title)
-        for asked in ("الدور الأرضي", "الدور الأرضي 3 غرف:", "دورين:", "ملحق علوي:", "الدور الأرضي مفتوح على الحديقة:"):
+        for asked in ("الدور الأرضي", "الدور الأرضي 3 غرف:", "دورين:", "ملحق علوي:", "الدور الأرضي مفتوح على الحديقة:",
+                      "الدور الأرضي مواقف:", "الدور الأول شقتين:", "الدور الأول للعائلة:", "الدور الثالث:"):
             self.assertEqual(seen(asked + "\nمجلس"), [asked], asked)
         # One quote takes one place of its words, never the next request that holds them too.
         self.assertEqual(seen("مجلس، مجلس صغير"), ["مجلس صغير"])

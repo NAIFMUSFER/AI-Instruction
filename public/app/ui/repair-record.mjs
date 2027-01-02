@@ -67,21 +67,21 @@ export function fillRepairs(anchor,rows,onAccept){
 // His request item by item, as the AI read the whole description against the design
 // (acs_brief_judge.view): what is missing first, each with why, then what was corrected
 // and not read again or nobody looked for, then what a plan does not show, then what is there
-// and what the AI found there and ACS did not measure, each folded.
+// and what the AI found there and ACS did not prove, each folded.
 // ``stale``: the drawing changed since it was read.
 export const REQUEST_TITLE='طلبك بندًا بندًا';
 export const REQUEST_STATE={unmet:'ناقص',part:'ناقص جزئيًا',recheck:'تأكد منه بنفسك',unseen:'لا يظهر في المخطط',met:'موجود'};
-export const REQUEST_FOUND='وجدته المراجعة الآلية ولم يقسه ACS';
+export const REQUEST_FOUND='ترى المراجعة الآلية أنه متحقق، ولم تثبته قياسات ACS';
 export const REQUEST_MISSING='اكتب الناقص في تعديل بالكتابة، أو اتركه إن غيّرت رأيك. ما يمنع الاعتماد مذكور في ملاحظات المراجعة.';
 export const REQUEST_STALE='هذه المراجعة سبقت آخر تعديل على التصميم.';
 
-// Where an item is listed: found by the AI, not measured; nobody looked for it; else its state.
-const standing=d=>d.found===true?'found':d.unread===true?'recheck':d.state;
+// Where an item is listed: found by the AI, not proved; for him to look at; else its state.
+const standing=d=>d.found===true?'found':d.recheck===true?'recheck':d.state;
 
 export function requestLead(judged){
   const list=judged.demands,n=state=>list.filter(d=>standing(d)===state).length,missing=n('unmet')+n('part'),found=n('found');
-  const intro=found?(judged.unproved?'التصميم مسودة. ':'')+'وجدت المراجعة الآلية '+(n('met')+found)+' من '+list.length+
-      ' من البنود المعروضة في التصميم، ولم يقس ACS '+found+' منها بنفسه. راجعها على الرسم قبل الاعتماد.':
+  const intro=found?(judged.unproved?'التصميم مسودة. ':'')+'ترى المراجعة الآلية أن '+(n('met')+found)+' من '+list.length+
+      ' من البنود المعروضة متحققة في التصميم، ولم تثبت قياسات ACS '+found+' منها. راجعها على الرسم قبل الاعتماد.':
     judged.unproved?'التصميم مسودة. لم نتأكد من مطابقة الوصف كله. راجع البنود والقياسات قبل الاعتماد.':
     'وجدت المراجعة '+n('met')+' من '+list.length+' من البنود المعروضة في التصميم.';
   return [intro,list.length>=60?'وصلت القائمة إلى حد العرض وهو ٦٠ بندًا. قد تبقى تفاصيل من وصفك دون تحقق.':'',
